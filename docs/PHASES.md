@@ -15,8 +15,8 @@
 ## P3 – Supabase
 - [x] migrations: טבלאות, קשרים, אינדקסים, טריגרים, RLS, הרשאות, bucket פרטי
 - [x] seed בדיוני לפיתוח
-- [x] 12 בדיקות על Postgres מוטמע (`cd supabase/tests && npm ci && npm test`)
-- [!] `security-review`: ממצא גבוה וחמישה בינוניים פתוחים ([wiki/security.md](../wiki/security.md))
+- [x] 22 בדיקות על Postgres מוטמע (`cd supabase/tests && npm ci && npm test`)
+- [x] `security-review`: ממצא גבוה וחמישה בינוניים תוקנו ונבדקו מחדש ([wiki/security.md](../wiki/security.md))
 - [!] פרויקט DEV ו-PROD: ל-CLI אין ארגון או פרויקט נגיש
 - [ ] הרצת migrations ו-`supabase db advisors` על פרויקט DEV אמיתי
 
