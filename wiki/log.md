@@ -16,3 +16,6 @@
 
 ## [2026-11-29] docs | CLAUDE.md, wiki ודף מצב
 נוצרו `CLAUDE.md`, `wiki/`, `docs/status.html` בענף `feature/claude-md`.
+
+## [2026-11-29] decision | מיזוג feature/claude-md ל-dev
+לפי הוראת בעל המוצר: הענף נדחף ומוזג ל-`dev`. `main` לא השתנה. רגרסיה לפני המיזוג: בדיקות מסד הנתונים 12/12. `security-review` לא רץ (שינוי של מסמכים ודף סטטי); פתוח לסגירת שלב 3.
