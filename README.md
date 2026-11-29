@@ -21,6 +21,23 @@ npm test
 
 נדרש Node. אין צורך ב-Docker.
 
+## הרצת הבקאנד
+
+```bash
+cd backend
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-dev.txt   # Linux/Mac: .venv/bin/pip
+.venv/Scripts/python -m pytest                      # בדיקות, בלי רשת
+```
+
+הרצה מקומית: מעתיקים את `backend/.env.example` לקובץ סביבה מקומי (לא נכנס ל-git), ממלאים אותו, ומעבירים ל-uvicorn. אין ספריית dotenv, הקריאה היא רק דרך `--env-file`:
+
+```bash
+.venv/Scripts/python -m uvicorn app.main:create_app --factory --env-file <קובץ-הסביבה-המקומי> --port 8000
+```
+
+חובה: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. `ALLOWED_ORIGINS` רשימה מופרדת בפסיקים (בלי `*`). אופציונלי: `TRUST_PROXY=true` רק מאחורי proxy שמוסיף `X-Forwarded-For`, ו-`RATE_LIMIT_PER_MINUTE` (ברירת מחדל 120). בדיקה: `GET /health`. ה-API תחת `/api/v1`.
+
 ## ענפים
 
 `dev` לפיתוח. `main` לפרודקשן, רק דרך Pull Request. סודות במשתני סביבה בלבד, לפי `backend/.env.example`.

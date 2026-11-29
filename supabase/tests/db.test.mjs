@@ -337,3 +337,13 @@ test('positive path: every normal professional action still works', async () => 
   const [{ id: nt }] = await pro(A, `insert into notifications (owner_id, work_order_id, notification_type, destination, status, sent_at) values ($1,$2,'link','x','pending',null) returning id`, [A, w])
   await pro(A, `update notifications set status='sent', sent_at=now() where id=$1`, [nt])
 })
+
+test('anon and authenticated can execute no public function; service_role only apply_preapproved_change', async () => {
+  const q = role => db.query(
+    `select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)
+  assert.ok((await db.query(`select 1 from pg_proc where pronamespace = 'public'::regnamespace`)).rows.length > 5)
+  assert.deepEqual((await q('anon')).rows, [])
+  assert.deepEqual((await q('authenticated')).rows, [])
+  assert.deepEqual((await q('service_role')).rows.map(r => r.proname), ['apply_preapproved_change'])
+  await assert.rejects(pro(A, 'select public.set_updated_at()'), /permission denied/)
+})

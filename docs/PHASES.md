@@ -18,12 +18,13 @@
 - [x] seed בדיוני לפיתוח
 - [x] 22 בדיקות על Postgres מוטמע (`cd supabase/tests && npm ci && npm test`)
 - [x] `security-review`: ממצא גבוה וחמישה בינוניים תוקנו ונבדקו מחדש ([wiki/security.md](../wiki/security.md))
-- [!] פרויקט DEV ו-PROD: ל-CLI אין ארגון או פרויקט נגיש
-- [ ] הרצת migrations ו-`supabase db advisors` על פרויקט DEV אמיתי
+- [x] פרויקט DEV (פרנקפורט). PROD אחרי בדיקת DEV
+- [x] הרצת ארבעה migrations ו-`supabase db advisors` על DEV
+- [ ] החלת migration ‏`revoke_trigger_execute` על DEV
 
 ## P4 – בקאנד ([backend/SPEC.md](../backend/SPEC.md))
-- [ ] FastAPI, הגדרות, שגיאות, health
-- [ ] אימות JWT ובידוד בעלות
+- [x] FastAPI, הגדרות, שגיאות, health
+- [x] אימות JWT ובידוד בעלות
 - [ ] לקוחות, עבודות, אירועים, קבצים
 - [ ] הסכמים, שינויים, הרשאות
 - [ ] טוקני פורטל ונקודות קצה ציבוריות, rate limiting
