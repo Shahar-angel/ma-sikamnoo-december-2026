@@ -15,6 +15,8 @@ from app.core.ratelimit import client_ip
 log = logging.getLogger("app")
 ALGS = ("ES256", "RS256")  # never HS256 or none: the public key must not be usable as an HMAC secret
 JWKS_MIN_INTERVAL = 60.0
+JWKS_MAX_AGE = 600.0  # keys are refreshed (and replaced, so revoked keys drop out) when older than this
+JWKS_GRACE = 120.0  # if the refresh keeps failing, stale keys are trusted this much longer, then fail closed
 MAX_TOKEN = 8192
 
 
@@ -28,7 +30,7 @@ class Jwks:
     def __init__(self, http: httpx.AsyncClient, url: str):
         self.http, self.url = http, url
         self.keys: dict[str, object] = {}
-        self.attempted = -JWKS_MIN_INTERVAL * 2
+        self.attempted = self.fetched = -1e9
         self.lock = asyncio.Lock()
 
     async def _refresh(self) -> None:
@@ -47,18 +49,23 @@ class Jwks:
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             log.warning("jwks refresh failed")
             raise AppError(502, "upstream_error", "שירות ההתחברות אינו זמין כרגע")
-        self.keys = keys
+        self.keys, self.fetched = keys, time.monotonic()
 
     async def get(self, kid: str):
-        key = self.keys.get(kid)
-        if key is None:
+        def age():
+            return time.monotonic() - self.fetched
+
+        if kid not in self.keys or age() > JWKS_MAX_AGE:
             async with self.lock:
-                if kid not in self.keys and time.monotonic() - self.attempted >= JWKS_MIN_INTERVAL:
-                    await self._refresh()
-                key = self.keys.get(kid)
-                if key is None and not self.keys:
-                    raise AppError(502, "upstream_error", "שירות ההתחברות אינו זמין כרגע")
-        return key
+                if (kid not in self.keys or age() > JWKS_MAX_AGE) and time.monotonic() - self.attempted >= JWKS_MIN_INTERVAL:
+                    try:
+                        await self._refresh()
+                    except AppError:
+                        if age() > JWKS_MAX_AGE + JWKS_GRACE:
+                            raise
+        if age() > JWKS_MAX_AGE + JWKS_GRACE:  # also when the refresh was skipped by the interval
+            raise AppError(502, "upstream_error", "שירות ההתחברות אינו זמין כרגע")
+        return self.keys.get(kid)
 
 
 async def current_user(request: Request) -> AuthUser:

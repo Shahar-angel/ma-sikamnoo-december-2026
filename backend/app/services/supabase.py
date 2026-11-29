@@ -1,22 +1,29 @@
 """Thin PostgREST client. The user client carries the publishable key plus the request's own JWT, so RLS applies."""
 import logging
+from decimal import Decimal
 from enum import Enum
 from uuid import UUID
 
 import httpx
 
-from app.core.errors import AppError
+from app.core.errors import UNAVAILABLE, AppError
 
 log = logging.getLogger("app")
 
 
-def eq(value: UUID | Enum) -> str:
-    """The only way to put a value into a filter: UUIDs and enums are safe by construction."""
+IS_NULL = "is.null"
+BUCKET = "work-files"
+
+
+def eq(value: UUID | Enum | int) -> str:
+    """The only way to put a value into a filter: UUIDs, enums and ints are safe by construction."""
     if isinstance(value, UUID):
         return f"eq.{value}"
     if isinstance(value, Enum):
         return f"eq.{value.value}"
-    raise TypeError("filter values must be UUID or Enum")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"eq.{value}"
+    raise TypeError("filter values must be UUID, Enum or int")
 
 
 def _fail(status: int, code: str) -> AppError:
@@ -44,32 +51,53 @@ class Supabase:
         if jwt:  # secret keys are not JWTs and go in apikey only
             self.headers["Authorization"] = f"Bearer {jwt}"
 
-    async def call(self, method: str, table: str, *, params: dict | None = None, body: dict | None = None) -> list[dict]:
-        headers = dict(self.headers)
-        if method != "GET":
-            headers["Prefer"] = "return=representation"
+    async def _send(self, method: str, url: str, what: str, *, params=None, body=None, content=None, headers=None):
+        h = {**self.headers, **(headers or {})}
+        if method != "GET" and "/rest/v1/" in url:
+            h["Prefer"] = "return=representation"
         try:
-            r = await self.http.request(method, f"{self.base}/rest/v1/{table}", params=params, json=body, headers=headers)
+            r = await self.http.request(method, url, params=params, json=body, content=content, headers=h)
         except httpx.TimeoutException:
-            log.warning("supabase %s %s timeout", method, table)
+            log.warning("supabase %s %s timeout", method, what)
             raise AppError(504, "upstream_timeout", "שירות הנתונים לא הגיב בזמן")
         except httpx.HTTPError:
-            log.warning("supabase %s %s unreachable", method, table)
+            log.warning("supabase %s %s unreachable", method, what)
             raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
         if r.status_code >= 400:
             try:
                 code = str(r.json().get("code", ""))[:20]
             except (ValueError, AttributeError):
                 code = ""
-            log.warning("supabase %s %s -> %s %s", method, table, r.status_code, code)
+            log.warning("supabase %s %s -> %s %s", method, what, r.status_code, code)
             raise _fail(r.status_code, code)
         try:
-            rows = r.json()
+            return r.json(parse_float=Decimal)  # amounts stay exact
         except ValueError:
             raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
+
+    async def call(self, method: str, table: str, *, params: dict | None = None, body: dict | None = None) -> list[dict]:
+        rows = await self._send(method, f"{self.base}/rest/v1/{table}", table, params=params, body=body)
         if not isinstance(rows, list):
             raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
         return rows
+
+    async def rpc(self, fn: str, args: dict) -> bool:
+        out = await self._send("POST", f"{self.base}/rest/v1/rpc/{fn}", "rpc " + fn, body=args)
+        if not isinstance(out, bool):
+            raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
+        return out
+
+    async def upload(self, path: str, content_type: str, size: int, chunks) -> None:
+        """Insert-only upload (x-upsert false); the path is built by the caller from ids and a uuid, never a file name."""
+        await self._send("POST", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage upload", content=chunks,
+                         headers={"Content-Type": content_type, "Content-Length": str(size), "x-upsert": "false"})
+
+    async def sign(self, path: str, seconds: int) -> str:
+        out = await self._send("POST", f"{self.base}/storage/v1/object/sign/{BUCKET}/{path}", "storage sign", body={"expiresIn": seconds})
+        url = out.get("signedURL") if isinstance(out, dict) else None
+        if not isinstance(url, str) or not url.startswith("/object/sign/"):
+            raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
+        return f"{self.base}/storage/v1{url}"
 
     async def select(self, table, params=None):
         return await self.call("GET", table, params=params)
@@ -89,5 +117,8 @@ class SupabaseFactory:
     def for_user(self, jwt: str) -> Supabase:
         return Supabase(self.http, self.s.supabase_url, self.s.publishable_key, jwt)
 
-    def service(self) -> Supabase:  # not used in round 1; portal and permissions services will use it
+    def service(self) -> Supabase:
+        """Only services/portal, permissions and audit may call this. Never falls back to the publishable key."""
+        if not self.s.secret_key:
+            raise UNAVAILABLE
         return Supabase(self.http, self.s.supabase_url, self.s.secret_key)

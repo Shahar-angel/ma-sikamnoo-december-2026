@@ -5,10 +5,11 @@ import httpx
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import customers, profile, work_orders
+from app.api import attachments, bindings, customers, events, portal, profile, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
+from app.core.middleware import Guard
 from app.core.ratelimit import RateLimiter
 from app.services.supabase import SupabaseFactory
 
@@ -28,18 +29,20 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.sb = SupabaseFactory(http, settings)
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
     install_error_handlers(app)
+    app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers
     app.add_middleware(
-        CORSMiddleware, allow_origins=list(settings.allowed_origins), allow_methods=["GET", "POST", "PUT", "PATCH"],
-        allow_headers=["Authorization", "Content-Type"], max_age=600,
+        CORSMiddleware, allow_origins=list(settings.allowed_origins), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Portal-Token"], max_age=600,
     )
 
     @app.get("/health")
     async def health():
         return {"status": "ok"}
 
-    v1 = APIRouter(prefix="/api/v1")
-    for m in (profile, customers, work_orders):
+    v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
+    for m in (profile, customers, work_orders, events, attachments, bindings, portal):
         v1.include_router(m.router)
     app.include_router(v1)
     return app

@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
-from tests.fake_supabase import PUB, URL, FakeSupabase
+from tests.fake_supabase import PUB, SECRET, URL, FakeSupabase
 
 KID = "kid-1"
-SECRET_VALUE = "sb_secret_DO_NOT_LOG_123"
+SECRET_VALUE = SECRET
 ORIGIN = "https://app.example.test"
 KEY = ec.generate_private_key(ec.SECP256R1())
 OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
@@ -37,6 +37,7 @@ def hdr(sub=A, **kw):
 
 
 def settings(**kw):
+    kw.setdefault("portal_base_url", "https://portal.example.test")
     return Settings(supabase_url=URL, publishable_key=PUB, secret_key=SECRET_VALUE, allowed_origins=(ORIGIN,), **kw)
 
 

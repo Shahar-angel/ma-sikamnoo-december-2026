@@ -2,11 +2,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import db, page
+from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
+from app.models.records import Status
 from app.models.work_order import WorkOrderStatus, can_transition
 from app.schemas.work_order import WorkOrderIn, WorkOrderOut, WorkOrderPatch
+from app.schemas.records import SummaryOut
+from app.services.summary import summarize
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(prefix="/work-orders", tags=["work-orders"])
@@ -27,21 +30,14 @@ async def create_work_order(body: WorkOrderIn, user: AuthUser = Depends(current_
     return await sb.insert("work_orders", {**body.model_dump(mode="json"), "owner_id": str(user.id), "status": "draft"})
 
 
-async def _get(sb: Supabase, work_order_id: UUID) -> dict:
-    rows = await sb.select("work_orders", {"id": eq(work_order_id)})
-    if not rows:
-        raise NOT_FOUND
-    return rows[0]
-
-
 @router.get("/{work_order_id}", response_model=WorkOrderOut)
-async def get_work_order(work_order_id: UUID, sb: Supabase = Depends(db)):
-    return await _get(sb, work_order_id)
+async def read_work_order(work_order_id: UUID, sb: Supabase = Depends(db)):
+    return await get_work_order(sb, work_order_id)
 
 
 @router.patch("/{work_order_id}", response_model=WorkOrderOut)
 async def patch_work_order(work_order_id: UUID, body: WorkOrderPatch, sb: Supabase = Depends(db)):
-    current = await _get(sb, work_order_id)
+    current = await get_work_order(sb, work_order_id)
     old = WorkOrderStatus(current["status"])
     changes = body.changes()
     new = changes.get("status")
@@ -56,3 +52,13 @@ async def patch_work_order(work_order_id: UUID, body: WorkOrderPatch, sb: Supaba
     if not rows:
         raise AppError(409, "status_changed", "סטטוס העבודה השתנה. רעננו ונסו שוב")
     return rows[0]
+
+
+@router.get("/{work_order_id}/summary")
+async def summary(work_order_id: UUID, sb: Supabase = Depends(db)):
+    await get_work_order(sb, work_order_id)
+    scope = {"work_order_id": eq(work_order_id)}
+    agreements = await sb.select("work_agreements", {**scope, "status": eq(Status.approved)})
+    out = summarize(agreements[0] if agreements else None, await sb.select("change_requests", scope),
+                    await sb.select("permissions", scope))
+    return SummaryOut.model_validate(out)
