@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מה סיכמנו – איפה אנחנו</title>
+<style>
+:root{--ink:#1d2730;--muted:#4c5a66;--done:#0a6652;--now:#9a4a00;--line:#aeb8be}
+*{box-sizing:border-box}
+body{margin:0;background:#eef1f2;color:var(--ink);font:17px/1.4 Assistant,"Segoe UI",Arial,sans-serif}
+main{max-width:900px;margin:auto;padding:32px 20px}
+h1{margin:0;font-size:34px;line-height:1.15}
+.sub{margin:6px 0 28px;color:var(--muted)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:16px}
+.rail{display:flex;flex-direction:column;align-items:center}
+.dot{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:19px;background:#fff;border:3px solid var(--line);color:var(--muted)}
+.bar{width:4px;flex:1;background:var(--line)}
+.card{background:#fff;border:2px solid transparent;border-radius:12px;padding:12px 16px;margin-bottom:16px}
+.head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
+h2{margin:0;font-size:20px}
+.tag{font-size:15px;font-weight:700;color:var(--muted)}
+p{margin:4px 0 0}
+.done .dot{background:var(--done);border-color:var(--done);color:#fff}
+.done .bar{background:var(--done)}
+.done .tag{color:var(--done)}
+.now .dot{background:var(--now);border-color:var(--now);color:#fff}
+.now .card{border-color:var(--now)}
+.now .tag{color:var(--now)}
+li:last-child .bar{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>מה סיכמנו: איפה אנחנו עכשיו</h1>
+<p class="sub">עודכן: 29.11.2026</p>
+<!-- class: done / now / (ריק = טרם התחיל). עד שתי שורות לשלב, בלי שמות של שפות פיתוח. -->
+<ol>
+<li class="now"><div class="rail"><div class="dot">1</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>אפיון ועיצוב</h2><span class="tag">אנחנו כאן: ממתין לאישור שלך</span></div>
+<p>המסמכים וארבעה מסכים לדוגמה מוכנים.<br>צריך את האישור שלך כדי להתחיל לבנות.</p></div></li>
+<li class="done"><div class="rail"><div class="dot">2</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>בית לפרויקט</h2><span class="tag">הושלם</span></div>
+<p>הפרויקט שמור ברשת, עם מסלול פיתוח ומסלול לגרסה הסופית.</p></div></li>
+<li class="now"><div class="rail"><div class="dot">3</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>מאגר המידע</h2><span class="tag">חלקי: חסר חיבור לענן</span></div>
+<p>הפרצות שנמצאו נסגרו ונבדקו מחדש.<br>חסר חשבון ענן פעיל כדי להעלות את המאגר.</p></div></li>
+<li><div class="rail"><div class="dot">4</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>המנוע מאחורי הקלעים</h2><span class="tag">טרם התחיל</span></div>
+<p>שמירת עבודות, הסכמים, שינויים ואישורי לקוח.</p></div></li>
+<li><div class="rail"><div class="dot">5</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>המסכים</h2><span class="tag">טרם התחיל</span></div>
+<p>מה שבעל המקצוע והלקוח רואים בטלפון ובמחשב.</p></div></li>
+<li><div class="rail"><div class="dot">6</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>העוזר החכם</h2><span class="tag">טרם התחיל</span></div>
+<p>תמלול הקלטות, זיהוי שינויים והצעות שבעל המקצוע מאשר.</p></div></li>
+<li><div class="rail"><div class="dot">7</div><div class="bar"></div></div><div class="card">
+<div class="head"><h2>בדיקות סופיות ועלייה לאוויר</h2><span class="tag">טרם התחיל</span></div>
+<p>ההוראות להעלאה כתובות. ההעלאה עצמה רק באישור שלך.</p></div></li>
+</ol>
+</main>
+</body>
+</html>
