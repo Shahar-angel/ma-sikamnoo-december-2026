@@ -2,7 +2,7 @@
 
 המקור הוא [supabase/migrations](../supabase/migrations). 13 טבלאות, RLS בכולן.
 
-| טבלה | תפקיד | הרשאות בעל מקצוע (שורות שלו) |
+| טבלה | תפקיד | הרשאות בעל מקצוע (שורות שלו, insert ו-update ברמת עמודה) |
 |---|---|---|
 | profiles | פרופיל, `id` = auth.users | select, insert, update |
 | customers | לקוחות | select, insert, update |
@@ -18,6 +18,8 @@
 | **portal_tokens** | hash של קישורי פורטל | אין |
 | **audit_log** | תיעוד פעולות | select בלבד |
 
+insert ו-update ניתנים **לפי עמודות** בלבד: אין כתיבה ל-`id` (חוץ מ-`profiles` ב-insert), `created_at`, `updated_at`, `version`, `approved_at`, `opened_at`, `completed_at`, `covered_by_permission_id`, וגם לא ל-`owner_id`, `customer_id`, `storage_path` ב-update. התאריכים והגרסאות נקבעים במסד.
+
 `anon` בלי הרשאות. אין הרשאת DELETE לאף תפקיד של האפליקציה.
 
 ## כללים שהמסד אוכף
@@ -26,26 +28,34 @@
 |---|---|
 | שורה לא מצביעה על רשומה של בעלים אחר | מפתחות זרים מורכבים `(id, owner_id)` |
 | רק הפורטל מאשר הסכם, הרשאה או שינוי | `binding_record_rules`, `change_request_rules` |
-| עריכת בקשת שינוי: גרסה חדשה, ביטול אישור וכיסוי | `change_request_rules` |
+| עריכת בקשת שינוי שטרם הוכרעה: גרסה חדשה וחזרה לטיוטה | `change_request_rules` |
 | הסכם והרשאה קפואים אחרי טיוטה | `binding_record_rules` |
 | אישור רק לגרסה נוכחית וממתינה, עם אירוע בציר הזמן | `apply_approval` |
 | תקרה מצטברת, גם במקביל | `apply_preapproved_change` (נעילת שורה) |
 | ציר זמן, אישורים ו-audit בלי עריכה או מחיקה | `reject_mutation` (גם ל-service_role) |
 | אירוע עסקי תמיד גלוי ללקוח | check ב-`work_events` |
 | הסכם מאושר אחד לעבודה | אינדקס ייחודי חלקי |
+| בקשת שינוי שהוכרעה (אושרה, נדחתה, אושרה מראש, בוטלה) קפואה לכולם, צריך בקשה חדשה | `change_request_rules` |
+| `opened_at` ו-`completed_at` נקבעים במסד לפי הסטטוס | `work_order_dates` |
+| גרסת הסכם נקבעת במסד; בעל מקצוע רשאי למשוך הסכם ממתין (ממתין ל-superseded) | `agreement_version`, `binding_record_rules` |
+| אישור הסכם ישן כשכבר אושר חדש ממנו נדחה; אישור חדש מחליף גם ישנים ממתינים | `apply_approval` (נעילת העבודה) |
+| תמלול נקבע פעם אחת | `attachment_rules` |
+| נתיב קובץ בדיוק `owner/work_order/uuid[.סיומת]`, גם ב-bucket | check ב-`attachments`, מדיניות `work_files_insert` |
+| סכומים בלי NaN | checks |
+| בעל מקצוע לא יכול לכתוב אירוע שמחקה אירוע הרשאה מראש | מדיניות insert ב-`work_events` |
 
 ## תוספות מעבר לאפיון
 
 - **טבלאות:** `portal_tokens` (סעיף 8), `audit_log` (סעיף 13).
 - **`change_requests`:** `version`, `covered_by_permission_id`, `updated_at`. נדרש לשלמות גרסה ולתקרה המצטברת.
 - **`permissions`:** `version`, `created_at`.
-- **`approvals`:** `agreement_id`, `permission_id`. כדי לאשר גם הסכם והרשאה. בדיוק יעד אחד לשורה.
+- **`approvals`:** `agreement_id`, `permission_id`. כדי לאשר גם הסכם והרשאה. בדיוק יעד אחד לשורה. `snapshot` (jsonb): השורה שאושרה, פרטי הלקוח (שם, טלפון, כתובת) ופרטי העבודה (כותרת, תיאור, כתובת) ברגע ההחלטה. נקבע רק ב-`apply_approval`. תיאור אירוע האישור כולל את הסכום.
 - **`work_events`:** `corrects_event_id`.
 - **`work_orders.status`:** נתמכים שבעת הסטטוסים. מעברים נאכפים בבקאנד ב-P4.
 
 ## אחסון
 
-Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}`, עד 25MB, תמונות, אודיו ו-PDF. אין עדכון או מחיקה: קבצים הם ראיה.
+Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפשר סיומת של 1 עד 5 תווים קטנים, ובלי תווים אחרים), עד 25MB, תמונות, אודיו ו-PDF. אין עדכון או מחיקה: קבצים הם ראיה.
 
 ## בדיקות
 
