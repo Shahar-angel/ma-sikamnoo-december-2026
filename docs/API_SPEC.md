@@ -77,7 +77,8 @@
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
 | GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון |
-| POST | `/portal/appointments/{id}/response` | מתאים / מועד אחר |
+| POST | `/portal/appointments/{id}/response` | מתאים (מועד ועלות, עם גרסה ו-hash) / מועד אחר / לא מתאים |
+| GET | `/settings/vat` | אחוז מע"מ לתצוגה; אין נתיב כתיבה לבעל מקצוע |
 | POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
 | POST | `/work-orders/{id}/changes` | הרחבה: `items[]`, `vat_rate` |
 | POST | `/changes/{id}/apply-permission` | הרחבה: יוצר עדכון ללקוח |

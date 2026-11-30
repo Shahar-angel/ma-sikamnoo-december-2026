@@ -1,0 +1,11 @@
+#!/bin/sh
+# Appends a summary of the staged files to wiki/changes.md (see update-memory.mjs).
+dir=$(dirname "$0")
+if [ ! -f "$dir/update-memory.mjs" ]; then
+  echo "pre-commit: $dir/update-memory.mjs is missing - memory update failed, commit aborted." >&2
+  exit 1
+fi
+node "$dir/update-memory.mjs" || {
+  echo "pre-commit: memory update (wiki/changes.md) failed, commit aborted." >&2
+  exit 1
+}
