@@ -10,10 +10,10 @@ from uuid import UUID
 
 from app.core.errors import NOT_FOUND, UNAVAILABLE, AppError
 from app.core.ratelimit import client_ip
-from app.models.records import Kind, Status, Visibility
+from app.models.records import EventType, Kind, Status, Visibility
 from app.services import audit
 from app.services.summary import CENT, d, summarize
-from app.services.supabase import IS_NULL, Supabase, any_of, eq
+from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
 
 log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
@@ -96,6 +96,9 @@ async def _load(sv: Supabase, t: dict) -> dict:
     for key, table, kind in (("agreements", "work_agreements", Kind.agreement), ("permissions", "permissions", Kind.permission),
                              ("changes", "change_requests", Kind.change_request)):
         v[key] = await sv.select_all(table, {**s, "status": any_of(SHOWN[kind]), "order": "created_at.asc,id.asc"})
+    # agreement-linked permissions in every status (revoked ones carry usage) and the customer's updates
+    v["linked"] = await sv.select_all("permissions", {**s, "agreement_id": NOT_NULL, "order": "created_at.asc,id.asc"})
+    v["updates"] = await sv.select_all("customer_updates", {**s, "order": "created_at.asc,id.asc"})
     v["attachments"] = await sv.select_all("attachments", {**s, "order": "created_at.asc,id.asc"})
     v["events"] = await sv.select_all("work_events", {**s, "visibility": eq(Visibility.customer), "order": "created_at.asc,id.asc"})
     return v
@@ -105,14 +108,28 @@ def _money(v) -> str:
     return str(d(v).quantize(CENT))
 
 
+def _opt(v) -> str | None:
+    return None if v is None else _money(v)
+
+
+def _breakdown(r: dict) -> dict:
+    """Every line and every derived figure: the view hash covers all of it."""
+    items = r.get("items")
+    return {"items": None if items is None else [{"kind": i["kind"], "description": i["description"], "amount": _opt(i["amount"])} for i in items],
+            "net_amount": _opt(r.get("net_amount")), "add_vat": bool(r.get("add_vat")), "subtotal": _opt(r.get("subtotal")),
+            "vat_rate": _opt(r.get("vat_rate")), "vat_amount": _opt(r.get("vat_amount"))}
+
+
 def _content(kind: Kind, r: dict) -> dict:
     if kind == Kind.agreement:
-        return {"terms": r["terms"], "total_amount": _money(r["total_amount"]), "currency": r["currency"], "version": r["version"]}
+        return {"terms": r["terms"], "total_amount": _money(r["total_amount"]), "currency": r["currency"], "version": r["version"],
+                **_breakdown(r), "is_estimate": bool(r.get("is_estimate")), "has_unknown": bool(r.get("has_unknown")),
+                "overrun_cap": _opt(r.get("overrun_cap"))}
     if kind == Kind.permission:
         return {"permitted_scope": r["permitted_scope"], "maximum_amount": _money(r["maximum_amount"]),
                 "conditions": r["conditions"], "valid_until": r["valid_until"], "version": r["version"]}
     return {"description": r["description"], "additional_amount": _money(r["additional_amount"]),
-            "additional_time": r["additional_time"], "version": r["version"]}
+            "additional_time": r["additional_time"], "version": r["version"], **_breakdown(r)}
 
 
 def _agreed(v: dict) -> str:
@@ -146,7 +163,9 @@ def _items(kind: Kind, rows: list[dict], v: dict) -> list[dict]:
 
 def _events(v: dict) -> list[dict]:
     return [{"event_type": e["event_type"], "description": e["description"], "created_at": e["created_at"],
-             "author": "system" if e["created_by"] is None else "professional"} for e in v["events"]]
+             "author": ("professional" if e["created_by"] is not None else
+                        "customer" if e["event_type"] == EventType.customer_communication else "system")}  # a question asked in the portal
+            for e in v["events"]]
 
 
 def _files(v: dict) -> list[dict]:
@@ -155,10 +174,23 @@ def _files(v: dict) -> list[dict]:
             for a in v["attachments"] if a["event_id"] in seen]
 
 
+def _overrun(v: dict) -> dict | None:
+    """The agreed overrun, cumulative as in the database (summarize counts every agreement-linked permission)."""
+    p = next(iter(summarize(None, v["changes"], v["linked"])["permissions"]), None)
+    return None if p is None else {k: _money(p[k]) for k in ("maximum", "used", "remaining")}
+
+
+def _updates(v: dict) -> list[dict]:
+    by_id = {c["id"]: c for c in v["changes"]}
+    return [{"id": u["id"], "description": c["description"], "amount": _money(c["additional_amount"]), "created_at": u["created_at"],
+             "seen": u["seen_at"] is not None, "question": u["question"]}
+            for u in v["updates"] if (c := by_id.get(u["change_request_id"]))]
+
+
 async def portal_view(request) -> dict:
     sv, t = await resolve(request)
     v = await _load(sv, t)
-    return {**shown(v),
+    return {**shown(v), "overrun": _overrun(v), "updates": _updates(v),
             "agreements": _items(Kind.agreement, v["agreements"], v),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),
@@ -200,3 +232,33 @@ async def attachment_url(request, attachment_id: UUID) -> dict:
     if not ev:
         raise NOT_FOUND
     return {"url": await sv.sign(rows[0]["storage_path"], SIGN_SECONDS), "expires_in": SIGN_SECONDS}
+
+
+async def _own_update(request, update_id: UUID) -> tuple[Supabase, dict, dict]:
+    sv, t = await resolve(request)
+    rows = await sv.select("customer_updates", {"id": eq(update_id), **_scope(t)})  # this work order and owner only
+    if not rows:
+        raise NOT_FOUND
+    return sv, t, rows[0]
+
+
+async def update_seen(request, update_id: UUID) -> dict:
+    """Written once, idempotent. It records that the customer saw the update; it is never an approval."""
+    sv, t, u = await _own_update(request, update_id)
+    if u["seen_at"] is None:  # conditional: a concurrent first call wins, the other changes nothing
+        now = datetime.now(timezone.utc).isoformat()  # the database sets the real time
+        if await sv.update("customer_updates", {"id": eq(update_id), **_scope(t), "seen_at": IS_NULL}, {"seen_at": now}):
+            await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "update_seen", {"id": str(update_id)})
+    return {"id": str(update_id), "seen": True}
+
+
+async def update_question(request, update_id: UUID, question: str) -> dict:
+    sv, t, u = await _own_update(request, update_id)
+    asked = AppError(409, "already_asked", "כבר נשלחה שאלה על עדכון זה")
+    if u["question"] is not None:
+        raise asked
+    now = datetime.now(timezone.utc).isoformat()
+    if not await sv.update("customer_updates", {"id": eq(update_id), **_scope(t), "question": IS_NULL}, {"question": question, "question_at": now}):
+        raise asked
+    await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "update_question", {"id": str(update_id)})
+    return {"id": str(update_id), "asked": True}

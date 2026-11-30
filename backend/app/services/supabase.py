@@ -12,6 +12,7 @@ log = logging.getLogger("app")
 
 
 IS_NULL = "is.null"
+NOT_NULL = "not.is.null"
 PAGE = 1000  # PostgREST's max_rows: a bigger page is silently cut
 MAX_ALL = 10_000  # select_all gives up beyond this instead of returning partial totals
 BUCKET = "work-files"
@@ -44,7 +45,7 @@ def _fail(status: int, code: str) -> AppError:
         return AppError(409, "conflict", "הרשומה כבר קיימת")
     if code == "23503":
         return AppError(422, "invalid_reference", "הפנייה לרשומה שאינה קיימת או שאינה זמינה")
-    if code == "23514":
+    if code in ("23514", "22003"):  # check violation; numeric overflow (a total past numeric(12,2))
         return AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
     if code == "P0001" or status == 409:
         return AppError(409, "conflict", "הפעולה מתנגשת עם מצב הרשומה")

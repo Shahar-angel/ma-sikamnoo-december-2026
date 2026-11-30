@@ -9,7 +9,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.core.exact import ExactRoute
 from app.models.records import Status
 from app.schemas.records import (AgreementIn, AgreementOut, ApplyPermission, ChangeIn, ChangeOut, ChangePatch, PermissionIn,
-                                 PermissionOut, Submit)
+                                 PermissionOut, Submit, UpdateOut)
 from app.services import audit
 from app.services.permissions import apply_preapproved
 from app.services.supabase import Supabase, eq
@@ -128,6 +128,11 @@ async def submit_change(id: UUID, body: Submit, request: Request, user: AuthUser
 @router.post("/changes/{id}/cancel", response_model=ChangeOut)
 async def cancel_change(id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     return await _move(request, sb, user, "change_requests", id, {Status.draft, Status.pending}, "cancelled", "change_cancelled")
+
+
+@router.get(WO + "/updates")
+async def list_updates(work_order_id: UUID, p: dict = Depends(page), sb: Supabase = Depends(db)):
+    return await _list(sb, "customer_updates", work_order_id, p, "created_at.desc,id.desc", UpdateOut)
 
 
 @router.post("/changes/{id}/apply-permission")

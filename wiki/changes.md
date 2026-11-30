@@ -81,3 +81,33 @@
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 18:37] feature/p4b-money
+- עודכן: ` backend/SPEC.md `
+- נוסף: ` backend/app/api/app_settings.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/base.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/schemas/records.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/summary.py `
+- עודכן: ` backend/app/services/supabase.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/money_flow.py `
+- נוסף: ` backend/tests/test_money.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- נוסף: ` supabase/migrations/20261130150000_money.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

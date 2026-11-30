@@ -50,6 +50,10 @@ before(async () => {
       select (string_to_array(name,'/'))[1:cardinality(string_to_array(name,'/'))-1] $$;
     insert into auth.users values ('${A}','dev@example.test'), ('${B}','b@example.test');
   `)
+  // Supabase grants everything on new objects in public to these roles by default; the migrations must take it back
+  await db.exec(`alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+    alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;`)
   const dir = new URL('../migrations/', import.meta.url)
   for (const f of readdirSync(dir).sort()) await db.exec(readFileSync(new URL(f, dir), 'utf8'))
   const seed = readFileSync(new URL('../seed.sql', import.meta.url), 'utf8')
@@ -66,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 13)
+  assert.equal(n.rows[0].n, 16)
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -395,4 +399,337 @@ test('anon and authenticated can execute no public function; service_role only a
   assert.deepEqual((await q('authenticated')).rows, [])
   assert.deepEqual((await q('service_role')).rows.map(r => r.proname), ['apply_preapproved_change'])
   await assert.rejects(pro(A, 'select public.set_updated_at()'), /permission denied/)
+})
+
+// ---- P4b round 1: money ----
+const ins = async (table, obj) => {
+  const ks = Object.keys(obj)
+  return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
+}
+const J = JSON.stringify
+const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
+const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
+const mkCh = (wo, extra = {}) => ins('change_requests', { owner_id: A, work_order_id: wo, description: 'תוספת', status: 'pending', ...extra })
+const apply = async (c, p, v = 1) => (await svc('select apply_preapproved_change($1,$2,$3) ok', [c, p, v]))[0].ok
+const permOf = async agr => (await svc('select * from permissions where agreement_id=$1', [agr]))[0]
+const num = x => Number(x)
+const code = c => e => e.code === c
+const bad = p => assert.rejects(p, code('23514'))
+const agreed = async wo => (await shown(wo)).agreed_total
+const decideCh = (wo, id, v = 1, d = 'approved') => approve(A, wo, 'change_request_id', id, 'change_request', d, v)
+
+test('money story: 354 / 413 / 590 come from the database, the cap refuses 177', async () => {
+  const wo = await newWO('open')
+  const ag = await mkAgr(wo, { items: J([line('100.00'), line('200', 'labor', 'עבודה')]), add_vat: true, overrun_cap: 100, total_amount: 1 })
+  assert.deepEqual([num(ag.subtotal), num(ag.vat_amount), num(ag.total_amount), num(ag.vat_rate), ag.has_unknown], [300, 54, 354, 18, false])
+  assert.equal((await permOf(ag.id)), undefined) // nothing before the customer approves
+  await approveAgr(wo, ag.id, ag.version)
+  const p = await permOf(ag.id)
+  assert.deepEqual([num(p.maximum_amount), p.status, p.permitted_scope], [100, 'approved', 'חריגה שסוכמה בהערכה'])
+  assert.equal(await agreed(wo), '354.00')
+  assert.match((await svc(`select description from work_events where source_reference='agreement v1' and work_order_id=$1`, [wo]))[0].description, /כולל חריגה מוסכמת עד 100\.00/)
+  const c1 = await mkCh(wo, { items: J([line('50')]), add_vat: true })
+  assert.equal(num(c1.additional_amount), 59)
+  assert.equal(await apply(c1.id, p.id), true)
+  assert.equal(await agreed(wo), '413.00')
+  assert.equal((await change(c1.id)).status, 'pre_approved')
+  const used = num((await svc(`select sum(additional_amount) s from change_requests where covered_by_permission_id=$1`, [p.id]))[0].s)
+  assert.equal(num(p.maximum_amount) - used, 41)
+  const c2 = await mkCh(wo, { items: J([line('150')]), add_vat: true })
+  assert.equal(num(c2.additional_amount), 177)
+  assert.equal(await apply(c2.id, p.id), false) // 59 + 177 > 100
+  assert.equal((await change(c2.id)).status, 'pending')
+  const c3 = await mkCh(wo, { net_amount: 10 })
+  await decideCh(wo, c3.id, 1, 'rejected')
+  assert.equal(await agreed(wo), '413.00')
+  await decideCh(wo, c2.id)
+  assert.equal(await agreed(wo), '590.00')
+  // customer update: exactly one, for the pre-approved change only
+  assert.deepEqual((await svc('select change_request_id from customer_updates where work_order_id=$1', [wo])).map(r => r.change_request_id), [c1.id])
+})
+
+test('overrun cap: exact boundary, cumulative over a replacement, none after an agreement without cap', async () => {
+  const wo = await newWO('open')
+  const a1 = await mkAgr(wo, { net_amount: 1000, overrun_cap: 100 })
+  await approveAgr(wo, a1.id, a1.version)
+  const p1 = await permOf(a1.id)
+  const x = await mkCh(wo, { net_amount: 99.99 }), y = await mkCh(wo, { net_amount: 0.01 }), z = await mkCh(wo, { net_amount: 0.01 })
+  assert.equal(await apply(x.id, p1.id), true)
+  assert.equal(await apply(y.id, p1.id), true) // exactly the cap
+  assert.equal(await apply(z.id, p1.id), false) // +0.01
+  // replacement: the old permission ends, usage still counts for the work order
+  const a2 = await mkAgr(wo, { net_amount: 1200, overrun_cap: 150 })
+  await approveAgr(wo, a2.id, a2.version)
+  assert.equal((await svc('select status from permissions where id=$1', [p1.id]))[0].status, 'revoked')
+  const p2 = await permOf(a2.id)
+  assert.equal(await apply(z.id, p1.id), false) // revoked
+  const big = await mkCh(wo, { net_amount: 50.01 })
+  assert.equal(await apply(big.id, p2.id), false) // 100 used + 50.01 > 150
+  const fit = await mkCh(wo, { net_amount: 50 })
+  assert.equal(await apply(fit.id, p2.id), true)
+  // no cap: the previous overrun is gone and nothing replaces it
+  const a3 = await mkAgr(wo, { net_amount: 1300 })
+  await approveAgr(wo, a3.id, a3.version)
+  assert.equal((await svc(`select count(*)::int n from permissions where work_order_id=$1 and agreement_id is not null and status='approved'`, [wo]))[0].n, 0)
+  assert.equal(await apply((await mkCh(wo, { net_amount: 1 })).id, p2.id), false)
+  // a manual permission is untouched by agreements
+  const wo2 = await newWO('open')
+  const manual = await ins('permissions', { owner_id: A, work_order_id: wo2, maximum_amount: 5, permitted_scope: 'x', status: 'pending' })
+  await approve(A, wo2, 'permission_id', manual.id, 'permission', 'approved', 1)
+  const b1 = await mkAgr(wo2, { net_amount: 10, overrun_cap: 5 })
+  await approveAgr(wo2, b1.id, b1.version)
+  assert.equal((await svc('select status from permissions where id=$1', [manual.id]))[0].status, 'approved')
+})
+
+test('rejected agreement creates no permission, an agreement cannot be approved twice', async () => {
+  const wo = await newWO('open')
+  const a = await mkAgr(wo, { net_amount: 10, overrun_cap: 5 })
+  await approve(A, wo, 'agreement_id', a.id, 'agreement', 'rejected', a.version)
+  assert.equal((await svc('select count(*)::int n from permissions where agreement_id=$1', [a.id]))[0].n, 0)
+  const b = await mkAgr(wo, { net_amount: 10, overrun_cap: 5 })
+  await approveAgr(wo, b.id, b.version)
+  await denied(approveAgr(wo, b.id, b.version), /not awaiting/)
+  assert.equal((await svc('select count(*)::int n from permissions where agreement_id=$1', [b.id]))[0].n, 1)
+})
+
+test('cap rules: ILS only, positive, one permission per agreement, agreement_id not client-writable', async () => {
+  const wo = await newWO('open')
+  await bad(mkAgr(wo, { net_amount: 10, overrun_cap: 5, currency: 'USD' }))
+  await bad(mkAgr(wo, { net_amount: 10, overrun_cap: 0 }))
+  await bad(mkAgr(wo, { net_amount: 10, overrun_cap: 'NaN' }))
+  const a = await mkAgr(wo, { net_amount: 10, overrun_cap: 5 })
+  await approveAgr(wo, a.id, a.version)
+  const p = await permOf(a.id)
+  await denied(svc(`insert into permissions (owner_id, work_order_id, agreement_id, maximum_amount, permitted_scope) values ($1,$2,$3,1,'x')`, [A, wo, a.id]), /duplicate key/)
+  await denied(ins('permissions', { owner_id: A, work_order_id: wo, agreement_id: a.id, maximum_amount: 1, permitted_scope: 'x' }), /permission denied/)
+  await denied(pro(A, `update permissions set agreement_id=$1 where id=$2`, [a.id, p.id]), /permission denied/)
+  await denied(svc(`insert into permissions (owner_id, work_order_id, agreement_id, maximum_amount, permitted_scope) values ($1,$2,$3,1,'x')`, [B, woB, (await mkAgr(wo, { net_amount: 1 })).id]), /foreign key/)
+})
+
+test('VAT rate: operator only, history is append-only, existing rows never move', async () => {
+  assert.equal((await pro(A, 'select vat_rate from app_settings'))[0].vat_rate, '18.00')
+  await denied(as('anon', null, 'select * from app_settings'), /permission denied/)
+  for (const sql of [`update app_settings set vat_rate=0`, `insert into app_settings (id) values (false)`, 'delete from app_settings', 'select * from app_settings_history'])
+    await denied(pro(A, sql), /permission denied/)
+  const wo = await newWO('open')
+  const draft = await mkAgr(wo, { items: J([line('100')]), add_vat: true, status: 'draft' })
+  const pend = await mkAgr(wo, { items: J([line('100')]), add_vat: true })
+  const chg = await mkCh(wo, { net_amount: 100, add_vat: true })
+  await svc('update app_settings set vat_rate=20')
+  try {
+    // edits and status changes of rows that already carry a rate keep it
+    await pro(A, `update work_agreements set items=$2 where id=$1`, [draft.id, J([line('200')])])
+    await pro(A, `update work_agreements set status='pending' where id=$1`, [draft.id])
+    const d2 = (await svc('select vat_rate, total_amount from work_agreements where id=$1', [draft.id]))[0]
+    assert.deepEqual([num(d2.vat_rate), num(d2.total_amount)], [18, 236])
+    await pro(A, `update change_requests set net_amount=200 where id=$1`, [chg.id])
+    const c2 = (await svc('select vat_rate, additional_amount from change_requests where id=$1', [chg.id]))[0]
+    assert.deepEqual([num(c2.vat_rate), num(c2.additional_amount)], [18, 236])
+    await approveAgr(wo, pend.id, pend.version)
+    const ap = (await svc('select vat_rate, vat_amount, total_amount from work_agreements where id=$1', [pend.id]))[0]
+    assert.deepEqual([num(ap.vat_rate), num(ap.vat_amount), num(ap.total_amount)], [18, 18, 118])
+    // a new row takes the new rate
+    const fresh = await mkAgr(wo, { net_amount: 100, add_vat: true })
+    assert.deepEqual([num(fresh.vat_rate), num(fresh.total_amount)], [20, 120])
+  } finally { await svc('update app_settings set vat_rate=18') }
+  const h = await svc('select old_rate, new_rate, changed_by from app_settings_history order by changed_at, id')
+  assert.deepEqual(h.map(r => [num(r.old_rate), num(r.new_rate), r.changed_by]), [[18, 20, 'service_role'], [20, 18, 'service_role']])
+  await denied(svc(`update app_settings_history set new_rate=1`), /append-only|permission denied/)
+  await denied(svc('delete from app_settings_history'), /permission denied|append-only/)
+  await denied(svc(`update app_settings set vat_rate=101`), /check constraint/)
+  await denied(svc(`update app_settings set vat_rate='NaN'`), /check constraint/)
+  await svc('update app_settings set vat_rate=18') // unchanged: no history row
+  assert.equal((await svc('select count(*)::int n from app_settings_history'))[0].n, 2)
+})
+
+test('professional cannot supply computed money fields', async () => {
+  const wo = await newWO('open')
+  for (const col of ['vat_rate', 'subtotal', 'vat_amount', 'has_unknown'])
+    await denied(ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', net_amount: 1, [col]: col === 'has_unknown' ? true : 1 }), /permission denied/)
+  for (const col of ['vat_rate', 'subtotal', 'vat_amount'])
+    await denied(ins('change_requests', { owner_id: A, work_order_id: wo, description: 'x', net_amount: 1, [col]: 1 }), /permission denied/)
+  await denied(pro(A, 'update change_requests set vat_rate=0 where owner_id=$1', [A]), /permission denied/)
+  const a = await mkAgr(wo, { items: J([line('10')]), total_amount: 1, add_vat: true, status: 'draft' }) // total ignored
+  assert.equal(num(a.total_amount), 11.8)
+  const u = (await pro(A, `update work_agreements set total_amount=5 where id=$1 returning total_amount`, [a.id]))[0]
+  assert.equal(num(u.total_amount), 11.8) // items win over a client total
+})
+
+test('items matrix: everything outside the format is refused', async () => {
+  const wo = await newWO('open')
+  const many = n => J(Array.from({ length: n }, () => line('1')))
+  const cases = ['{"a":1}', '"x"', '5', 'null', '[]', many(51), J(['x']), J([{ ...line('1'), extra: 1 }]), J([{ kind: 'part', description: 'x' }]),
+    J([{ kind: 'part', amount: '1' }]), J([line(5)]), J([line('-1')]), J([line('1.234')]), J([line('NaN')]), J([line('1e3')]), J([line('.5')]), J([line('12345678901')]),
+    J([line('1', 'part', '  ')]), J([line('1', 'part', 'x'.repeat(201))]), J([line('1', 'x')]), J([{ kind: 1, description: 'x', amount: '1' }]),
+    J([{ kind: 'part', description: 7, amount: '1' }]), J([line(null)]), J([line(true)])]
+  for (const items of cases) {
+    await bad(mkAgr(wo, { items }))
+    await bad(mkCh(wo, { items }))
+  }
+  await mkAgr(wo, { items: many(50) })
+  await bad(mkAgr(wo, { items: J([line('1')]), net_amount: 1 }))
+  await bad(mkCh(wo, { items: J([line('1')]), net_amount: 1 }))
+  await bad(mkAgr(wo, { total_amount: 10, add_vat: true }))
+  await bad(mkCh(wo, { additional_amount: 10, add_vat: true }))
+  await bad(mkAgr(wo, { net_amount: -1 }))
+  await bad(mkCh(wo, { net_amount: 'NaN' }))
+  await assert.rejects(mkAgr(wo, { items: J([line('9999999999.99'), line('9999999999.99')]) }), code('22003'))
+  // unknown amount: only in an estimate
+  const est = await mkAgr(wo, { items: J([line('100'), line(null, 'part', 'חלק לא ידוע')]), is_estimate: true, add_vat: true })
+  assert.deepEqual([est.has_unknown, num(est.subtotal), num(est.total_amount)], [true, 100, 118])
+  const known = await mkAgr(wo, { items: J([line('100')]), is_estimate: true })
+  assert.equal(known.has_unknown, false)
+  assert.equal((await mkAgr(wo, { items: J([line('1', 'other', 'א'), line('2', 'labor', 'ב')]) })).has_unknown, false)
+})
+
+test('rounding is half away from zero on the VAT amount', async () => {
+  const wo = await newWO('open')
+  const a = await mkAgr(wo, { items: J([line('0.03')]), add_vat: true })
+  assert.deepEqual([num(a.vat_amount), num(a.total_amount)], [0.01, 0.04])
+  const b = await mkCh(wo, { net_amount: 10.25, add_vat: true })
+  assert.deepEqual([num(b.vat_amount), num(b.additional_amount)], [1.85, 12.1])
+  const z = await mkCh(wo, { net_amount: 0, add_vat: true })
+  assert.equal(num(z.additional_amount), 0)
+})
+
+test('editing lines voids a pending change, freezes pending and approved agreements, stale version refused', async () => {
+  const wo = await newWO('open')
+  const c = await mkCh(wo, { items: J([line('50')]) })
+  await pro(A, `update change_requests set items=$2 where id=$1`, [c.id, J([line('60')])])
+  assert.deepEqual(await change(c.id), { status: 'draft', version: 2 })
+  assert.equal(num((await svc('select additional_amount a from change_requests where id=$1', [c.id]))[0].a), 60)
+  await pro(A, `update change_requests set status='pending' where id=$1`, [c.id])
+  await denied(decideCh(wo, c.id, 1), /changed since/)
+  await pro(A, `update change_requests set items=$2 where id=$1`, [c.id, J([line('20'), line('40')])]) // same total, other lines: still an edit
+  assert.equal((await change(c.id)).version, 3)
+  await pro(A, `update change_requests set status='pending' where id=$1`, [c.id])
+  await pro(A, `update change_requests set add_vat=true where id=$1`, [c.id]) // VAT toggle is an edit as well
+  assert.equal((await change(c.id)).version, 4)
+  const a = await mkAgr(wo, { items: J([line('10')]) })
+  await denied(pro(A, `update work_agreements set items=$2 where id=$1`, [a.id, J([line('11')])]), /frozen/)
+  await denied(pro(A, `update work_agreements set add_vat=true where id=$1`, [a.id]), /frozen/)
+  await denied(pro(A, `update work_agreements set overrun_cap=5 where id=$1`, [a.id]), /frozen/)
+  await approveAgr(wo, a.id, a.version)
+  await denied(pro(A, `update work_agreements set items=$2 where id=$1`, [a.id, J([line('11')])]), /frozen/)
+  const d = await mkCh(wo, { net_amount: 5 })
+  await decideCh(wo, d.id)
+  for (const set of ['net_amount=6', 'add_vat=true']) await denied(pro(A, `update change_requests set ${set} where id=$1`, [d.id]), /decided request/)
+  await denied(pro(A, `update change_requests set items=$2 where id=$1`, [d.id, J([line('1')])]), /decided request|exclusive/)
+  assert.deepEqual(await change(d.id), { status: 'approved', version: 1 })
+  // switching modes on a draft is well defined: total = subtotal + vat
+  const m = await mkAgr(wo, { net_amount: 100, add_vat: true, status: 'draft' })
+  const m2 = (await pro(A, `update work_agreements set net_amount=null, items=$2 where id=$1 returning *`, [m.id, J([line('10')])]))[0]
+  assert.deepEqual([num(m2.subtotal), num(m2.vat_amount), num(m2.total_amount), num(m2.vat_rate)], [10, 1.8, 11.8, 18])
+  await bad(pro(A, `update work_agreements set net_amount=5 where id=$1`, [m.id])) // items still set
+  const m3 = (await pro(A, `update work_agreements set items=null, add_vat=false, total_amount=40 where id=$1 returning *`, [m.id]))[0]
+  assert.deepEqual([num(m3.subtotal), num(m3.vat_amount), num(m3.total_amount), m3.vat_rate], [40, 0, 40, null])
+})
+
+test('legacy single sums behave as before and are backfilled', async () => {
+  const wo = await newWO('open')
+  const a = await ins('work_agreements', { owner_id: A, work_order_id: wo, total_amount: 77.5, terms: 'x', status: 'pending' })
+  assert.deepEqual([num(a.total_amount), num(a.subtotal), num(a.vat_amount), a.vat_rate, a.items, a.add_vat], [77.5, 77.5, 0, null, null, false])
+  const c = await ins('change_requests', { owner_id: A, work_order_id: wo, description: 'x', additional_amount: 12 })
+  assert.deepEqual([num(c.additional_amount), num(c.subtotal), num(c.vat_amount)], [12, 12, 0])
+  assert.equal(num((await ins('change_requests', { owner_id: A, work_order_id: wo, description: 'y' })).additional_amount), 0)
+})
+
+test('customer updates: written once, never an approval, isolated, no client writes', async () => {
+  const wo = await newWO('open')
+  const a = await mkAgr(wo, { net_amount: 1000, overrun_cap: 100 })
+  await approveAgr(wo, a.id, a.version)
+  const p = await permOf(a.id)
+  const c = await mkCh(wo, { net_amount: 10, status: 'draft' })
+  assert.equal(await apply(c.id, p.id), true)
+  const [u] = await svc('select * from customer_updates where change_request_id=$1', [c.id])
+  assert.deepEqual([u.owner_id, u.work_order_id, u.seen_at, u.question], [A, wo, null, null])
+  assert.equal((await pro(A, 'select id from customer_updates where id=$1', [u.id])).length, 1)
+  assert.equal((await pro(B, 'select id from customer_updates')).length, 0)
+  await denied(as('anon', null, 'select * from customer_updates'), /permission denied/)
+  await denied(pro(A, `update customer_updates set seen_at=now() where id=$1`, [u.id]), /permission denied/)
+  await denied(pro(A, `insert into customer_updates (owner_id, work_order_id, change_request_id) values ($1,$2,$3)`, [A, wo, c.id]), /permission denied/)
+  await denied(svc(`insert into customer_updates (owner_id, work_order_id, change_request_id) values ($1,$2,$3)`, [A, wo, c.id]), /duplicate key/)
+  await denied(svc('delete from customer_updates where id=$1', [u.id]), /permission denied/)
+  await denied(svc(`update customer_updates set change_request_id=$2 where id=$1`, [u.id, c.id]), /permission denied/)
+  const state = () => svc('select (select status from change_requests where id=$1) c, (select count(*)::int from approvals where work_order_id=$2) n', [c.id, wo])
+  const before = await state()
+  await svc(`update customer_updates set seen_at='2020-01-01' where id=$1`, [u.id])
+  const s1 = (await svc('select seen_at from customer_updates where id=$1', [u.id]))[0].seen_at
+  assert.ok(new Date(s1).getFullYear() >= 2026) // the database clock, not the caller's
+  await denied(svc(`update customer_updates set seen_at=now() + interval '1 day' where id=$1`, [u.id]), /written once/)
+  await svc(`update customer_updates set seen_at=seen_at where id=$1`, [u.id]) // unchanged is fine
+  await denied(svc(`update customer_updates set question='  ' where id=$1`, [u.id]), /check constraint/)
+  await denied(svc(`update customer_updates set question=$2 where id=$1`, [u.id, 'x'.repeat(1001)]), /check constraint/)
+  const q = '<b>מה זה?</b> & "שאלה"'
+  await svc(`update customer_updates set question=$2, question_at='2020-01-01' where id=$1`, [u.id, q])
+  const [u2] = await svc('select * from customer_updates where id=$1', [u.id])
+  assert.equal(u2.question, q)
+  assert.ok(new Date(u2.question_at).getFullYear() >= 2026)
+  assert.equal(String(u2.seen_at), String(s1))
+  await denied(svc(`update customer_updates set question='אחרת' where id=$1`, [u.id]), /written once/)
+  await denied(svc(`update customer_updates set question=null where id=$1`, [u.id]), /written once/)
+  const ev = await svc(`select description, visibility, source_type, created_by, event_type from work_events where event_type='customer_communication' and work_order_id=$1`, [wo])
+  assert.deepEqual(ev, [{ description: 'שאלת לקוח על עדכון: ' + q, visibility: 'customer', source_type: 'original', created_by: null, event_type: 'customer_communication' }])
+  const after = await state()
+  assert.deepEqual(after, before)
+  assert.equal(after[0].c, 'pre_approved')
+})
+
+test('no client-executable function after round 1', async () => {
+  assert.deepEqual((await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
+    and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')
+      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname <> 'apply_preapproved_change'))`)).rows, [])
+  await denied(pro(A, 'select public.money_rules()'), /permission denied/)
+})
+
+test('default privileges: no client function, service_role only the RPC, no delete/truncate, anon has no table access', async () => {
+  const fn = async role => (await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
+    and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).rows.map(r => r.proname)
+  assert.deepEqual(await fn('anon'), [])
+  assert.deepEqual(await fn('authenticated'), [])
+  assert.deepEqual(await fn('service_role'), ['apply_preapproved_change'])
+  const tables = (await db.query(`select oid, relname from pg_class where relnamespace='public'::regnamespace and relkind='r'`)).rows
+  assert.ok(tables.length >= 16)
+  const has = async (role, t, privs) => (await db.query(`select has_table_privilege('${role}', ${t.oid}, '${privs}') ok`)).rows[0].ok
+  for (const t of tables) {
+    for (const priv of ['DELETE', 'TRUNCATE']) assert.equal(await has('service_role', t, priv), false, `service_role ${priv} ${t.relname}`)
+    for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) assert.equal(await has('anon', t, priv), false, `anon ${priv} ${t.relname}`)
+    for (const priv of ['DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) assert.equal(await has('authenticated', t, priv), false, `authenticated ${priv} ${t.relname}`)
+    assert.equal(await has('service_role', t, 'REFERENCES'), false, `service_role REFERENCES ${t.relname}`)
+    assert.equal(await has('service_role', t, 'TRIGGER'), false, `service_role TRIGGER ${t.relname}`)
+  }
+  assert.equal((await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='S'`)).rows[0].n, 0)
+  // triggers still run for both roles although neither can execute any function
+  const wo = await newWO('open')
+  await mkAgr(wo, { net_amount: 5, add_vat: true })
+  await svc('update app_settings set vat_rate=18')
+  await denied(svc('truncate app_settings_history'), /permission denied/)
+  await denied(svc('truncate work_events'), /permission denied/)
+})
+
+test('app_settings_history: service_role inserts only the rates', async () => {
+  const cols = (await db.query(`select column_name c from information_schema.column_privileges where grantee='service_role' and table_name='app_settings_history' and privilege_type='INSERT' order by 1`)).rows.map(r => r.c)
+  assert.deepEqual(cols, ['new_rate', 'old_rate'])
+  await denied(svc(`insert into app_settings_history (old_rate, new_rate, changed_by) values (1,2,'x')`), /permission denied/)
+})
+
+test('approval event says when the estimate is partial', async () => {
+  const wo = await newWO('open')
+  const a = await mkAgr(wo, { items: J([line('100'), line(null, 'part', 'לא ידוע')]), is_estimate: true })
+  await approveAgr(wo, a.id, a.version)
+  assert.match((await svc(`select description from work_events where source_reference='agreement v'||$2 and work_order_id=$1`, [wo, a.version]))[0].description, / \(הערכה חלקית, יש פריט שמחירו עוד לא ידוע\)/)
+  const b = await mkAgr(wo, { items: J([line('100')]), is_estimate: true })
+  await approveAgr(wo, b.id, b.version)
+  assert.doesNotMatch((await svc(`select description from work_events where source_reference='agreement v'||$2 and work_order_id=$1`, [wo, b.version]))[0].description, /חלקית/)
+})
+
+test('a question made only of newlines and tabs is refused', async () => {
+  const wo = await newWO('open')
+  const a = await mkAgr(wo, { net_amount: 1000, overrun_cap: 100 })
+  await approveAgr(wo, a.id, a.version)
+  const c = await mkCh(wo, { net_amount: 1, status: 'draft' })
+  assert.equal(await apply(c.id, (await permOf(a.id)).id), true)
+  const id = (await svc('select id from customer_updates where change_request_id=$1', [c.id]))[0].id
+  for (const q of ['\n', '\t\r\n ', ' \n\n '])
+    await denied(svc(`update customer_updates set question=$2 where id=$1`, [id, q]), /check constraint/)
 })

@@ -71,6 +71,17 @@
 
 `GET /health` בלי אימות. גישה לרשומה של אחר: 404, לא 403.
 
+## כסף (P4b סבב 1)
+
+- `POST /work-orders/{id}/agreements`: בדיוק אחד מ-`total_amount` (סכום סופי בלי מע"מ), `net_amount`, `items[]`. `add_vat` רק עם שני האחרונים; `is_estimate`, `overrun_cap` (ILS). `items`: `{kind: part|labor|other, description, amount|null}`, עד 50; `null` רק בהערכה.
+- `POST /work-orders/{id}/changes`, `PATCH /changes/{id}`: `additional_amount`, `net_amount` או `items[]`, בלי סכום לא ידוע. `PATCH` למצב אחר מאפס את הקודם.
+- תשובות כוללות `items`, `net_amount`, `add_vat`, `vat_rate`, `subtotal`, `vat_amount`, ובהסכם גם `is_estimate`, `has_unknown`, `overrun_cap`. הכול מחושב במסד. `PermissionOut.agreement_id`.
+- `POST /changes/{id}/apply-permission` יוצר גם עדכון ללקוח.
+- `GET /settings/vat` ← `{vat_rate}`. אין נתיב כתיבה.
+- `GET /work-orders/{id}/updates`: עדכוני החריגה, צפייה ושאלה.
+- `GET /portal`: גם `overrun {maximum, used, remaining}` או `null`, ו-`updates[]`. `view_hash` מכסה כל שורה, מע"מ ותקרה.
+- `POST /portal/updates/{id}/seen` (חוזר בלי שינוי), `POST /portal/updates/{id}/question` `{question}`, פעם אחת (409 `already_asked`). אינם אישור.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |
@@ -84,9 +95,4 @@
 | POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/portal/appointments/{id}/response` | מתאים (מועד ועלות, עם גרסה ו-hash) / מועד אחר / לא מתאים |
-| GET | `/settings/vat` | אחוז מע"מ לתצוגה; אין נתיב כתיבה לבעל מקצוע |
-| POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
-| POST | `/work-orders/{id}/changes` | הרחבה: `items[]`, `vat_rate` |
-| POST | `/changes/{id}/apply-permission` | הרחבה: יוצר עדכון ללקוח |
-| POST | `/portal/updates/{id}/seen`, `/question` | צפייה ושאלה, לא אישור |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
