@@ -76,7 +76,13 @@
 | שיטה | נתיב | |
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
-| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון |
+| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון או עבודה |
+| GET | `/appointments` | "הפגישות שלי", לפי טווח |
+| POST | `/appointments/{id}/reschedule`, `/cancel` | `{version, starts_at}`; מעדכן לקוח, יומן ותזכורות |
+| PUT | `/appointments/{id}/reminders` | יום לפני, שעות לפני |
+| GET | `/appointments/{id}/calendar.ics`, `/portal/appointments/{id}/calendar.ics` | קובץ יומן |
+| POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
+| POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/portal/appointments/{id}/response` | מתאים (מועד ועלות, עם גרסה ו-hash) / מועד אחר / לא מתאים |
 | GET | `/settings/vat` | אחוז מע"מ לתצוגה; אין נתיב כתיבה לבעל מקצוע |
 | POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
