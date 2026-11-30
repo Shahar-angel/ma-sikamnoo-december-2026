@@ -1,0 +1,202 @@
+"""Customer portal and portal links. The only place (with permissions and audit) that uses the service role.
+Every query is filtered by the token's work_order_id AND owner_id; output is built field by field."""
+import hashlib
+import json
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from app.core.errors import NOT_FOUND, UNAVAILABLE, AppError
+from app.core.ratelimit import client_ip
+from app.models.records import Kind, Status, Visibility
+from app.services import audit
+from app.services.summary import CENT, d, summarize
+from app.services.supabase import IS_NULL, Supabase, any_of, eq
+
+log = logging.getLogger("app")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
+SIGN_SECONDS = 120
+SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
+    Kind.agreement: {Status.pending, Status.approved, Status.rejected},
+    Kind.permission: {Status.pending, Status.approved, Status.rejected},
+    Kind.change_request: {Status.pending, Status.approved, Status.rejected, Status.pre_approved},
+}
+FK = {Kind.agreement: "agreement_id", Kind.permission: "permission_id", Kind.change_request: "change_request_id"}
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# ---- links (the route has already verified ownership with the user's JWT) ----
+
+async def _revoke(sv: Supabase, owner_id: UUID, wo_id: UUID) -> list[dict]:
+    return await sv.update("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "revoked_at": IS_NULL},
+                           {"revoked_at": datetime.now(timezone.utc).isoformat()})
+
+
+async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
+    if not settings.portal_base_url:
+        raise UNAVAILABLE
+    sv = factory.service()
+    await _revoke(sv, owner_id, wo_id)
+    token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(days=settings.portal_token_days)
+    await sv.insert("portal_tokens", {"owner_id": str(owner_id), "work_order_id": str(wo_id),
+                                      "token_hash": hash_token(token), "expires_at": expires.isoformat()})
+    await audit.record(factory, owner_id, wo_id, "professional", "portal_link_created")
+    return {"url": f"{settings.portal_base_url}/portal.html#{token}", "expires_at": expires}
+
+
+async def revoke_links(factory, owner_id: UUID, wo_id: UUID) -> int:
+    n = len(await _revoke(factory.service(), owner_id, wo_id))
+    await audit.record(factory, owner_id, wo_id, "professional", "portal_link_revoked", {"count": n})
+    return n
+
+
+# ---- portal side ----
+
+async def resolve(request) -> tuple[Supabase, dict]:
+    """Rate limits first, then format, then the database. Every failure is the same 404."""
+    st = request.app.state
+    st.portal_limiter.hit("ip:" + client_ip(request))
+    token = request.headers.get("x-portal-token", "")
+    if not TOKEN_RE.fullmatch(token):
+        raise NOT_FOUND
+    h = hash_token(token)
+    st.portal_limiter.hit("tok:" + h)
+    sv = st.sb.service()
+    rows = await sv.select("portal_tokens", {"token_hash": f"eq.{h}"})  # h is a local sha256 hex digest
+    try:
+        t = rows[0]
+        ok = t["revoked_at"] is None and datetime.fromisoformat(t["expires_at"]) > datetime.now(timezone.utc)
+    except (IndexError, KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise NOT_FOUND
+    return sv, t
+
+
+def _scope(t: dict) -> dict:
+    return {"work_order_id": eq(UUID(t["work_order_id"])), "owner_id": eq(UUID(t["owner_id"]))}
+
+
+async def _load(sv: Supabase, t: dict) -> dict:
+    s = _scope(t)
+    wo = await sv.select("work_orders", {"id": s["work_order_id"], "owner_id": s["owner_id"]})
+    if not wo:
+        raise NOT_FOUND
+    cust = await sv.select("customers", {"id": eq(UUID(wo[0]["customer_id"])), "owner_id": s["owner_id"]})
+    if not cust:
+        raise NOT_FOUND
+    v = {"wo": wo[0], "customer": cust[0]}
+    # only the statuses the customer sees (they include every status the agreed total counts), paged until exhausted
+    for key, table, kind in (("agreements", "work_agreements", Kind.agreement), ("permissions", "permissions", Kind.permission),
+                             ("changes", "change_requests", Kind.change_request)):
+        v[key] = await sv.select_all(table, {**s, "status": any_of(SHOWN[kind]), "order": "created_at.asc,id.asc"})
+    v["attachments"] = await sv.select_all("attachments", {**s, "order": "created_at.asc,id.asc"})
+    v["events"] = await sv.select_all("work_events", {**s, "visibility": eq(Visibility.customer), "order": "created_at.asc,id.asc"})
+    return v
+
+
+def _money(v) -> str:
+    return str(d(v).quantize(CENT))
+
+
+def _content(kind: Kind, r: dict) -> dict:
+    if kind == Kind.agreement:
+        return {"terms": r["terms"], "total_amount": _money(r["total_amount"]), "currency": r["currency"], "version": r["version"]}
+    if kind == Kind.permission:
+        return {"permitted_scope": r["permitted_scope"], "maximum_amount": _money(r["maximum_amount"]),
+                "conditions": r["conditions"], "valid_until": r["valid_until"], "version": r["version"]}
+    return {"description": r["description"], "additional_amount": _money(r["additional_amount"]),
+            "additional_time": r["additional_time"], "version": r["version"]}
+
+
+def _agreed(v: dict) -> str:
+    approved = next((a for a in v["agreements"] if a["status"] == Status.approved), None)
+    return _money(summarize(approved, v["changes"], [])["agreed_total"])
+
+
+def shown(v: dict) -> dict:
+    """What the customer saw besides the item itself; also what the hash covers. The database verifies it."""
+    w, c = v["wo"], v["customer"]
+    return {"work_order": {k: w[k] for k in ("title", "description", "address")},
+            "customer": {k: c[k] for k in ("full_name", "phone", "address")}, "agreed_total": _agreed(v)}
+
+
+def view_hash(kind: Kind, r: dict, v: dict) -> str:
+    """sha256 over canonical JSON of everything the customer saw for this item."""
+    seen = {"type": kind.value, "id": r["id"], "content": _content(kind, r), **shown(v)}
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def _items(kind: Kind, rows: list[dict], v: dict) -> list[dict]:
+    out = []
+    for r in rows:
+        if r["status"] not in SHOWN[kind]:
+            continue
+        pending = r["status"] == Status.pending
+        out.append({"id": r["id"], **_content(kind, r), "status": r["status"], "awaiting_decision": pending,
+                    **({"view_hash": view_hash(kind, r, v)} if pending else {})})
+    return out
+
+
+def _events(v: dict) -> list[dict]:
+    return [{"event_type": e["event_type"], "description": e["description"], "created_at": e["created_at"],
+             "author": "system" if e["created_by"] is None else "professional"} for e in v["events"]]
+
+
+def _files(v: dict) -> list[dict]:
+    seen = {e["id"] for e in v["events"]}  # only files attached to an event the customer can see
+    return [{"id": a["id"], "file_name": a["file_name"], "file_type": a["file_type"], "created_at": a["created_at"]}
+            for a in v["attachments"] if a["event_id"] in seen]
+
+
+async def portal_view(request) -> dict:
+    sv, t = await resolve(request)
+    v = await _load(sv, t)
+    return {**shown(v),
+            "agreements": _items(Kind.agreement, v["agreements"], v),
+            "permissions": _items(Kind.permission, v["permissions"], v),
+            "changes": _items(Kind.change_request, v["changes"], v),
+            "events": _events(v), "attachments": _files(v)}
+
+
+async def decide(request, body) -> dict:
+    sv, t = await resolve(request)
+    v = await _load(sv, t)
+    rows = {Kind.agreement: v["agreements"], Kind.permission: v["permissions"], Kind.change_request: v["changes"]}[body.type]
+    r = next((x for x in rows if x["id"] == str(body.id) and x["status"] in SHOWN[body.type]), None)
+    if r is None:
+        raise NOT_FOUND
+    if r["status"] != Status.pending:
+        raise AppError(409, "already_decided", "כבר התקבלה החלטה בבקשה זו")
+    if r["version"] != body.version:
+        raise AppError(409, "stale_version", "הבקשה עודכנה. רעננו את הדף")
+    if view_hash(body.type, r, v) != body.view_hash:
+        raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
+    # the database trigger is the authority: a lost race or stale version is P0001, mapped to 409
+    await sv.insert("approvals", {
+        "owner_id": t["owner_id"], "work_order_id": t["work_order_id"], FK[body.type]: str(body.id),
+        "approval_type": body.type.value, "decision": body.decision.value,
+        "customer_identity_reference": t["id"], "request_version": body.version,
+        "snapshot": shown(v)})  # the database compares it with the locked rows (M1)
+    if not await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "decision",
+                              {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "version": body.version}):
+        log.error("decision recorded without audit entry")  # the decision stands; needs follow-up
+    return {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "recorded": True}
+
+
+async def attachment_url(request, attachment_id: UUID) -> dict:
+    sv, t = await resolve(request)
+    s = _scope(t)
+    rows = await sv.select("attachments", {"id": eq(attachment_id), **s})
+    if not rows or rows[0]["event_id"] is None:
+        raise NOT_FOUND
+    ev = await sv.select("work_events", {"id": eq(UUID(rows[0]["event_id"])), **s, "visibility": eq(Visibility.customer)})
+    if not ev:
+        raise NOT_FOUND
+    return {"url": await sv.sign(rows[0]["storage_path"], SIGN_SECONDS), "expires_in": SIGN_SECONDS}

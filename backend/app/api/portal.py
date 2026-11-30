@@ -1,0 +1,45 @@
+"""Portal links (professional JWT) and the customer portal (X-Portal-Token only: no cookies, no query tokens).
+Cache-Control and Referrer-Policy are set for every /api/v1 response by the guard middleware."""
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+
+from app.api.deps import db, get_work_order
+from app.core.auth import AuthUser, current_user
+from app.core.errors import AppError
+from app.models.work_order import WorkOrderStatus
+from app.schemas.portal import DecisionIn
+from app.services import portal
+from app.services.supabase import Supabase
+
+router = APIRouter(tags=["portal"])
+
+
+@router.post("/work-orders/{work_order_id}/portal-link", status_code=201)
+async def create_link(work_order_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    wo = await get_work_order(sb, work_order_id)  # ownership, with the user's JWT, before any service-role call
+    if wo["status"] == WorkOrderStatus.draft:
+        raise AppError(409, "work_order_draft", "אי אפשר לשלוח קישור לעבודה שטרם נפתחה")
+    out = await portal.create_link(request.app.state.sb, request.app.state.settings, user.id, work_order_id)
+    return {"url": out["url"], "expires_at": out["expires_at"]}  # the only time the token is shown
+
+
+@router.delete("/work-orders/{work_order_id}/portal-link")
+async def revoke_link(work_order_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    await get_work_order(sb, work_order_id)
+    return {"revoked": await portal.revoke_links(request.app.state.sb, user.id, work_order_id)}
+
+
+@router.get("/portal")
+async def view(request: Request):
+    return await portal.portal_view(request)
+
+
+@router.post("/portal/decisions")
+async def decide(body: DecisionIn, request: Request):
+    return await portal.decide(request, body)
+
+
+@router.get("/portal/attachments/{attachment_id}/url")
+async def attachment_url(attachment_id: UUID, request: Request):
+    return await portal.attachment_url(request, attachment_id)

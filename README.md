@@ -2,7 +2,7 @@
 
 תיעוד עבודה וניהול הסכמות לבעלי מקצוע עצמאיים: מה סוכם, מה השתנה, מה אושר ומה בוצע.
 
-**מצב:** אפיון, סכימת מסד נתונים נבדקת ושלד. אין עדיין קוד אפליקציה. ההתקדמות ב-[docs/PHASES.md](docs/PHASES.md).
+**מצב:** אפיון מאושר ועיצוב "דף עבודה". מסד נתונים ב-Supabase DEV ובקאנד נבדק מקומית, לפני בדיקה חיה. אין עדיין מסכים. ההתקדמות ב-[docs/PHASES.md](docs/PHASES.md).
 
 | תיקייה | תוכן |
 |---|---|
@@ -20,6 +20,32 @@ npm test
 ```
 
 נדרש Node. אין צורך ב-Docker.
+
+## הרצת הבקאנד
+
+```bash
+cd backend
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-dev.txt   # Linux/Mac: .venv/bin/pip
+.venv/Scripts/python -m pytest                      # בדיקות, בלי רשת
+```
+
+הרצה מקומית: מעתיקים את `backend/.env.example` לקובץ סביבה מקומי (לא נכנס ל-git), ממלאים אותו, ומעבירים ל-uvicorn. אין ספריית dotenv, הקריאה היא רק דרך `--env-file`:
+
+```bash
+.venv/Scripts/python -m uvicorn app.main:create_app --factory --env-file <קובץ-הסביבה-המקומי> --port 8000
+```
+
+חובה: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. `ALLOWED_ORIGINS` רשימה מופרדת בפסיקים (בלי `*`). אופציונלי: `TRUST_PROXY=true` רק מאחורי proxy שמוסיף `X-Forwarded-For`, ו-`RATE_LIMIT_PER_MINUTE` (ברירת מחדל 120). בדיקה: `GET /health`. ה-API תחת `/api/v1`.
+
+`AI_ENGINE` ברירת מחדל `mock` (פלט מסומן `"engine": "mock"`); כל ערך אחר מפיל את ההפעלה עד שלב 6. `PORTAL_BASE_URL` נדרש ליצירת קישורי פורטל.
+
+בדיקה חיה מול פרויקט Supabase אמיתי (אופציונלית, נדלגת כברירת מחדל; יוצרת שני משתמשי זמניים ורק אם ההרשמה מחזירה session):
+
+```bash
+cd backend
+.venv/Scripts/python run_live_tests.py [נתיב-קובץ-הסביבה]   # הסקריפט טוען את הקובץ בעצמו, מדפיס רק שמות משתנים חסרים
+```
 
 ## ענפים
 
