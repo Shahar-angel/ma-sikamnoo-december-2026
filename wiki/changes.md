@@ -65,3 +65,13 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 15:07] feature/fix-empty-settings
+- נוסף: ` backend/tests/live/auth_users.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_live_auth_users.py `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

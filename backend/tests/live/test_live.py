@@ -1,12 +1,14 @@
-"""Opt-in live check against a real Supabase project. Skipped unless LIVE_SUPABASE=1 and the settings are in os.environ.
+"""Opt-in live check against the DEV Supabase project. Skipped unless LIVE_SUPABASE=1 and the settings are in os.environ.
 Run it with `python run_live_tests.py` (see the README): the runner loads the env file itself, so nobody has to display it.
 
-Creates two throwaway users through Auth signup (random @example.test addresses) and only when signup returns a session;
-otherwise it skips (e.g. email confirmation is on). The rows it creates stay (history is append-only by design).
-Nothing here prints keys, tokens, passwords or response bodies: failures report a step name and a status code only."""
+Creates two throwaway users through the Auth admin API (random @example.test addresses, email_confirm true, so no email
+is sent and public-signup email validation is bypassed), then signs them in with the password grant. Any non-success
+status is a test FAILURE, never a skip. The test also refuses unless SUPABASE_URL is exactly the DEV project's host.
+The rows it creates stay (history is append-only by design).
+Nothing here prints keys, tokens, passwords, emails or response bodies: failures report a step, a status and an error_code."""
 import os
 import secrets
-import uuid
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -19,18 +21,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
+from run_live_tests import DEV_REF  # noqa: E402
+from tests.live.auth_users import create_user  # noqa: E402
 
 API = "/api/v1"
-
-
-def signup() -> dict:
-    url, key = os.environ["SUPABASE_URL"].rstrip("/"), os.environ["SUPABASE_PUBLISHABLE_KEY"]
-    email, password = f"live-{uuid.uuid4().hex[:12]}@example.test", secrets.token_urlsafe(24)
-    r = httpx.post(f"{url}/auth/v1/signup", json={"email": email, "password": password}, headers={"apikey": key}, timeout=15)
-    token = r.json().get("access_token") if r.status_code == 200 else None
-    if not token:
-        pytest.skip(f"signup returned no session (status {r.status_code}): email confirmation is probably on; no live run possible")
-    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +35,12 @@ def app_client():
 
 @pytest.fixture(scope="module")
 def users():
-    return signup(), signup()
+    url = os.environ["SUPABASE_URL"].rstrip("/")
+    if urlparse(url).hostname != f"{DEV_REF}.supabase.co":  # these tests write rows that cannot be deleted
+        pytest.fail("refused: SUPABASE_URL is not the DEV project", pytrace=False)
+    key, secret = os.environ["SUPABASE_PUBLISHABLE_KEY"], os.environ["SUPABASE_SECRET_KEY"]
+    with httpx.Client(timeout=15) as c:
+        return create_user(c, url, key, secret), create_user(c, url, key, secret)
 
 
 def ok(r, status, step):
