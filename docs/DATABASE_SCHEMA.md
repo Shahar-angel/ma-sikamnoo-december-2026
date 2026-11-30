@@ -68,5 +68,6 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 | `agreement_items`, `change_items` | שורות חלק / עבודה / אחר; `amount` ריק פירושו "לא ידוע" |
 | `work_agreements.vat_rate`, `is_estimate` | מע"מ וסימון הערכה |
 | `change_requests.vat_rate` | מע"מ בתוספת |
-| `appointments` | פגישת אבחון ותגובת לקוח |
+| `appointments` | פגישת אבחון, עלות ומע"מ אם יש, ותגובת לקוח |
+| `app_settings` | אחוז מע"מ רוחבי; כתיבה למפעיל בלבד (`service_role`), קריאה לבעל מקצוע |
 | `customer_updates` | עדכוני חריגה, צפייה ושאלה; נפרד מ-`approvals` |
