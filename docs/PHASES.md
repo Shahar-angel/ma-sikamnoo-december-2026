@@ -19,11 +19,10 @@
 ## P3 – Supabase
 - [x] migrations: טבלאות, קשרים, אינדקסים, טריגרים, RLS, הרשאות, bucket פרטי
 - [x] seed בדיוני לפיתוח
-- [x] 22 בדיקות על Postgres מוטמע (`cd supabase/tests && npm ci && npm test`)
+- [x] 24 בדיקות על Postgres מוטמע (`cd supabase/tests && npm ci && npm test`)
 - [x] `security-review`: ממצא גבוה וחמישה בינוניים תוקנו ונבדקו מחדש ([wiki/security.md](../wiki/security.md))
 - [x] פרויקט DEV (פרנקפורט). PROD אחרי בדיקת DEV
-- [x] הרצת ארבעה migrations ו-`supabase db advisors` על DEV
-- [x] כל שישה ה-migrations הוחלו על DEV
+- [x] כל שישה ה-migrations ו-`supabase db advisors` על DEV
 
 ## P4 – בקאנד ([backend/SPEC.md](../backend/SPEC.md))
 - [x] FastAPI, הגדרות, שגיאות, health
