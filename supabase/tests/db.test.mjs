@@ -22,9 +22,17 @@ const denied = (promise, re) => assert.rejects(promise, re)
 const newChange = async (amount, status = 'pending') =>
   (await pro(A, `insert into change_requests (owner_id, work_order_id, description, additional_amount, status)
     values ($1,$2,'ברז ניל',$3,$4) returning id`, [A, woA, amount, status]))[0].id
-const decide = (id, version, decision = 'approved') =>
-  svc(`insert into approvals (owner_id, work_order_id, change_request_id, approval_type, decision, customer_identity_reference, request_version)
-    values ($1,$2,$3,'change_request',$4,'token-1',$5)`, [A, woA, id, decision, version])
+// what the portal shows and hashes: the approval must carry it (M1)
+const shown = async wo => (await svc(`select jsonb_build_object(
+    'work_order', jsonb_build_object('title', w.title, 'description', w.description, 'address', w.address),
+    'customer', jsonb_build_object('full_name', c.full_name, 'phone', c.phone, 'address', c.address),
+    'agreed_total', round(coalesce((select total_amount from work_agreements where work_order_id = w.id and status = 'approved'), 0)
+      + coalesce((select sum(additional_amount) from change_requests where work_order_id = w.id and status in ('approved','pre_approved')), 0), 2)::text) s
+  from work_orders w join customers c on c.id = w.customer_id where w.id = $1`, [wo]))[0].s
+const approve = async (owner, wo, col, id, type, decision, version, snap) =>
+  svc(`insert into approvals (owner_id, work_order_id, ${col}, approval_type, decision, customer_identity_reference, request_version, snapshot)
+    values ($1,$2,$3,$4,$5,'t',$6,$7::jsonb)`, [owner, wo, id, type, decision, version, JSON.stringify(snap === undefined ? await shown(wo) : snap)])
+const decide = (id, version, decision = 'approved', snap) => approve(A, woA, 'change_request_id', id, 'change_request', decision, version, snap)
 const change = async id => (await svc('select status, version from change_requests where id=$1', [id]))[0]
 
 before(async () => {
@@ -121,12 +129,12 @@ test('approval binds to the exact version, and editing a pending request voids i
 
 test('approval cannot cross work orders', async () => {
   const id = await newChange(5)
-  await denied(svc(`insert into approvals (owner_id, work_order_id, change_request_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'change_request','approved','t',1)`, [B, woB, id]), /foreign key/)
+  await denied(approve(B, woB, 'change_request_id', id, 'change_request', 'approved', 1), /foreign key/)
   assert.equal((await change(id)).status, 'pending')
 })
 
 test('a new approved agreement supersedes the old one', async () => {
-  const approve = (id, v) => svc(`insert into approvals (owner_id, work_order_id, agreement_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'agreement','approved','t',$4)`, [A, woA, id, v])
+  const approve = (id, v) => approveAgr(woA, id, v)
   const [{ id: v1 }] = await pro(A, 'select id from work_agreements where work_order_id=$1', [woA])
   await approve(v1, 1)
   await denied(pro(A, 'update work_agreements set total_amount=1 where id=$1', [v1]), /frozen/)
@@ -140,7 +148,7 @@ test('pre-approved cap is cumulative and edits cannot release it', async () => {
   const apply = async (c, v = 1) => (await svc('select apply_preapproved_change($1,$2,$3) ok', [c, p, v]))[0].ok
   const c1 = await newChange(200, 'draft')
   assert.equal(await apply(c1), false) // customer has not approved the permission yet
-  await svc(`insert into approvals (owner_id, work_order_id, permission_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'permission','approved','t',1)`, [A, woA, p])
+  await approve(A, woA, 'permission_id', p, 'permission', 'approved', 1)
   assert.equal(await apply(c1), true)
   const c2 = await newChange(150, 'draft')
   assert.equal(await apply(c2), false) // 200 + 150 > 300
@@ -157,7 +165,7 @@ test('pre-approved cap is cumulative and edits cannot release it', async () => {
 
 test('expired permission is refused', async () => {
   const [{ id: p }] = await pro(A, `insert into permissions (owner_id, work_order_id, maximum_amount, permitted_scope, valid_until, status) values ($1,$2,100,'x',now() - interval '1 day','pending') returning id`, [A, woA])
-  await svc(`insert into approvals (owner_id, work_order_id, permission_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'permission','approved','t',1)`, [A, woA, p])
+  await approve(A, woA, 'permission_id', p, 'permission', 'approved', 1)
   const c = await newChange(1, 'draft')
   assert.equal((await svc('select apply_preapproved_change($1,$2,1) ok', [c, p]))[0].ok, false)
 })
@@ -176,7 +184,7 @@ test('storage is private per owner and work order', async () => {
 const newWO = async (status) => (await pro(A, `insert into work_orders (owner_id, customer_id, title${status ? ', status' : ''}) values ($1,$2,'t'${status ? ',$3' : ''}) returning id`,
   status ? [A, custA, status] : [A, custA]))[0].id
 const newAgreement = async (wo, status = 'pending') => (await pro(A, `insert into work_agreements (owner_id, work_order_id, total_amount, terms, status) values ($1,$2,100,'x',$3) returning id, version`, [A, wo, status]))[0]
-const approveAgr = (wo, id, v) => svc(`insert into approvals (owner_id, work_order_id, agreement_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'agreement','approved','t',$4)`, [A, wo, id, v])
+const approveAgr = (wo, id, v) => approve(A, wo, 'agreement_id', id, 'agreement', 'approved', v)
 const agrStatuses = async wo => (await svc('select status from work_agreements where work_order_id=$1 order by version', [wo])).map(r => r.status)
 
 test('B1: ids cannot be swapped or chosen', async () => {
@@ -199,7 +207,7 @@ test('B2: decided requests are frozen and the amount is recorded', async () => {
   assert.ok(ev.length >= 1)
   // pre_approved
   const [{ id: p }] = await pro(A, `insert into permissions (owner_id, work_order_id, maximum_amount, permitted_scope, status) values ($1,$2,300,'x','pending') returning id`, [A, woA])
-  await svc(`insert into approvals (owner_id, work_order_id, permission_id, approval_type, decision, customer_identity_reference, request_version) values ($1,$2,$3,'permission','approved','t',1)`, [A, woA, p])
+  await approve(A, woA, 'permission_id', p, 'permission', 'approved', 1)
   const c = await newChange(123, 'draft')
   assert.equal((await svc('select apply_preapproved_change($1,$2,1) ok', [c, p]))[0].ok, true)
   await denied(pro(A, 'update change_requests set additional_amount=1 where id=$1', [c]), /decided request/)
@@ -295,6 +303,47 @@ test('N: NaN amounts are refused', async () => {
   await denied(pro(A, `insert into work_agreements (owner_id, work_order_id, total_amount, terms) values ($1,$2,'NaN','x')`, [A, await newWO()]), /check constraint/)
   await denied(pro(A, `insert into permissions (owner_id, work_order_id, maximum_amount, permitted_scope) values ($1,$2,'NaN','x')`, [A, woA]), /check constraint/)
   await denied(newChange('NaN'), /check constraint/)
+})
+
+test('M1: the approval must carry exactly what was shown', async () => {
+  const wo = await newWO()
+  const mkChange = async amount => (await pro(A, `insert into change_requests (owner_id, work_order_id, description, additional_amount, status) values ($1,$2,'x',$3,'pending') returning id`, [A, wo, amount]))[0].id
+  const go = (id, snap) => approve(A, wo, 'change_request_id', id, 'change_request', 'approved', 1, snap)
+  const id = await mkChange(50)
+  const good = await shown(wo)
+  assert.equal(good.agreed_total, '0.00')
+  for (const bad of [
+    { ...good, work_order: { ...good.work_order, title: 'אחר' } }, { ...good, work_order: { ...good.work_order, description: 'אחר' } },
+    { ...good, work_order: { ...good.work_order, address: 'אחר' } }, { ...good, customer: { ...good.customer, full_name: 'אחר' } },
+    { ...good, customer: { ...good.customer, phone: '1' } }, { ...good, customer: { ...good.customer, address: 'אחר' } },
+    { ...good, agreed_total: '1.00' }, { ...good, agreed_total: 0 }, { ...good, agreed_total: '0' },
+    { ...good, work_order: { ...good.work_order, extra: 1 } },
+    { work_order: good.work_order, customer: good.customer }, { customer: good.customer, agreed_total: good.agreed_total },
+    { work_order: good.work_order, agreed_total: good.agreed_total }, {}, [], null,
+  ]) await denied(go(id, bad), /differs from the current record/)
+  await denied(svc(`insert into approvals (owner_id, work_order_id, change_request_id, approval_type, decision, customer_identity_reference, request_version)
+    values ($1,$2,$3,'change_request','approved','t',1)`, [A, wo, id]), /differs from the current record/) // snapshot omitted
+  assert.equal((await change(id)).status, 'pending')
+  // an edit between the read and the insert is refused, then a fresh read passes
+  await pro(A, `update customers set address = 'כתובת שהשתנתה' where id = $1`, [custA])
+  await denied(go(id, good), /differs/)
+  await pro(A, `update work_orders set description = 'תיאור שהשתנה' where id = $1`, [wo])
+  await denied(go(id, await (async () => ({ ...good, customer: (await shown(wo)).customer }))()), /differs/)
+  assert.equal((await change(id)).status, 'pending')
+  await go(id, await shown(wo))
+  assert.equal((await change(id)).status, 'approved')
+  // the stored snapshot is built from the locked rows and carries the agreed total; the total follows the approved changes
+  const [{ snapshot }] = await svc('select snapshot from approvals where change_request_id=$1', [id])
+  assert.deepEqual(Object.keys(snapshot).sort(), ['agreed_total', 'customer', 'target', 'work_order'])
+  assert.equal(snapshot.agreed_total, '0.00')
+  const a = await newAgreement(wo)
+  await approveAgr(wo, a.id, a.version)
+  const c2 = await mkChange(25.5)
+  assert.equal((await shown(wo)).agreed_total, '150.00')
+  await denied(approve(A, wo, 'change_request_id', c2, 'change_request', 'approved', 1, { ...(await shown(wo)), agreed_total: '100.00' }), /differs/)
+  await approve(A, wo, 'change_request_id', c2, 'change_request', 'approved', 1)
+  assert.equal((await svc('select snapshot->>\'agreed_total\' t from approvals where change_request_id=$1', [c2]))[0].t, '150.00')
+  assert.equal((await shown(wo)).agreed_total, '175.50')
 })
 
 test('professional cannot mimic the pre-approval event', async () => {

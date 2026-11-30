@@ -49,7 +49,7 @@ insert ו-update ניתנים **לפי עמודות** בלבד: אין כתיב�
 - **טבלאות:** `portal_tokens` (סעיף 8), `audit_log` (סעיף 13).
 - **`change_requests`:** `version`, `covered_by_permission_id`, `updated_at`. נדרש לשלמות גרסה ולתקרה המצטברת.
 - **`permissions`:** `version`, `created_at`.
-- **`approvals`:** `agreement_id`, `permission_id`. כדי לאשר גם הסכם והרשאה. בדיוק יעד אחד לשורה. `snapshot` (jsonb): השורה שאושרה, פרטי הלקוח (שם, טלפון, כתובת) ופרטי העבודה (כותרת, תיאור, כתובת) ברגע ההחלטה. נקבע רק ב-`apply_approval`. תיאור אירוע האישור כולל את הסכום.
+- **`approvals`:** `agreement_id`, `permission_id`. כדי לאשר גם הסכם והרשאה. בדיוק יעד אחד לשורה. `snapshot` (jsonb): השורה שאושרה, פרטי הלקוח (שם, טלפון, כתובת) ופרטי העבודה (כותרת, תיאור, כתובת) ברגע ההחלטה. נקבע רק ב-`apply_approval`, מהשורות הנעולות, ועם `agreed_total` (הסכם מאושר + שינויים מאושרים ומאושרים מראש, לפני ההחלטה). הכנסת `approvals` חייבת לשאת `snapshot` עם מה שהלקוח ראה (`work_order {title, description, address}`, `customer {full_name, phone, address}`, `agreed_total` כטקסט מספרי); `apply_approval` נועל את העבודה, הלקוח והיעד, משווה, וכל פער או מפתח חסר הוא `P0001` (מיגרציה `approval_shown_check`). תיאור אירוע האישור כולל את הסכום.
 - **`work_events`:** `corrects_event_id`.
 - **`work_orders.status`:** נתמכים שבעת הסטטוסים. מעברים נאכפים בבקאנד ב-P4.
 

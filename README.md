@@ -38,6 +38,15 @@ python -m venv .venv
 
 חובה: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. `ALLOWED_ORIGINS` רשימה מופרדת בפסיקים (בלי `*`). אופציונלי: `TRUST_PROXY=true` רק מאחורי proxy שמוסיף `X-Forwarded-For`, ו-`RATE_LIMIT_PER_MINUTE` (ברירת מחדל 120). בדיקה: `GET /health`. ה-API תחת `/api/v1`.
 
+`AI_ENGINE` ברירת מחדל `mock` (פלט מסומן `"engine": "mock"`); כל ערך אחר מפיל את ההפעלה עד שלב 6. `PORTAL_BASE_URL` נדרש ליצירת קישורי פורטל.
+
+בדיקה חיה מול פרויקט Supabase אמיתי (אופציונלית, נדלגת כברירת מחדל; יוצרת שני משתמשי זמניים ורק אם ההרשמה מחזירה session):
+
+```bash
+cd backend
+.venv/Scripts/python run_live_tests.py [נתיב-קובץ-הסביבה]   # הסקריפט טוען את הקובץ בעצמו, מדפיס רק שמות משתנים חסרים
+```
+
 ## ענפים
 
 `dev` לפיתוח. `main` לפרודקשן, רק דרך Pull Request. סודות במשתני סביבה בלבד, לפי `backend/.env.example`.

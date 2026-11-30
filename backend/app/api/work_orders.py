@@ -1,15 +1,17 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
-from app.models.records import Status
-from app.models.work_order import WorkOrderStatus, can_transition
-from app.schemas.work_order import WorkOrderIn, WorkOrderOut, WorkOrderPatch
-from app.schemas.records import SummaryOut
-from app.services.summary import summarize
+from app.models.ai import AiStatus
+from app.models.records import EventType, SourceType, Status
+from app.models.work_order import COMPLETE_FROM, WorkOrderStatus, can_transition
+from app.schemas.work_order import CompletionSummaryIn, WorkOrderIn, WorkOrderOut, WorkOrderPatch
+from app.schemas.records import EventOut, SummaryOut
+from app.services import audit
+from app.services.summary import load_rows, summarize
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(prefix="/work-orders", tags=["work-orders"])
@@ -57,8 +59,45 @@ async def patch_work_order(work_order_id: UUID, body: WorkOrderPatch, sb: Supaba
 @router.get("/{work_order_id}/summary")
 async def summary(work_order_id: UUID, sb: Supabase = Depends(db)):
     await get_work_order(sb, work_order_id)
-    scope = {"work_order_id": eq(work_order_id)}
-    agreements = await sb.select("work_agreements", {**scope, "status": eq(Status.approved)})
-    out = summarize(agreements[0] if agreements else None, await sb.select("change_requests", scope),
-                    await sb.select("permissions", scope))
-    return SummaryOut.model_validate(out)
+    return SummaryOut.model_validate(summarize(*await load_rows(sb, work_order_id)))
+
+
+@router.post("/{work_order_id}/complete", response_model=WorkOrderOut)
+async def complete(work_order_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    """Manual, professional only (the portal has no such route). Conditional on the status we validated."""
+    wo = await get_work_order(sb, work_order_id)
+    old = WorkOrderStatus(wo["status"])
+    if old == WorkOrderStatus.awaiting_customer_approval:
+        raise AppError(409, "awaiting_customer_approval", "אי אפשר לסיים עבודה בזמן שהלקוח מתבקש לאשר")
+    if old not in COMPLETE_FROM:
+        raise AppError(409, "invalid_transition", "מעבר הסטטוס אינו מותר")
+    for table in ("work_agreements", "permissions", "change_requests"):
+        if await sb.select(table, {"work_order_id": eq(work_order_id), "status": eq(Status.pending), "limit": "1"}):
+            raise AppError(409, "pending_requests", "יש בקשות הממתינות להחלטת הלקוח. בטלו או המתינו להחלטה לפני סיום")
+    rows = await sb.update("work_orders", {"id": eq(work_order_id), "status": eq(old)}, {"status": WorkOrderStatus.completed.value})
+    if not rows:
+        raise AppError(409, "status_changed", "סטטוס העבודה השתנה. רעננו ונסו שוב")
+    await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "work_order_completed", {"from": old.value})
+    return rows[0]
+
+
+@router.post("/{work_order_id}/completion-summary", response_model=EventOut, status_code=201)
+async def completion_summary(work_order_id: UUID, body: CompletionSummaryIn, request: Request,
+                             user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    """The text the professional confirmed becomes a customer-visible event. Nothing is sent."""
+    wo = await get_work_order(sb, work_order_id)
+    if wo["status"] != WorkOrderStatus.completed:
+        raise AppError(409, "not_completed", "סיכום סיום אפשרי רק לעבודה שהושלמה")
+    if body.ai_task_id:  # the user's own, finished, completion-summary draft for this job
+        tasks = await sb.select("ai_tasks", {"id": eq(body.ai_task_id), "work_order_id": eq(work_order_id),
+                                             "task_type": "eq.completion_summary", "status": eq(AiStatus.completed)})
+        if not tasks:
+            raise AppError(422, "invalid_reference", "טיוטת ה-AI אינה זמינה לעבודה זו")
+    event = await sb.insert("work_events", {
+        "owner_id": str(user.id), "work_order_id": str(work_order_id), "event_type": EventType.completion_summary.value,
+        "description": body.text, "source_type": SourceType.professional_confirmed.value, "created_by": str(user.id)})
+    if body.ai_task_id:
+        await sb.update("ai_tasks", {"id": eq(body.ai_task_id), "status": eq(AiStatus.completed)}, {"status": AiStatus.confirmed.value})
+    await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "completion_summary_confirmed",
+                       {"event_id": event["id"], "ai_task_id": str(body.ai_task_id) if body.ai_task_id else None})
+    return event

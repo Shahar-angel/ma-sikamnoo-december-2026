@@ -14,7 +14,7 @@ class WorkOrderStatus(StrEnum):
 S = WorkOrderStatus
 _ACTIVE = {S.open, S.awaiting_customer_approval, S.awaiting_action, S.in_progress}
 
-# The single transition table. Nothing leads to completed here: that is the later /complete endpoint.
+# The single transition table. Nothing leads to completed here: only /complete does, from COMPLETE_FROM.
 # Approval status is separate and never changes this. Nothing is automatic.
 TRANSITIONS: dict[S, frozenset[S]] = {
     S.draft: frozenset({S.open}),
@@ -26,3 +26,7 @@ TRANSITIONS: dict[S, frozenset[S]] = {
 
 def can_transition(old: S, new: S) -> bool:
     return new in TRANSITIONS[old]
+
+
+# Completion is its own endpoint (it also checks for pending requests); never while the customer is asked to approve.
+COMPLETE_FROM = frozenset({S.open, S.awaiting_action, S.in_progress})

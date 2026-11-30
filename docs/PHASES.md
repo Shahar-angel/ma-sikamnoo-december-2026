@@ -20,17 +20,18 @@
 - [x] `security-review`: ממצא גבוה וחמישה בינוניים תוקנו ונבדקו מחדש ([wiki/security.md](../wiki/security.md))
 - [x] פרויקט DEV (פרנקפורט). PROD אחרי בדיקת DEV
 - [x] הרצת ארבעה migrations ו-`supabase db advisors` על DEV
-- [ ] החלת migration ‏`revoke_trigger_execute` על DEV
+- [x] כל שישה ה-migrations הוחלו על DEV
 
 ## P4 – בקאנד ([backend/SPEC.md](../backend/SPEC.md))
 - [x] FastAPI, הגדרות, שגיאות, health
 - [x] אימות JWT ובידוד בעלות
-- [ ] לקוחות, עבודות, אירועים, קבצים
-- [ ] הסכמים, שינויים, הרשאות
-- [ ] טוקני פורטל ונקודות קצה ציבוריות, rate limiting
-- [ ] audit log
-- [ ] ממשקי AI + Mock מסומן
-- [ ] בדיקות: auth, בידוד, פורטל, גרסאות אישור, חריגות, גישה לא מורשית
+- [x] לקוחות, עבודות, אירועים, קבצים
+- [x] הסכמים, שינויים, הרשאות
+- [x] טוקני פורטל ונקודות קצה ציבוריות, rate limiting
+- [x] audit log
+- [x] ממשקי AI + Mock מסומן
+- [x] בדיקות: auth, בידוד, פורטל, גרסאות אישור, חריגות, גישה לא מורשית
+- [ ] בדיקה חיה מול Supabase DEV (`backend/run_live_tests.py`, דורשת מפתחות)
 
 ## P5 – פרונטאנד ([frontend/SPEC.md](../frontend/SPEC.md))
 - [ ] בסיס RTL, לקוח API, כניסה

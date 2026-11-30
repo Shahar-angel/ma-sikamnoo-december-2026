@@ -9,6 +9,7 @@ from decimal import Decimal
 import httpx
 import jwt
 
+MAX_ROWS = 1000
 PUB = "pub-key-for-tests"
 SECRET = "sb_secret_DO_NOT_LOG_123"
 URL = "https://proj.supabase.test"
@@ -16,7 +17,7 @@ UID = r"[0-9a-f-]{36}"
 MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "audio/webm", "audio/wav", "audio/ogg", "application/pdf"}
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
-       "approvals", "attachments", "audit_log", "portal_tokens"}
+       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications"}
 GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"}}  # portal_tokens: none
 INSERT_COLS = {
@@ -29,6 +30,8 @@ INSERT_COLS = {
     "work_events": {"owner_id", "work_order_id", "event_type", "description", "source_type", "source_reference", "visibility",
                     "created_by", "corrects_event_id"},
     "attachments": {"owner_id", "work_order_id", "event_id", "file_name", "file_type", "storage_path"},
+    "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status"},
+    "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
 UPDATE_COLS = {
     "profiles": {"full_name", "phone", "business_name"},
@@ -38,11 +41,14 @@ UPDATE_COLS = {
     "permissions": {"maximum_amount", "permitted_scope", "conditions", "valid_until", "status"},
     "change_requests": {"description", "additional_amount", "additional_time", "status"},
     "attachments": {"transcription_text"},
+    "ai_tasks": {"work_order_id", "result", "confidence", "status"},
+    "notifications": {"status", "sent_at"},
 }
 NOT_NULL = {"profiles": {"full_name"}, "customers": {"full_name", "phone", "address"}, "work_orders": {"customer_id", "title"},
             "work_agreements": {"total_amount", "terms"}, "permissions": {"maximum_amount", "permitted_scope"},
             "change_requests": {"description"}, "work_events": {"event_type", "description", "source_type"},
-            "attachments": {"file_name", "file_type", "storage_path"}}
+            "attachments": {"file_name", "file_type", "storage_path"},
+            "ai_tasks": {"task_type"}, "notifications": {"notification_type", "destination", "work_order_id"}}
 AMOUNTS = {"total_amount", "maximum_amount", "additional_amount"}
 EVENT_TYPES = {"initial_diagnosis", "original_agreement", "price_documentation", "customer_communication", "new_finding", "change",
                "approval", "file", "work_progress", "completion_summary", "correction", "system"}
@@ -213,6 +219,9 @@ class FakeSupabase:
         for k, v in params.items():
             if k in ("order", "limit", "offset", "select"):
                 continue
+            if v.startswith("in.("):
+                rows = [r for r in rows if str(r.get(k)) in v[4:-1].split(",")]
+                continue
             assert (v.startswith("eq.") or v == "is.null") and "," not in k, f"unexpected filter {k}={v}"
             rows = [r for r in rows if (r.get(k) is None) == (v == "is.null") and (v == "is.null" or str(r.get(k)) == v[3:])]
         return rows
@@ -221,7 +230,7 @@ class FakeSupabase:
         for key in reversed(params.get("order", "").split(",")) if "order" in params else []:
             col, _, d = key.partition(".")
             rows = sorted(rows, key=lambda r: r[col], reverse=d == "desc")
-        off, lim = int(params.get("offset", 0)), int(params.get("limit", 1000))
+        off, lim = int(params.get("offset", 0)), min(int(params.get("limit", MAX_ROWS)), MAX_ROWS)  # PostgREST max_rows
         return rows[off:off + lim]
 
     def exists(self, table, id, **match):
@@ -319,6 +328,19 @@ class FakeSupabase:
         if row["event_id"] and not self.exists("work_events", row["event_id"], work_order_id=row["work_order_id"], owner_id=row["owner_id"]):
             raise Err(409, "23503")
 
+    def new_ai_tasks(self, row, role, sub):
+        row.update({"work_order_id": None, "input_reference": None, "result": None, "confidence": None, "status": "pending", **row})
+        if row["status"] not in ("pending", "completed", "failed", "needs_clarification", "confirmed", "dismissed"):
+            raise Err(400, "23514")
+        if row["work_order_id"]:
+            self.wo_fk(row)
+
+    def new_notifications(self, row, role, sub):
+        row.update({"status": "pending", "sent_at": None, **row})
+        if row["status"] not in ("pending", "manual_copy", "sent", "failed"):
+            raise Err(400, "23514")
+        self.wo_fk(row)
+
     def new_audit_log(self, row, role, sub):
         row.setdefault("work_order_id", None)
         if row["actor"] not in ("professional", "customer", "system") or not any(p["id"] == row["owner_id"] for p in self.tables["profiles"]):
@@ -345,8 +367,17 @@ class FakeSupabase:
             raise Err(400, "P0001")
         wo = self.by_id("work_orders", row["work_order_id"])
         cust = self.by_id("customers", wo["customer_id"])
-        row["snapshot"] = {"target": target, "customer": {k: cust[k] for k in ("full_name", "phone", "address")},
-                           "work_order": {k: wo[k] for k in ("title", "description", "address")}}
+        shown = {"customer": {k: cust[k] for k in ("full_name", "phone", "address")},
+                 "work_order": {k: wo[k] for k in ("title", "description", "address")}}
+        agr = next((a for a in self.tables["work_agreements"] if a["work_order_id"] == wo["id"] and a["status"] == "approved"), None)
+        agreed = (agr["total_amount"] if agr else Decimal(0)) + sum(
+            (c["additional_amount"] for c in self.tables["change_requests"]
+             if c["work_order_id"] == wo["id"] and c["status"] in ("approved", "pre_approved")), Decimal(0))
+        shown["agreed_total"] = str(agreed.quantize(Decimal("0.01")))
+        got = row.get("snapshot") or {}  # the trigger's M1 check: what was shown must equal the locked rows
+        if not isinstance(got, dict) or any(got.get(k) != v for k, v in shown.items()):
+            raise Err(400, "P0001")
+        row["snapshot"] = {"target": target, **shown}
         d = row["decision"]
         if table == "work_agreements":
             if d == "approved":

@@ -2,7 +2,7 @@
 import re
 
 MAX_FILE = 25 * 1024 * 1024  # same as the bucket's file_size_limit
-MAX_REQUEST = MAX_FILE + 64 * 1024  # multipart framing on top of the file
+FRAMING = 64 * 1024  # multipart framing on top of the file
 
 
 def detect(h: bytes) -> tuple[str, str] | None:

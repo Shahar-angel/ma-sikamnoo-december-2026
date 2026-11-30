@@ -58,3 +58,13 @@ def decide(client, token, kind, item, decision="approved", **over):
 
 def sha(token):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def raw_attachment(fake, w):
+    """An attachment without any event (the API no longer makes one): hidden from the customer."""
+    import uuid
+    row = {"id": str(uuid.uuid4()), "owner_id": w["owner_id"] if "owner_id" in w else A, "work_order_id": w["id"], "event_id": None,
+           "file_name": "x.png", "file_type": "image/png", "storage_path": f"{A}/{w['id']}/{uuid.uuid4()}.png",
+           "transcription_text": None, "created_at": "2026-01-01T00:00:00+00:00"}
+    fake.tables["attachments"].append(row)
+    return row

@@ -13,7 +13,7 @@ from app.core.ratelimit import client_ip
 from app.models.records import Kind, Status, Visibility
 from app.services import audit
 from app.services.summary import CENT, d, summarize
-from app.services.supabase import IS_NULL, Supabase, eq
+from app.services.supabase import IS_NULL, Supabase, any_of, eq
 
 log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
@@ -92,10 +92,12 @@ async def _load(sv: Supabase, t: dict) -> dict:
     if not cust:
         raise NOT_FOUND
     v = {"wo": wo[0], "customer": cust[0]}
-    for key, table in (("agreements", "work_agreements"), ("permissions", "permissions"), ("changes", "change_requests"),
-                       ("attachments", "attachments")):
-        v[key] = await sv.select(table, s)
-    v["events"] = await sv.select("work_events", {**s, "visibility": eq(Visibility.customer), "order": "created_at.asc,id.asc"})
+    # only the statuses the customer sees (they include every status the agreed total counts), paged until exhausted
+    for key, table, kind in (("agreements", "work_agreements", Kind.agreement), ("permissions", "permissions", Kind.permission),
+                             ("changes", "change_requests", Kind.change_request)):
+        v[key] = await sv.select_all(table, {**s, "status": any_of(SHOWN[kind]), "order": "created_at.asc,id.asc"})
+    v["attachments"] = await sv.select_all("attachments", {**s, "order": "created_at.asc,id.asc"})
+    v["events"] = await sv.select_all("work_events", {**s, "visibility": eq(Visibility.customer), "order": "created_at.asc,id.asc"})
     return v
 
 
@@ -118,13 +120,17 @@ def _agreed(v: dict) -> str:
     return _money(summarize(approved, v["changes"], [])["agreed_total"])
 
 
+def shown(v: dict) -> dict:
+    """What the customer saw besides the item itself; also what the hash covers. The database verifies it."""
+    w, c = v["wo"], v["customer"]
+    return {"work_order": {k: w[k] for k in ("title", "description", "address")},
+            "customer": {k: c[k] for k in ("full_name", "phone", "address")}, "agreed_total": _agreed(v)}
+
+
 def view_hash(kind: Kind, r: dict, v: dict) -> str:
     """sha256 over canonical JSON of everything the customer saw for this item."""
-    w, c = v["wo"], v["customer"]
-    shown = {"type": kind.value, "id": r["id"], "content": _content(kind, r), "agreed_total": _agreed(v),
-             "work_order": {k: w[k] for k in ("title", "description", "address")},
-             "customer": {k: c[k] for k in ("full_name", "phone", "address")}}
-    return hashlib.sha256(json.dumps(shown, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    seen = {"type": kind.value, "id": r["id"], "content": _content(kind, r), **shown(v)}
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
 def _items(kind: Kind, rows: list[dict], v: dict) -> list[dict]:
@@ -152,10 +158,7 @@ def _files(v: dict) -> list[dict]:
 async def portal_view(request) -> dict:
     sv, t = await resolve(request)
     v = await _load(sv, t)
-    w, c = v["wo"], v["customer"]
-    return {"work_order": {k: w[k] for k in ("title", "description", "address")},
-            "customer": {k: c[k] for k in ("full_name", "phone", "address")},
-            "agreed_total": _agreed(v),
+    return {**shown(v),
             "agreements": _items(Kind.agreement, v["agreements"], v),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),
@@ -179,7 +182,8 @@ async def decide(request, body) -> dict:
     await sv.insert("approvals", {
         "owner_id": t["owner_id"], "work_order_id": t["work_order_id"], FK[body.type]: str(body.id),
         "approval_type": body.type.value, "decision": body.decision.value,
-        "customer_identity_reference": t["id"], "request_version": body.version})
+        "customer_identity_reference": t["id"], "request_version": body.version,
+        "snapshot": shown(v)})  # the database compares it with the locked rows (M1)
     if not await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "decision",
                               {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "version": body.version}):
         log.error("decision recorded without audit entry")  # the decision stands; needs follow-up

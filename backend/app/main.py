@@ -5,7 +5,8 @@ import httpx
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import attachments, bindings, customers, events, portal, profile, work_orders
+from app.agents import get_engine
+from app.api import ai, attachments, bindings, customers, events, notifications, portal, profile, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     app = FastAPI(title="ma-sikamnoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.engine = get_engine(settings.ai_engine)  # unknown engine: startup error
     app.state.sb = SupabaseFactory(http, settings)
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
@@ -42,7 +44,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         return {"status": "ok"}
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
-    for m in (profile, customers, work_orders, events, attachments, bindings, portal):
-        v1.include_router(m.router)
+    for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
+              bindings.router, portal.router, notifications.router, ai.router):
+        v1.include_router(r)
     app.include_router(v1)
     return app

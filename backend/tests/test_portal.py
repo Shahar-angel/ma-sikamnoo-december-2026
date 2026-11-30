@@ -8,7 +8,7 @@ import pytest
 
 from tests.conftest import A, B, SECRET_VALUE, hdr, settings
 from tests.fake_supabase import PUB
-from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, sha, submit, view
+from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, raw_attachment, sha, submit, view
 from tests.test_auth import err
 from tests.test_records import EV, up
 
@@ -145,7 +145,7 @@ def test_portal_view_is_an_allowlist(client, fake):
     internal = post(client, f"/work-orders/{w['id']}/events", {**EV, "event_type": "system", "visibility": "internal", "description": "פנימי"}).json()
     att = up(client, w, event_id=ev["id"]).json()
     up(client, w, event_id=internal["id"])
-    up(client, w)
+    raw_attachment(fake, w)
     r = client.get(f"{API}/portal", headers=ptok(tok))
     v = r.json()
     assert set(v) == TOP
@@ -341,7 +341,7 @@ def test_portal_attachment_url(client, fake):
     w = open_wo(client)
     ev = post(client, f"/work-orders/{w['id']}/events", EV).json()
     sysev = post(client, f"/work-orders/{w['id']}/events", {**EV, "event_type": "system", "visibility": "internal"}).json()
-    good, hidden, loose = up(client, w, event_id=ev["id"]).json(), up(client, w, event_id=sysev["id"]).json(), up(client, w).json()
+    good, hidden, loose = up(client, w, event_id=ev["id"]).json(), up(client, w, event_id=sysev["id"]).json(), raw_attachment(fake, w)
     tok = link(client, w)
     r = client.get(f"{API}/portal/attachments/{good['id']}/url", headers=ptok(tok))
     assert r.status_code == 200 and 60 <= r.json()["expires_in"] <= 300 and r.json()["url"].startswith("https://proj.supabase.test/storage/")

@@ -12,6 +12,8 @@ log = logging.getLogger("app")
 
 
 IS_NULL = "is.null"
+PAGE = 1000  # PostgREST's max_rows: a bigger page is silently cut
+MAX_ALL = 10_000  # select_all gives up beyond this instead of returning partial totals
 BUCKET = "work-files"
 
 
@@ -24,6 +26,13 @@ def eq(value: UUID | Enum | int) -> str:
     if isinstance(value, int) and not isinstance(value, bool):
         return f"eq.{value}"
     raise TypeError("filter values must be UUID, Enum or int")
+
+
+def any_of(values) -> str:
+    """`in.(a,b)` filter from enum members only (safe by construction, like eq)."""
+    if not values or not all(isinstance(v, Enum) for v in values):
+        raise TypeError("filter values must be non-empty Enums")
+    return "in.(" + ",".join(sorted(v.value for v in values)) + ")"
 
 
 def _fail(status: int, code: str) -> AppError:
@@ -101,6 +110,19 @@ class Supabase:
 
     async def select(self, table, params=None):
         return await self.call("GET", table, params=params)
+
+    async def select_all(self, table, params):
+        """Every matching row, paged until an empty page. `params` must carry a deterministic `order` (ending in id).
+        Over MAX_ALL rows it fails closed (503): a partial list would give wrong totals."""
+        if "order" not in params:
+            raise ValueError("select_all needs an order")
+        out: list[dict] = []
+        while rows := await self.select(table, {**params, "limit": str(PAGE), "offset": str(len(out))}):
+            out += rows
+            if len(out) > MAX_ALL:
+                log.error("select_all over the cap: %s", table)
+                raise AppError(503, "too_many_rows", "יש יותר מדי רשומות לעיבוד מלא. פנו לתמיכה")
+        return out
 
     async def insert(self, table, row):
         return (await self.call("POST", table, body=row))[0]

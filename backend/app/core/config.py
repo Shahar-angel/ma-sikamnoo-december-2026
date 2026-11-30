@@ -16,6 +16,9 @@ class Settings:
     trust_proxy: bool = False
     rate_limit_per_minute: int = 120
     request_timeout: float = 10.0
+    max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
+    ai_engine: str = "mock"
+    ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
 
     @property
     def auth_url(self) -> str:
@@ -54,4 +57,5 @@ class Settings:
             allowed_origins=origins,
             trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
             rate_limit_per_minute=int(env.get("RATE_LIMIT_PER_MINUTE", "120")),
+            ai_engine=env.get("AI_ENGINE", "mock").strip().lower(),
         )

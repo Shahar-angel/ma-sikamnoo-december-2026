@@ -118,28 +118,39 @@ def test_all_allowlisted_types_detected(client, content, mime):
     assert up(client, w, content, ctype="application/octet-stream").json()["file_type"] == mime
 
 
-def test_oversized_upload_rejected_before_storage(client, fake):
+LIMIT = 1024 * 1024  # the configured upload limit in these tests (25MB in production): same code path, 25x less data
+
+
+def test_oversized_upload_rejected_before_storage(make_client, fake):
+    client = make_client(max_upload_bytes=LIMIT)
     w = open_wo(client)
-    err(up(client, w, PNG + b"\x00" * (26 * 1024 * 1024)), 413, "payload_too_large")
+    err(up(client, w, PNG + b"\x00" * LIMIT), 413, "payload_too_large")
     assert not fake.objects and not [e for e in fake.log if "storage" in e[1]] and not fake.tables["attachments"]
 
 
-def test_upload_just_over_file_limit_but_under_request_limit(client, fake):
-    from app.services.files import MAX_FILE
+def test_upload_exactly_at_limit_ok_one_byte_over_rejected(make_client, fake):
+    client = make_client(max_upload_bytes=LIMIT)
     w = open_wo(client)
-    err(up(client, w, PNG + b"\x00" * (MAX_FILE - len(PNG) + 1)), 413, "payload_too_large")  # one byte over
-    assert not fake.objects
+    assert up(client, w, PNG + b"\x00" * (LIMIT - len(PNG))).status_code == 201
+    err(up(client, w, PNG + b"\x00" * (LIMIT - len(PNG) + 1)), 413, "payload_too_large")  # one byte over, under the request limit
+    assert len(fake.objects) == 1
 
 
-def test_upload_limit_is_enforced_without_content_length(client, fake):
+def test_default_upload_limit_is_25mb():
+    from app.core.config import Settings
+    assert Settings(supabase_url="https://x.test", publishable_key="k").max_upload_bytes == 25 * 1024 * 1024
+
+
+def test_upload_limit_is_enforced_without_content_length(make_client, fake):
+    client = make_client(max_upload_bytes=LIMIT)
     w = open_wo(client)
     boundary = "b0undary"
     head = f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'.encode()
 
     def body():  # chunked: no Content-Length, so the limit must trip while streaming
         yield head + PNG
-        for _ in range(27):
-            yield b"\x00" * (1024 * 1024)
+        for _ in range(3):
+            yield b"\x00" * LIMIT
         yield f"\r\n--{boundary}--\r\n".encode()
 
     r = client.post(f"{API}/work-orders/{w['id']}/attachments", content=body(),

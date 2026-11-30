@@ -129,3 +129,11 @@ class SummaryOut(BaseModel):
     agreed_total: MoneyOut
     pending_total: MoneyOut
     permissions: list[PermissionUse]
+
+
+class AttachmentOut(BaseModel):
+    id: UUID
+    event_id: UUID | None
+    file_name: str
+    file_type: str
+    created_at: datetime

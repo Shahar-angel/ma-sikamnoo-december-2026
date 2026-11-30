@@ -42,7 +42,8 @@ async def _move(request, sb, user, table, id, allowed, to, action, extra=None):
     row = await _one(sb, table, id)
     if row["status"] not in allowed:
         raise AppError(409, "invalid_state", "הפעולה אינה אפשרית במצב הנוכחי")
-    rows = await sb.update(table, {"id": eq(id), "status": eq(Status(row["status"])), **(extra or {})}, {"status": to})
+    rows = await sb.update(table, {"id": eq(id), "status": eq(Status(row["status"])), "version": eq(row["version"]), **(extra or {})},
+                           {"status": to})
     if not rows:
         raise AppError(409, "status_changed", "מצב הרשומה השתנה. רעננו ונסו שוב")
     await audit.record(request.app.state.sb, user.id, row["work_order_id"], "professional", action,
@@ -122,6 +123,11 @@ async def patch_change(id: UUID, body: ChangePatch, sb: Supabase = Depends(db)):
 @router.post("/changes/{id}/submit", response_model=ChangeOut)
 async def submit_change(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     return await _submit(request, user, sb, "change_requests", id, body, "change_submitted")
+
+
+@router.post("/changes/{id}/cancel", response_model=ChangeOut)
+async def cancel_change(id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    return await _move(request, sb, user, "change_requests", id, {Status.draft, Status.pending}, "cancelled", "change_cancelled")
 
 
 @router.post("/changes/{id}/apply-permission")

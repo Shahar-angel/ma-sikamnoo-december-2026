@@ -1,5 +1,9 @@
 """The one place that adds up money: the work order summary and the portal's agreed total both use it."""
 from decimal import Decimal
+from uuid import UUID
+
+from app.models.records import Status
+from app.services.supabase import Supabase, any_of, eq
 
 CENT = Decimal("0.01")
 
@@ -20,3 +24,12 @@ def summarize(agreement: dict | None, changes: list[dict], permissions: list[dic
             perms.append({"permission_id": p["id"], "maximum": d(p["maximum_amount"]), "used": used,
                           "remaining": d(p["maximum_amount"]) - used})
     return {"agreed_total": agreed, "pending_total": total([c for c in changes if c["status"] == "pending"]), "permissions": perms}
+
+
+async def load_rows(sb: Supabase, work_order_id: UUID) -> tuple[dict | None, list[dict], list[dict]]:
+    """The rows `summarize` needs: only the counted statuses, paged until exhausted (a partial total fails closed, 503)."""
+    scope = {"work_order_id": eq(work_order_id), "order": "created_at.asc,id.asc"}
+    agreements = await sb.select("work_agreements", {**scope, "status": eq(Status.approved), "limit": "1"})
+    changes = await sb.select_all("change_requests", {**scope, "status": any_of({Status.approved, Status.pre_approved, Status.pending})})
+    permissions = await sb.select_all("permissions", {**scope, "status": eq(Status.approved)})
+    return (agreements[0] if agreements else None), changes, permissions

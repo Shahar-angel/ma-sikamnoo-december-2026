@@ -28,3 +28,8 @@ class WorkOrderOut(Stamped):
     status: WorkOrderStatus
     opened_at: datetime | None
     completed_at: datetime | None
+
+
+class CompletionSummaryIn(In):
+    text: Block(5000)
+    ai_task_id: UUID | None = None
