@@ -191,3 +191,9 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-11-30 22:53] feature/p4b-reminders
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `

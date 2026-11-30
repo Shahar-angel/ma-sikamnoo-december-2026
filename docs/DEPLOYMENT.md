@@ -17,7 +17,7 @@
 | `ma-sikamnoo-dev` | `pajomwwlmijtmqqgpjzk` | `dev` |
 | `ma-sikamnoo-main` | `aychxsyqkeqfldkhqngc` | `main` |
 
-חיבור GitHub פעיל בשניהם (Working directory `.`, Deploy to production, בלי Automatic branching): מיזוג לענף אמור להחיל migrations חדשים. Auth ו-seed לא נפרסים. **עוד לא הוכח בפועל**; ייבדק במיזוג הבא שכולל migration. אין להחיל ידנית לפני הבדיקה.
+חיבור GitHub פעיל בשניהם (Working directory `.`, Deploy to production, בלי Automatic branching): מיזוג לענף מחיל migrations חדשים (הוכח ב-30.11.2026 עם `20261130220000` בשני הפרויקטים). Auth ו-seed לא נפרסים. לא מחילים ידנית.
 
  ב-CLI v3 פקודות רצות מקומית אלא אם מוסיפים `--remote`.
 
