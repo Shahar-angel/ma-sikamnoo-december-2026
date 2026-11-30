@@ -197,3 +197,10 @@
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 22:54] feature/focused-voice-ux
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
