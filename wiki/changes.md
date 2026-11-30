@@ -162,3 +162,32 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 22:50] feature/p4b-reminders
+- עודכן: ` README.md `
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- נוסף: ` backend/app/api/reminders.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/messaging.py `
+- נוסף: ` backend/app/services/reminders.py `
+- עודכן: ` backend/app/services/supabase.py `
+- נוסף: ` backend/run_reminders.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/reminder_flow.py `
+- עודכן: ` backend/tests/test_permissions.py `
+- נוסף: ` backend/tests/test_reminders.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- נוסף: ` supabase/migrations/20261130220000_reminders.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

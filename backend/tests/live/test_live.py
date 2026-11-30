@@ -108,3 +108,29 @@ def test_appointment_round_flow(app_client, users):
     w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": "Live appointment check"}, headers=a), 201, "appointment work order")["id"]
     ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "appointment open")
     appointment_story(c, a, b, w, ok)
+
+
+def test_reminder_round_flow(app_client, users):
+    """Round 3 (reminders) by the same two users: the prefs, the queue rows of a confirmed appointment, a reschedule that cancels the
+    old ones, and one run of the SIMULATED sender. The run may also send other pending rows on DEV: it only simulates, and
+    marks every row it touches as simulated. A real provider never runs here (MESSAGING is not read by this test)."""
+    import asyncio
+
+    from app.services.messaging import SimulatedSender
+    from app.services.reminders import run_once
+    from app.services.supabase import SupabaseFactory
+    from tests.reminder_flow import reminder_story
+    a, b = users
+    c = app_client
+    cust = ok(c.post(f"{API}/customers", json={"full_name": "Live Reminder Customer", "phone": "050-000-0000", "address": "Test St 4"}, headers=a), 201, "reminder customer")
+    w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": "Live reminder check"}, headers=a), 201, "reminder work order")["id"]
+    ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "reminder open")
+    settings = Settings.from_env()
+
+    def send():
+        async def go():
+            async with httpx.AsyncClient(timeout=15) as http:
+                return await run_once(SupabaseFactory(http, settings), SimulatedSender(), 50)
+        return asyncio.run(go())
+
+    reminder_story(c, a, b, w, ok, send)

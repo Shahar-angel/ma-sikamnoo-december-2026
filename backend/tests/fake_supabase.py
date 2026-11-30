@@ -17,10 +17,10 @@ UID = r"[0-9a-f-]{36}"
 MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "audio/webm", "audio/wav", "audio/ogg", "application/pdf"}
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
-       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events"}}
+       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs"}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
-           "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}}  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
+           "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"}}  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "phone", "business_name"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
@@ -34,6 +34,7 @@ INSERT_COLS = {
                     "created_by", "corrects_event_id"},
     "attachments": {"owner_id", "work_order_id", "event_id", "file_name", "file_type", "storage_path"},
     "appointments": {"owner_id", "work_order_id", "kind", "starts_at", "duration_minutes", "note", "net_amount", "add_vat"},
+    "appointment_reminder_prefs": {"appointment_id", "owner_id", "work_order_id", "day_before", "hours_before"},
     "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status"},
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
@@ -46,6 +47,7 @@ UPDATE_COLS = {
     "change_requests": {"description", "additional_amount", "additional_time", "status", "items", "net_amount", "add_vat"},
     "attachments": {"transcription_text"},
     "appointments": {"starts_at", "status"},
+    "appointment_reminder_prefs": {"day_before", "hours_before"},
     "ai_tasks": {"work_order_id", "result", "confidence", "status"},
     "notifications": {"status", "sent_at"},
 }
@@ -88,6 +90,29 @@ def _il(v):
     return (d + timedelta(hours=3 if start <= d < end else 2)).strftime("%d.%m.%Y %H:%M")
 
 
+def _off(v):
+    """Israel's UTC offset in hours at that instant (same rule as _il)."""
+    d = _dt(v)
+    sun = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
+    return 3 if datetime.combine(sun(3) - timedelta(days=2), time(0, 0), timezone.utc) <= d < datetime.combine(sun(10), time(0, 0), timezone.utc) - timedelta(hours=1) else 2
+
+
+def _from_local(naive_local):
+    """A local wall-clock time (naive) as a UTC instant. Good enough away from the two switch hours."""
+    guess = naive_local.replace(tzinfo=timezone.utc) - timedelta(hours=3)
+    return naive_local.replace(tzinfo=timezone.utc) - timedelta(hours=_off(guess))
+
+
+def _shift(d):
+    """Quiet hours 21:00-07:00 Israel: a time inside moves to 20:00 of the evening before it."""
+    loc = d + timedelta(hours=_off(d))
+    if loc.hour >= 21:
+        return _from_local(loc.replace(hour=20, minute=0, second=0, microsecond=0, tzinfo=None))
+    if loc.hour < 7:
+        return _from_local(loc.replace(hour=20, minute=0, second=0, microsecond=0, tzinfo=None) - timedelta(days=1))
+    return d
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -101,6 +126,8 @@ class FakeSupabase:
     def __init__(self, public_key, kid):
         self.public_key, self.kid = public_key, kid
         self.tables = {t: [] for t in ALL}
+        self.auth_emails = {}  # owner id -> auth.users e-mail (read by claim_reminders)
+        self.auth_unconfirmed = set()  # owner ids whose e-mail is not confirmed (email_confirmed_at is null)
         self.objects = {}  # storage path -> (bytes, content type)
         self.signed = []  # (path, expiresIn, role)
         self.log = []  # (method, table, params, body, headers)
@@ -202,6 +229,10 @@ class FakeSupabase:
 
     # ---- rpc ----
     def rpc(self, fn, role, body):
+        if role == "service" and fn == "claim_reminders":
+            return self.ok(200, self.claim_reminders(body["p_limit"]))
+        if role == "service" and fn == "finish_reminder":
+            return self.ok(200, self.finish_reminder(body))
         if fn != "apply_preapproved_change" or role != "service":
             raise Err(403, "42501")
         c = self.by_id("change_requests", body["p_change_id"])
@@ -242,12 +273,18 @@ class FakeSupabase:
             return httpx.Response(405)
         if role == "user" and op not in GRANTS.get(table, set()):
             raise Err(403, "42501")
+        if role == "service" and table in ("reminders", "appointment_reminder_prefs"):
+            raise Err(403, "42501")  # no table privilege at all: only claim_reminders / finish_reminder
         if table == "appointment_events" and op != "select":
             raise Err(403, "42501")  # written by the trigger only
         owner_col = "id" if table == "profiles" else "owner_id"
         visible = self.tables[table] if role == "service" or table == "app_settings" else [r for r in self.tables[table] if r[owner_col] == sub]
         if op == "select":
-            return self.ok(200, self.page(self.filter(visible, params), params))
+            rows = self.page(self.filter(visible, params), params)
+            cols = params.get("select", "")
+            if re.fullmatch(r"[a-z_]+(,[a-z_]+)*", cols):  # a plain column list is honoured, so a test sees exactly what the API asked for
+                rows = [{c: r[c] for c in cols.split(",")} for r in rows]
+            return self.ok(200, rows)
         if op == "insert":
             return self.ok(201, [self.post(table, role, sub, body)])
         if self.before_patch:
@@ -513,7 +550,18 @@ class FakeSupabase:
         if table == "change_requests":
             target["updated_at"] = now()
         row.setdefault("approved_at", now())
-        self.event(row, "approval", ("הלקוח אישר: " if d == "approved" else "הלקוח דחה: ") + "x", "customer_approved",
+        m = lambda v: str(Decimal(str(v)).quantize(CENT))  # numeric(12,2) prints two decimals
+        if table == "change_requests":
+            label, amount = target["description"], "סכום " + m(target["additional_amount"])
+        elif table == "work_agreements":
+            label, amount = target["terms"], f"סכום {m(target['total_amount'])} {target['currency']}"
+            if target.get("overrun_cap") is not None:
+                amount += " כולל חריגה מוסכמת עד " + m(target["overrun_cap"])
+            if target.get("has_unknown"):
+                amount += " (הערכה חלקית, יש פריט שמחירו עוד לא ידוע)"
+        else:
+            label, amount = target["permitted_scope"], "תקרה " + m(target["maximum_amount"])
+        self.event(row, "approval", ("הלקוח אישר: " if d == "approved" else "הלקוח דחה: ") + f"{label} ({amount})", "customer_approved",
                    f"{row['approval_type']} v{row['request_version']}")
 
     def patch(self, table, role, matched, body):
@@ -540,6 +588,8 @@ class FakeSupabase:
             r.update(new)
             if table == "appointments":
                 self.appt_log(before, r)
+            if table == "appointment_reminder_prefs" and (before["day_before"], before["hours_before"]) != (r["day_before"], r["hours_before"]):
+                self.enqueue_times(self.by_id("appointments", r["appointment_id"]), r)
         return matched
 
     def upd_customer_updates(self, new, old):
@@ -699,3 +749,137 @@ class FakeSupabase:
             "created_at": now()})
         self.event(new, "appointment", d, "professional_confirmed" if new["last_actor"] == "professional"
                    else "customer_approved" if action == "confirmed" else "original", f"appointment {new['id']} v{new['version']}")
+        if old is not None:
+            self.appt_reminders(new)
+
+    # ---- reminders: the appointment_reminders trigger, claim_reminders and finish_reminder (a port, one connection) ----
+    def new_appointment_reminder_prefs(self, row, role, sub):
+        row.pop("id", None)
+        a = self.by_id("appointments", row["appointment_id"])
+        if not a or a["work_order_id"] != row["work_order_id"] or a["owner_id"] != row["owner_id"]:
+            raise Err(409, "23503")
+        if any(p["appointment_id"] == row["appointment_id"] for p in self.tables["appointment_reminder_prefs"]):
+            raise Err(409, "23505")
+        row.setdefault("day_before", True)
+        row.setdefault("hours_before", 3)
+        if not isinstance(row["day_before"], bool) or (row["hours_before"] is not None and not 1 <= row["hours_before"] <= 23):
+            raise Err(400, "23514")
+        row["updated_at"] = now()
+        self.tables["appointment_reminder_prefs"].append(row)  # the trigger reads it
+        self.enqueue_times(a, row)
+        self.tables["appointment_reminder_prefs"].remove(row)  # post() appends it again
+
+    def upd_appointment_reminder_prefs(self, new, old):
+        if not isinstance(new["day_before"], bool) or (new["hours_before"] is not None and not 1 <= new["hours_before"] <= 23):
+            raise Err(400, "23514")
+
+    def _add_reminder(self, a, audience, channel, kind, send_at):
+        key = (a["id"], a["version"], audience, channel, kind)
+        if kind in ("day_before", "hours_before") and any(
+                (r["appointment_id"], r["audience"], r["channel"], r["kind"], r["starts_at"]) == (a["id"], audience, channel, kind, a["starts_at"])
+                and r["status"] in ("sending", "sent", "unknown") for r in self.tables["reminders"]):
+            return  # already sent for this appointment time, whatever the version or the hours setting
+        if any((r["appointment_id"], r["appointment_version"], r["audience"], r["channel"], r["kind"]) == key and r["status"] != "cancelled"
+               for r in self.tables["reminders"]):
+            return  # the partial unique index: on conflict do nothing
+        self.tables["reminders"].append({
+            "id": str(uuid.uuid4()), "owner_id": a["owner_id"], "work_order_id": a["work_order_id"], "appointment_id": a["id"],
+            "appointment_version": a["version"], "starts_at": a["starts_at"], "audience": audience, "channel": channel, "kind": kind, "send_at": _iso(send_at),
+            "status": "pending", "attempts": 0, "claimed_at": None, "finished_at": None, "provider_message_id": None, "simulated": False,
+            "error_code": None, "created_at": now()})
+
+    def _cancel(self, pred):
+        for r in self.tables["reminders"]:
+            if r["status"] == "pending" and pred(r):
+                r.update(status="cancelled", finished_at=now())
+
+    def enqueue_times(self, a, prefs=None):
+        self._cancel(lambda r: r["appointment_id"] == a["id"] and r["kind"] in ("day_before", "hours_before"))
+        if a["status"] != "confirmed":
+            return
+        prefs = prefs or next((p for p in self.tables["appointment_reminder_prefs"] if p["appointment_id"] == a["id"]), None)
+        day, hrs = (prefs["day_before"], prefs["hours_before"]) if prefs else (True, 3)
+        starts, t_now = _dt(a["starts_at"]), datetime.now(timezone.utc)
+        h = _shift(starts - timedelta(hours=hrs)) if hrs is not None else None
+        d = _shift(_from_local(_dt(starts) + timedelta(hours=_off(starts)) - timedelta(days=1))) if day else None
+        if d is not None and (d <= t_now or d == h):
+            d = None
+        if h is not None and h <= t_now:
+            h = None
+        for audience in ("professional", "customer"):
+            for channel in ("sms", "email"):
+                for kind, at in (("day_before", d), ("hours_before", h)):
+                    if at is not None:
+                        self._add_reminder(a, audience, channel, kind, at)
+
+    def appt_reminders(self, a):
+        self._cancel(lambda r: r["appointment_id"] == a["id"] and r["appointment_version"] < a["version"])
+        self.enqueue_times(a)
+        kind = ("cancelled" if a["status"] == "cancelled" else "changed") if a["last_actor"] == "professional" else "response"
+        for channel in ("sms", "email"):
+            self._add_reminder(a, "customer" if a["last_actor"] == "professional" else "professional", channel, kind, datetime.now(timezone.utc))
+
+    def claim_reminders(self, limit):
+        limit = min(max(limit if isinstance(limit, int) else 1, 1), 100)
+        t_now = datetime.now(timezone.utc)
+        for r in self.tables["reminders"]:
+            if r["status"] == "sending" and _dt(r["claimed_at"]) < t_now - timedelta(minutes=10):
+                r.update(status="unknown", error_code="lost", finished_at=now())
+        quiet = _shift(t_now) != t_now
+        out = []
+        for r in sorted((r for r in self.tables["reminders"] if r["status"] == "pending" and _dt(r["send_at"]) <= t_now),
+                        key=lambda r: (r["send_at"], r["id"]))[:500]:
+            time_kind = r["kind"] in ("day_before", "hours_before")
+            if quiet and time_kind:
+                continue
+            a = self.by_id("appointments", r["appointment_id"])
+            wo = self.by_id("work_orders", a["work_order_id"])
+            cu = self.by_id("customers", wo["customer_id"])
+            pr = self.by_id("profiles", a["owner_id"])
+            confirmed = a["owner_id"] not in self.auth_unconfirmed
+            dest = {("customer", "sms"): cu["phone"], ("customer", "email"): cu.get("email"),
+                    ("professional", "sms"): pr.get("phone"),
+                    ("professional", "email"): self.auth_emails.get(a["owner_id"]) if confirmed else None}[(r["audience"], r["channel"])]
+            dup = time_kind and any(x is not r and (x["appointment_id"], x["audience"], x["channel"], x["kind"], x["starts_at"])
+                                    == (r["appointment_id"], r["audience"], r["channel"], r["kind"], r["starts_at"])
+                                    and x["status"] in ("sending", "sent", "unknown") for x in self.tables["reminders"])
+            contact = any(e["appointment_id"] == a["id"] and e["actor"] == "customer" for e in self.tables["appointment_events"])
+            code = ("stale" if r["appointment_version"] != a["version"] else "not_confirmed" if time_kind and a["status"] != "confirmed"
+                    else "started" if time_kind and _dt(a["starts_at"]) <= t_now else "work_order_closed" if time_kind and wo["status"] not in OPEN_WO
+                    else "duplicate" if dup
+                    else "no_contact" if r["audience"] == "customer" and not time_kind and not contact
+                    else "started" if r["kind"] == "cancelled" and _dt(a["starts_at"]) <= t_now
+                    else "late" if not time_kind and _dt(r["send_at"]) < t_now - timedelta(hours=12)
+                    else "no_destination" if not (dest or "").strip() else None)
+            if code:
+                r.update(status="skipped", error_code=code, finished_at=now())
+                continue
+            r.update(status="sending", attempts=r["attempts"] + 1, claimed_at=now())
+            out.append({"id": r["id"], "audience": r["audience"], "channel": r["channel"], "kind": r["kind"], "appointment_kind": a["kind"],
+                        "appointment_status": a["status"], "local_starts_at": _il(a["starts_at"]), "destination": dest.strip(),
+                        "business_name": (pr.get("business_name") or "").strip() or pr["full_name"], "professional_phone": pr.get("phone"),
+                        "customer_name": cu["full_name"], "attempts": r["attempts"]})
+            if len(out) >= limit:
+                break
+        return out
+
+    def finish_reminder(self, b):
+        if b["p_result"] not in ("sent", "retry", "failed", "unknown"):
+            raise Err(400, "22023")
+        r = self.by_id("reminders", b["p_id"])
+        if not r or r["status"] != "sending":
+            return False
+        a = self.by_id("appointments", r["appointment_id"])
+        newer = any((x["appointment_id"], x["audience"], x["channel"], x["kind"]) == (r["appointment_id"], r["audience"], r["channel"], r["kind"])
+                    and x["appointment_version"] > r["appointment_version"] and x["status"] != "cancelled" for x in self.tables["reminders"])
+        if b["p_result"] == "retry" and (a["version"] != r["appointment_version"] or newer):
+            r.update(status="cancelled", finished_at=now(), error_code=b["p_code"], simulated=bool(b["p_simulated"]))
+        elif b["p_result"] == "retry" and r["attempts"] < 3:
+            r.update(status="pending", send_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=5 * r["attempts"])), claimed_at=None,
+                     error_code=b["p_code"], simulated=bool(b["p_simulated"]))
+        else:
+            sent = b["p_result"] == "sent"
+            r.update(status={"sent": "sent", "unknown": "unknown"}.get(b["p_result"], "failed"), finished_at=now(),
+                     provider_message_id=b["p_provider_id"] if sent else None, error_code=None if sent else b["p_code"],
+                     simulated=bool(b["p_simulated"]))
+        return True
