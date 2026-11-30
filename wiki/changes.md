@@ -154,3 +154,11 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 22:38] feature/p4b-reminders
+- עודכן: ` README.md `
+- עודכן: ` docs/ARCHITECTURE.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
