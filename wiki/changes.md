@@ -75,3 +75,9 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 17:58] feature/p4b-money
+- עודכן: ` docs/P4B_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
