@@ -33,6 +33,9 @@ class Settings:
                 raise RuntimeError(f"missing required setting {name}")  # name only, never a value
             return env[name]
 
+        def opt(name: str, default: str) -> str:
+            return env.get(name, "").strip() or default  # a blank line copied from .env.example means "use the default"
+
         url = need("SUPABASE_URL").rstrip("/")
         u = urlparse(url)
         if u.scheme not in ("http", "https") or not u.hostname or (u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1")):
@@ -45,7 +48,7 @@ class Settings:
         if base and (pu.scheme not in ("http", "https") or not pu.hostname or pu.fragment or pu.query
                      or (pu.scheme == "http" and pu.hostname not in ("localhost", "127.0.0.1"))):
             raise RuntimeError("PORTAL_BASE_URL must be https (http only for localhost)")
-        days = int(env.get("PORTAL_TOKEN_DAYS", "30"))
+        days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
         return cls(
@@ -56,6 +59,6 @@ class Settings:
             portal_token_days=days,
             allowed_origins=origins,
             trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
-            rate_limit_per_minute=int(env.get("RATE_LIMIT_PER_MINUTE", "120")),
-            ai_engine=env.get("AI_ENGINE", "mock").strip().lower(),
+            rate_limit_per_minute=int(opt("RATE_LIMIT_PER_MINUTE", "120")),
+            ai_engine=opt("AI_ENGINE", "mock").lower(),
         )
