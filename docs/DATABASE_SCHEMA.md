@@ -60,3 +60,13 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 ## בדיקות
 
 `supabase/tests` מריץ את ה-migrations על Postgres מוטמע (PGlite) ותוקף אותם בכל תפקיד. `auth` ו-`storage` הם stubs, ולכן חובה להריץ שוב על פרויקט Supabase אמיתי.
+
+## P4b – מתוכנן, טרם הוקם
+
+| שינוי | תפקיד |
+|---|---|
+| `agreement_items`, `change_items` | שורות חלק / עבודה / אחר; `amount` ריק פירושו "לא ידוע" |
+| `work_agreements.vat_rate`, `is_estimate` | מע"מ וסימון הערכה |
+| `change_requests.vat_rate` | מע"מ בתוספת |
+| `appointments` | פגישת אבחון ותגובת לקוח |
+| `customer_updates` | עדכוני חריגה, צפייה ושאלה; נפרד מ-`approvals` |

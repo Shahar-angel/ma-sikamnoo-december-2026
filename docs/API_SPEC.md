@@ -70,3 +70,16 @@
 כל תשובה תחת `/api/v1`: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. גוף בקשה עד 1MB (העלאה: 25MB), אחרת 413. שגיאה לא צפויה: 500 `internal_error`.
 
 `GET /health` בלי אימות. גישה לרשומה של אחר: 404, לא 403.
+
+## P4b – מתוכנן, טרם מומש
+
+| שיטה | נתיב | |
+|---|---|---|
+| POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
+| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון |
+| POST | `/portal/appointments/{id}/response` | מתאים / מועד אחר |
+| POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
+| POST | `/work-orders/{id}/changes` | הרחבה: `items[]`, `vat_rate` |
+| POST | `/changes/{id}/apply-permission` | הרחבה: יוצר עדכון ללקוח |
+| POST | `/portal/updates/{id}/seen`, `/question` | צפייה ושאלה, לא אישור |
+| POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
