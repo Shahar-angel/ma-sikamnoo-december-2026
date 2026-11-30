@@ -14,6 +14,7 @@ class EventType(StrEnum):
     completion_summary = "completion_summary"
     correction = "correction"
     system = "system"
+    appointment = "appointment"  # written by the database only
 
 
 class SourceType(StrEnum):
@@ -52,5 +53,18 @@ class Decision(StrEnum):
     rejected = "rejected"
 
 
-PROFESSIONAL_EVENT_TYPES = frozenset(EventType) - {EventType.approval}
+PROFESSIONAL_EVENT_TYPES = frozenset(EventType) - {EventType.approval, EventType.appointment}
 PROFESSIONAL_SOURCE_TYPES = frozenset(SourceType) - {SourceType.customer_approved}
+
+
+class AppointmentKind(StrEnum):
+    diagnosis = "diagnosis"
+    work = "work"
+
+
+class AppointmentStatus(StrEnum):
+    proposed = "proposed"
+    confirmed = "confirmed"
+    declined = "declined"
+    change_requested = "change_requested"
+    cancelled = "cancelled"

@@ -73,11 +73,18 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 סכום יחיד ישן (`total_amount`, `additional_amount`) נתמך בלי מע"מ. `service_role` בלי DELETE ו-TRUNCATE, ומריץ רק את `apply_preapproved_change`.
 
+## פגישות (P4b סבב 2, migration `20261130190000_appointments`)
+
+| | |
+|---|---|
+| `appointments` | אבחון או עבודה. בעל המקצוע יוצר, משנה מועד ומבטל; רק הפורטל מגיב. הכתובת והעלות (אבחון בלבד) קפואות מרגע היצירה. כל שינוי מעלה גרסה. העלות לא נכנסת לסכום העבודה |
+| מועד | דקות שלמות, בעתיד, עד שנתיים. איחור עד 30 דקות **מהמועד שהלקוח אישר** נשאר מאושר; כל שינוי אחר חוזר ל-`proposed` |
+| `appointment_events` | היסטוריה append-only, שורה לכל גרסה, כולל מי ומה הוצג. נכתבת רק בטריגר `appointment_log` (`security definer`, לא ניתן להרצה) |
+| `work_events` | סוג חדש `appointment`, נכתב רק במסד |
+
 ## P4b – מתוכנן, טרם הוקם
 
 | שינוי | תפקיד |
 |---|---|
-| `appointments` | פגישת אבחון או עבודה: מועד, גרסה, עלות ומע"מ אם יש (לא מקוזזת), תגובת לקוח |
-| `appointment_events` | היסטוריית שינויים, append-only |
 | `reminders` | תזכורת: זמן, נמען, ערוץ, סטטוס; ייחודית לפגישה, גרסה וסוג |
 | `calendar_connections` | חיבור Google: אסימון מוצפן, בלי גישה לתפקידי לקוח |

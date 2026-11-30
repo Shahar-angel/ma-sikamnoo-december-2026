@@ -12,7 +12,7 @@ from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, raw_a
 from tests.test_auth import err
 from tests.test_records import EV, up
 
-TOP = {"work_order", "customer", "agreed_total", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates"}
+TOP = {"work_order", "customer", "agreed_total", "appointments", "professional", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates"}
 MONEY = {"items", "net_amount", "add_vat", "subtotal", "vat_rate", "vat_amount"}
 ITEM = {"id", "status", "awaiting_decision", "version", "view_hash"}
 
@@ -365,6 +365,9 @@ def test_every_service_query_is_scoped_to_token_work_order_and_owner(client, fak
     view(client, tok)
     for method, table, params, body, h in fake.log[n:]:
         if table == "portal_tokens":
+            continue
+        if table == "profiles":  # the professional's own name and phone for the customer: by the token's owner id
+            assert params == {"id": f"eq.{A}"} and h["apikey"] == SECRET_VALUE
             continue
         assert method == "GET" and h["apikey"] == SECRET_VALUE
         assert params.get("owner_id") == f"eq.{A}", (table, params)

@@ -25,8 +25,8 @@ class EventIn(In):
             raise ValueError("correction needs corrects_event_id, and only it")
         if self.visibility == Visibility.internal and self.event_type != EventType.system:
             raise ValueError("only system events may be internal")
-        if self.source_reference and self.source_reference.lower().startswith("permission "):
-            raise ValueError("reserved reference")  # the database reserves it for pre-approval events
+        if self.source_reference and self.source_reference.lower().startswith(("permission ", "appointment ")):
+            raise ValueError("reserved reference")  # the database reserves them for pre-approval and appointment events
         return self
 
 

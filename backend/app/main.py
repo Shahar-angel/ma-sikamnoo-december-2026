@@ -6,7 +6,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import get_engine
-from app.api import app_settings, ai, attachments, bindings, customers, events, notifications, portal, profile, work_orders
+from app.api import app_settings, appointments, ai, attachments, bindings, customers, events, notifications, portal, profile, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
     for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
-              bindings.router, portal.router, notifications.router, app_settings.router, ai.router):
+              bindings.router, appointments.router, portal.router, notifications.router, app_settings.router, ai.router):
         v1.include_router(r)
     app.include_router(v1)
     return app

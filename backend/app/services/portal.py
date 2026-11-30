@@ -10,8 +10,10 @@ from uuid import UUID
 
 from app.core.errors import NOT_FOUND, UNAVAILABLE, AppError
 from app.core.ratelimit import client_ip
-from app.models.records import EventType, Kind, Status, Visibility
-from app.services import audit
+from app.models.records import AppointmentStatus as AS, EventType, Kind, Status, Visibility
+from app.models.work_order import WorkOrderStatus
+from app.schemas.appointments import check_future
+from app.services import audit, ics
 from app.services.summary import CENT, d, summarize
 from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
 
@@ -164,6 +166,7 @@ def _items(kind: Kind, rows: list[dict], v: dict) -> list[dict]:
 def _events(v: dict) -> list[dict]:
     return [{"event_type": e["event_type"], "description": e["description"], "created_at": e["created_at"],
              "author": ("professional" if e["created_by"] is not None else
+                        ("professional" if e["source_type"] == "professional_confirmed" else "customer") if e["event_type"] == EventType.appointment else
                         "customer" if e["event_type"] == EventType.customer_communication else "system")}  # a question asked in the portal
             for e in v["events"]]
 
@@ -187,10 +190,63 @@ def _updates(v: dict) -> list[dict]:
             for u in v["updates"] if (c := by_id.get(u["change_request_id"]))]
 
 
+# ---- appointments: the customer answers the version and the figures that were shown ----
+OPEN_WO = {WorkOrderStatus.open, WorkOrderStatus.awaiting_customer_approval, WorkOrderStatus.awaiting_action, WorkOrderStatus.in_progress}
+ACTIONS = {AS.proposed: ("confirm", "decline", "other_time"), AS.confirmed: ("decline", "other_time")}
+RESULT = {"confirm": AS.confirmed, "decline": AS.declined, "other_time": AS.change_requested}
+
+
+def _t(v) -> str:
+    """One timestamp format for the hash and the output, whatever form the database returned."""
+    return ics.ts(v).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _appt_content(r: dict) -> dict:
+    fee = None if r["fee_total"] is None else {"net_amount": _opt(r["net_amount"]), "vat_rate": _opt(r["vat_rate"]), "total": _opt(r["fee_total"])}
+    return {"kind": r["kind"], "starts_at": _t(r["starts_at"]), "duration_minutes": r["duration_minutes"], "location": r["location"],
+            "note": r["note"], "fee": fee, "version": r["version"], "status": r["status"]}
+
+
+def _actions(r: dict, wo: dict) -> tuple[str, ...]:
+    """What the customer can still do: never after the start, never on a finished work order."""
+    if wo["status"] not in OPEN_WO or ics.ts(r["starts_at"]) <= datetime.now(timezone.utc):
+        return ()
+    return ACTIONS.get(r["status"], ())
+
+
+def appt_hash(r: dict, wo: dict, customer: dict) -> str:
+    seen = {"type": "appointment", "id": r["id"], "content": _appt_content(r),
+            "work_order": {"title": wo["title"], "address": wo["address"]}, "customer": {"full_name": customer["full_name"]}}
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+async def _appt_context(sv: Supabase, t: dict) -> tuple[dict, dict, dict]:
+    s = _scope(t)
+    wo = await sv.select("work_orders", {"id": s["work_order_id"], "owner_id": s["owner_id"]})
+    cust = await sv.select("customers", {"id": eq(UUID(wo[0]["customer_id"])), "owner_id": s["owner_id"]}) if wo else []
+    prof = await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))})
+    if not wo or not cust or not prof:
+        raise NOT_FOUND
+    return wo[0], cust[0], prof[0]
+
+
+def _appointments(rows: list[dict], wo: dict, customer: dict) -> list[dict]:
+    out = []
+    for r in rows:
+        actions = _actions(r, wo)
+        out.append({"id": r["id"], **_appt_content(r), "requested_starts_at": None if r["requested_starts_at"] is None else _t(r["requested_starts_at"]),
+                    "response_note": r["response_note"], "awaiting_response": bool(actions), "actions": list(actions),
+                    **({"view_hash": appt_hash(r, wo, customer)} if actions else {})})
+    return out
+
+
 async def portal_view(request) -> dict:
     sv, t = await resolve(request)
     v = await _load(sv, t)
-    return {**shown(v), "overrun": _overrun(v), "updates": _updates(v),
+    appts = await sv.select_all("appointments", {**_scope(t), "order": "starts_at.asc,id.asc"})
+    prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
+    return {**shown(v), "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone")},
+            "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
             "agreements": _items(Kind.agreement, v["agreements"], v),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),
@@ -262,3 +318,41 @@ async def update_question(request, update_id: UUID, question: str) -> dict:
         raise asked
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "update_question", {"id": str(update_id)})
     return {"id": str(update_id), "asked": True}
+
+
+async def _own_appointment(sv: Supabase, t: dict, id: UUID) -> dict:
+    rows = await sv.select("appointments", {"id": eq(id), **_scope(t)})  # this work order and owner only
+    if not rows:
+        raise NOT_FOUND
+    return rows[0]
+
+
+async def appointment_response(request, id: UUID, body) -> dict:
+    sv, t = await resolve(request)
+    r = await _own_appointment(sv, t, id)
+    wo, customer, _ = await _appt_context(sv, t)
+    if r["version"] != body.version:  # every state change bumps the version, so a page showing an old state can never act
+        raise AppError(409, "stale_version", "הפגישה עודכנה. רעננו את הדף")
+    if body.response.value not in _actions(r, wo):
+        raise AppError(409, "invalid_state", "אי אפשר להגיב לפגישה במצבה הנוכחי")
+    if appt_hash(r, wo, customer) != body.view_hash:
+        raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
+    if body.requested_starts_at is not None:
+        check_future(body.requested_starts_at)
+    # all three response fields are always sent, so a new response never inherits an old note or requested time
+    patch = {"status": RESULT[body.response.value].value, "responded_by": t["id"], "response_note": body.note,
+             "requested_starts_at": None if body.requested_starts_at is None else body.requested_starts_at.astimezone(timezone.utc).isoformat()}
+    # the database trigger is the authority; the filters make a concurrent change match nothing
+    rows = await sv.update("appointments", {"id": eq(id), **_scope(t), "version": eq(r["version"]), "status": eq(AS(r["status"]))}, patch)
+    if not rows:
+        raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו את הדף")
+    await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "appointment_response",
+                       {"id": str(id), "response": body.response.value, "from_version": r["version"], "version": rows[0]["version"]})
+    return {"id": str(id), "status": rows[0]["status"], "version": rows[0]["version"], "recorded": True}
+
+
+async def appointment_ics(request, id: UUID) -> str:
+    sv, t = await resolve(request)
+    r = await _own_appointment(sv, t, id)
+    _, _, prof = await _appt_context(sv, t)
+    return ics.render(r, f"{ics.KIND_LABEL[r['kind']]} - {prof.get('business_name') or prof['full_name']}", r["location"])

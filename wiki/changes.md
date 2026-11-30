@@ -119,3 +119,31 @@
 - עודכן: ` wiki/database.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-11-30 21:58] feature/p4b-appointments
+- עודכן: ` backend/SPEC.md `
+- נוסף: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/models/records.py `
+- נוסף: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/schemas/records.py `
+- נוסף: ` backend/app/services/ics.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/supabase.py `
+- נוסף: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_appointments.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- נוסף: ` supabase/migrations/20261130190000_appointments.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

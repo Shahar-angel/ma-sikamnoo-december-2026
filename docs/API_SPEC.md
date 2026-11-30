@@ -82,17 +82,21 @@
 - `GET /portal`: גם `overrun {maximum, used, remaining}` או `null`, ו-`updates[]`. `view_hash` מכסה כל שורה, מע"מ ותקרה.
 - `POST /portal/updates/{id}/seen` (חוזר בלי שינוי), `POST /portal/updates/{id}/question` `{question}`, פעם אחת (409 `already_asked`). אינם אישור.
 
+## פגישות (P4b סבב 2)
+
+- `POST /work-orders/{id}/appointments` `{kind: diagnosis|work, starts_at, duration_minutes=60, note?, net_amount?, add_vat?}`; עלות רק לאבחון. `GET` מחזיר רשימה.
+- `GET /appointments?from=&to=&include_cancelled=` ("הפגישות שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח.
+- `POST /appointments/{id}/reschedule` `{version, starts_at}`, `/cancel` `{version}`. התשובה כוללת `needs_customer_approval`. שגיאות: 409 `stale_version`, `status_changed`, `invalid_state`, `no_change`; 422 `invalid_time`.
+- `GET /appointments/{id}/calendar.ics`, `GET /portal/appointments/{id}/calendar.ics`: UID קבוע, SEQUENCE לפי גרסה, תזכורות יום ו-3 שעות לפני, בלי סכומים.
+- `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
+- `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
-| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון או עבודה |
-| GET | `/appointments` | "הפגישות שלי", לפי טווח |
-| POST | `/appointments/{id}/reschedule`, `/cancel` | `{version, starts_at}`; מעדכן לקוח, יומן ותזכורות |
 | PUT | `/appointments/{id}/reminders` | יום לפני, שעות לפני |
-| GET | `/appointments/{id}/calendar.ics`, `/portal/appointments/{id}/calendar.ics` | קובץ יומן |
 | POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
-| POST | `/portal/appointments/{id}/response` | מתאים (מועד ועלות, עם גרסה ו-hash) / מועד אחר / לא מתאים |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
