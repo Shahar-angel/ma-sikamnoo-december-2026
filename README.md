@@ -2,12 +2,12 @@
 
 תיעוד עבודה וניהול הסכמות לבעלי מקצוע עצמאיים: מה סוכם, מה השתנה, מה אושר ומה בוצע.
 
-**מצב:** אפיון מאושר ועיצוב "דף עבודה". מסד נתונים ב-Supabase DEV ובקאנד נבדק מקומית, לפני בדיקה חיה. אין עדיין מסכים. ההתקדמות ב-[docs/PHASES.md](docs/PHASES.md).
+**מצב:** אפיון מאושר ועיצוב "דף עבודה". מסד נתונים ובקאנד (ליבה, כסף, פגישות) נבדקו מקומית ומול Supabase DEV. תזכורות בבנייה. אין עדיין מסכים. ההתקדמות ב-[docs/PHASES.md](docs/PHASES.md).
 
 | תיקייה | תוכן |
 |---|---|
 | [frontend](frontend/SPEC.md) | אפיון ושלד פרונטאנד |
-| [backend](backend/SPEC.md) | אפיון ושלד בקאנד |
+| [backend](backend/SPEC.md) | אפיון, קוד ובדיקות הבקאנד |
 | supabase | migrations, seed ובדיקות |
 | docs | [PRD](docs/PRD.md) · [ארכיטקטורה](docs/ARCHITECTURE.md) · [סכימה](docs/DATABASE_SCHEMA.md) · [API](docs/API_SPEC.md) · [פריסה](docs/DEPLOYMENT.md) · [UX](docs/UX.md) |
 
@@ -40,7 +40,7 @@ python -m venv .venv
 
 `AI_ENGINE` ברירת מחדל `mock` (פלט מסומן `"engine": "mock"`); כל ערך אחר מפיל את ההפעלה עד שלב 6. `PORTAL_BASE_URL` נדרש ליצירת קישורי פורטל.
 
-בדיקה חיה מול פרויקט Supabase אמיתי (אופציונלית, נדלגת כברירת מחדל; יוצרת שני משתמשי זמניים ורק אם ההרשמה מחזירה session):
+בדיקה חיה מול פרויקט Supabase אמיתי (אופציונלית, נדלגת כברירת מחדל; רק פרויקט DEV; יוצרת שני משתמשי ניסיון דרך Auth admin, בלי אימיילים):
 
 ```bash
 cd backend

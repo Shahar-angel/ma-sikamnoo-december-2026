@@ -1,6 +1,6 @@
 # פריסה
 
-> Supabase ו-Railway לא הוקמו. אין קבצי תצורה של Railway, לפי האפיון.
+> שני פרויקטי Supabase הוקמו וחוברו ל-GitHub. Railway לא הוקם. אין קבצי תצורה של Railway, לפי האפיון.
 
 ## GitHub
 
@@ -10,9 +10,20 @@
 
 ## Supabase
 
-שני פרויקטים נפרדים: `ma-sikamnoo-dev`, `ma-sikamnoo-prod`. אזור קרוב לישראל, Postgres 17. ב-CLI v3 פקודות רצות מקומית אלא אם מוסיפים `--remote`.
+שני פרויקטים נפרדים באותו ארגון, במסלול החינמי (מגבלה: שני פרויקטים), פרנקפורט, Postgres 17:
 
-1. `supabase login` עם חשבון שיש לו ארגון, ואז `supabase link --project-ref <DEV_REF>`
+| פרויקט | ref | ענף GitHub |
+|---|---|---|
+| `ma-sikamnoo-dev` | `pajomwwlmijtmqqgpjzk` | `dev` |
+| `ma-sikamnoo-main` | `aychxsyqkeqfldkhqngc` | `main` |
+
+חיבור GitHub פעיל בשניהם (Working directory `.`, Deploy to production, בלי Automatic branching): מיזוג לענף אמור להחיל migrations חדשים. Auth ו-seed לא נפרסים. **עוד לא הוכח בפועל**; ייבדק במיזוג הבא שכולל migration. אין להחיל ידנית לפני הבדיקה.
+
+ ב-CLI v3 פקודות רצות מקומית אלא אם מוסיפים `--remote`.
+
+גיבוי ידני, אם החיבור לא עובד:
+
+1. `supabase login` עם חשבון שיש לו ארגון, ואז `supabase link --project-ref <REF>` (של MAIN: מעותק נפרד של `main`)
 2. `supabase db push --remote --dry-run`, לקרוא, ואז `supabase db push --remote`
 3. `supabase db advisors --help` והרצה על הפרויקט
 4. DEV בלבד: ליצור את המשתמש `dev@example.test` ולהריץ את `supabase/seed.sql`
