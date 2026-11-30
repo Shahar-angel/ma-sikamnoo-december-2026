@@ -13,41 +13,73 @@
 | GET / PATCH | `/customers/{id}` | |
 | GET / POST | `/work-orders` | סינון לפי סטטוס |
 | GET / PATCH | `/work-orders/{id}` | פרטים, סטטוס |
-| GET / POST | `/work-orders/{id}/events` | ציר זמן, כולל `correction` |
-| POST | `/work-orders/{id}/attachments` | multipart, סוג וגודל נבדקים |
-| GET | `/attachments/{id}/url` | signed URL קצר |
+| GET / POST | `/work-orders/{id}/events` | ציר זמן כרונולוגי, `limit`/`offset`. בעל מקצוע לא יוצר `approval` או `customer_approved`; `internal` רק ל-`system`; `correction` דורש `corrects_event_id` מאותה עבודה |
+| POST | `/work-orders/{id}/attachments` | multipart: `file`, `event_id` (אופציונלי; בלי `event_id` נוצר קודם אירוע `file` גלוי ללקוח, כדי שהלקוח יראה את הקובץ). עד 25MB (413 תוך כדי קליטה), הסוג לפי תוכן הקובץ בלבד (415), שם הקובץ נשמר כמטא-דאטה מנוקה ולא בנתיב |
+| GET | `/work-orders/{id}/attachments` | רשימת קבצים (`id, event_id, file_name, file_type, created_at`), `limit`/`offset` |
+| GET | `/attachments/{id}/url` | `{url, expires_in}`, 120 שניות |
 | GET / POST | `/work-orders/{id}/agreements` | גרסה חדשה |
 | GET / POST | `/work-orders/{id}/permissions` | |
 | POST | `/permissions/{id}/revoke` | |
+| POST | `/agreements/{id}/withdraw` | ממתין ← superseded |
+| GET | `/work-orders/{id}/summary` | `{agreed_total, pending_total, permissions[{permission_id, maximum, used, remaining}]}` |
 | GET / POST | `/work-orders/{id}/changes` | |
 | PATCH | `/changes/{id}` | עריכה, יוצרת גרסה |
+| POST | `/changes/{id}/cancel` | טיוטה או ממתין ← `cancelled`, מותנה בסטטוס ובגרסה (409 `invalid_state` / `status_changed`) |
 | POST | `/changes/{id}/apply-permission` | `{permission_id, version, scope_confirmed: true}` ← `{applied}` |
-| POST | `/{agreements,permissions,changes}/{id}/submit` | שליחה לאישור לקוח |
-| POST / DELETE | `/work-orders/{id}/portal-link` | יצירה (הטוקן מוחזר פעם אחת), ביטול |
-| POST | `/work-orders/{id}/notifications` | קישור להעתקה ידנית |
-| POST | `/work-orders/{id}/complete` | סימון ידני |
-| POST | `/work-orders/{id}/completion-summary` | `{text}` שבעל המקצוע אישר |
+| POST | `/{agreements,permissions,changes}/{id}/submit` | `{version}`: טיוטה ← ממתין, מותנה בסטטוס ובגרסה, אחרת 409 |
+| POST / DELETE | `/work-orders/{id}/portal-link` | יצירה ← `{url, expires_at}` (הטוקן מוחזר פעם אחת, קישור קודם מבוטל, רק לעבודה שאינה טיוטה), ביטול ← `{revoked}` |
+| POST | `/work-orders/{id}/notifications` | `{type: portal_link\|completion}` ← `{notification_id, status: "manual_copy", destination, message, url, copy_text, expires_at}`. לא נשלח כלום; הטוקן וה-URL לא נשמרים ב-`notifications`, ב-audit או בלוגים; `destination` = טלפון הלקוח. `completion` רק לעבודה שהושלמה (409 `not_completed`) |
+| POST | `/work-orders/{id}/complete` | סימון ידני, בעל מקצוע בלבד, מותנה בסטטוס. מותר מ-`open`, `awaiting_action`, `in_progress`. 409: `awaiting_customer_approval`, `pending_requests` (הסכם, הרשאה או שינוי ממתינים), `invalid_transition`, `status_changed`. `PATCH` עם `completed` נדחה (`invalid_transition`) |
+| POST | `/work-orders/{id}/completion-summary` | `{text, ai_task_id?}` שבעל המקצוע אישר, רק לעבודה שהושלמה (409 `not_completed`). נוצר אירוע `completion_summary` (`professional_confirmed`, גלוי ללקוח); `ai_task_id` חייב להיות משימה שלו, `completed`, מסוג `completion_summary` של אותה עבודה (422), ומסומן `confirmed`. לא נשלח כלום |
 
 ## AI – כותב ל-`ai_tasks` בלבד
 
+מנוע אחד מאחורי ממשק (`app/agents`): `AI_ENGINE=mock` (ברירת מחדל), כל פלט מסומן `"engine": "mock"`; ערך אחר מפיל את ההפעלה ("לא זמין עד שלב 6"). ה-mock לא ממציא מחיר: סכום מופיע רק אם הוא כתוב בטקסט הקלט. כל פלט עובר סכימה (Pydantic); פלט לא תקין ← `status: failed`, בלי תוצאה. ביטחון מתחת ל-0.5 ← `needs_clarification` עם `result.question` ובלי נתונים (לא מנחשים). כל פריט מסומן `source`: `original` / `ai_extracted` / `ai_inference`. טקסט קלט עד 5000 תווים, הערות עד 2000. הטקסט עצמו לא נשמר ב-`ai_tasks`. תשובה: `{id, task_type, work_order_id, status, confidence, result: {engine, question, data}, created_at}`.
+
 | שיטה | נתיב | |
 |---|---|---|
-| POST | `/ai/propose-work-order` | טקסט או הקלטה ← הצעה |
+| POST | `/ai/propose-work-order` | `{text}` ← הצעה (הקלטה: קודם `transcribe`) |
 | POST | `/work-orders/{id}/ai/analyze` | חילוץ, חוסרים, סתירות, עבודה נוספת |
-| POST | `/work-orders/{id}/ai/check-permission` | הצעה: בתוך ההיקף? |
-| POST | `/work-orders/{id}/ai/draft` | `message`, `approval_request`, `completion_summary` |
-| POST | `/attachments/{id}/transcribe` | |
-| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע |
+| POST | `/work-orders/{id}/ai/check-permission` | `{change_id, permission_id?}` ← הצעה `within_scope`/`outside_scope`/`unclear`; לא מחיל כלום |
+| POST | `/work-orders/{id}/ai/draft` | `{kind: message\|approval_request\|completion_summary, notes?}`; `task_type` = `kind`. טיוטה בלבד, לא נשלחת |
+| POST | `/attachments/{id}/transcribe` | הקלטה בלבד (422 `not_audio`). ב-mock: `needs_clarification` (תמלול אמיתי בשלב 6); לא כותב `transcription_text` |
+| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע. `confirm` רק מ-`completed`, רק מסמן; ל-`propose-work-order` מחזיר גם `prefill {title, description, address, customer_name, customer_phone}` לנתיב היצירה הרגיל (לא יוצר כלום). `dismiss` מ-`completed`/`needs_clarification`/`failed` |
 
 ## פורטל – `X-Portal-Token`
 
 | שיטה | נתיב | |
 |---|---|---|
 | GET | `/portal` | עבודה, הסכם, שינויים, אירועים גלויים, קבצים, בקשות ממתינות |
-| POST | `/portal/decisions` | `{type, id, version, decision}`. גרסה ישנה: 409 |
+| POST | `/portal/decisions` | `{type, id, version, decision, view_hash}` ← `{type, id, decision, recorded}` |
+| GET | `/portal/attachments/{id}/url` | `{url, expires_in}`, רק קבצים של אירוע גלוי ללקוח |
 
-טוקן חסר, שגוי, פג או מבוטל: 404 זהה. rate limit: 429.
+טוקן חסר, שגוי, פג או מבוטל: 404 זהה. rate limit לפי IP ולפי hash של הטוקן, לפני המסד: 429. הטוקן רק בכותרת.
+
+`GET /portal` מחזיר רשימת שדות מפורשת: `work_order {title, description, address}`, `customer {full_name, phone, address}`, `agreed_total`, `agreements`, `permissions`, `changes` (בלי טיוטה, בוטל, הוחלף; ממתינים עם `awaiting_decision: true` ו-`view_hash`), `events` (רק גלויים, `author` = `system` כש-`created_by` ריק), `attachments`. `view_hash` הוא sha256 של מה שהוצג (תוכן, סכומים, גרסה, פרטי העבודה והלקוח, הסכום המוסכם). שגיאות החלטה (409): `already_decided`, `stale_version`, `view_changed`, `conflict` (הטריגר במסד).
 
 ## כללי
 
+עמודים גדולים: שאילתות פורטל וסיכום מסננות לפי סטטוס בשאילתה, ממיינות בצורה יציבה (`created_at, id`) ועוברות עמוד אחרי עמוד (1000) עד סיום. מעל 10,000 שורות: 503 `too_many_rows`, לא סכום חלקי.
+
+החלטת לקוח נשלחת למסד עם `snapshot` של מה שהוצג (`work_order`, `customer`, `agreed_total`); המסד משווה מול השורות הנעולות, ושינוי בין הקריאה להכנסה נדחה ב-409 `conflict`.
+
+סכומים: Decimal עם עד שתי ספרות, בלי שלילי; מספרים ומחרוזות נקראים במדויק, NaN, Infinity, מעריך וגדול מדי נדחים (422). בפלט: מחרוזת `"100.00"`.
+
+`POST /changes/{id}/apply-permission`: `scope_confirmed` חייב להיות `true` (בוליאני). `applied: false` לא משנה דבר. שגיאות: 404 (שורה לא גלויה), 422 `invalid_reference` (עבודות שונות), 409 `stale_version`.
+
+כל תשובה תחת `/api/v1`: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`. גוף בקשה עד 1MB (העלאה: 25MB), אחרת 413. שגיאה לא צפויה: 500 `internal_error`.
+
 `GET /health` בלי אימות. גישה לרשומה של אחר: 404, לא 403.
+
+## P4b – מתוכנן, טרם מומש
+
+| שיטה | נתיב | |
+|---|---|---|
+| POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
+| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון |
+| POST | `/portal/appointments/{id}/response` | מתאים / מועד אחר |
+| POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
+| POST | `/work-orders/{id}/changes` | הרחבה: `items[]`, `vat_rate` |
+| POST | `/changes/{id}/apply-permission` | הרחבה: יוצר עדכון ללקוח |
+| POST | `/portal/updates/{id}/seen`, `/question` | צפייה ושאלה, לא אישור |
+| POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |

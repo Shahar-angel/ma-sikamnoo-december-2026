@@ -29,7 +29,7 @@
 |---|---|---|
 | Root directory | `/backend` | `/frontend` |
 | Build | התקנה מ-`requirements.txt` | יצירת `js/config.js` ממשתני הסביבה |
-| Start | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` | שרת קבצים סטטי |
+| Start | `uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT` | שרת קבצים סטטי |
 | Health check | `/health` | `/` |
 | Watch paths | `/backend/**` | `/frontend/**` |
 

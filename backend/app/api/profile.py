@@ -1,0 +1,25 @@
+from fastapi import APIRouter, Depends
+
+from app.api.deps import db
+from app.core.auth import AuthUser, current_user
+from app.core.errors import NOT_FOUND
+from app.schemas.profile import ProfileIn, ProfileOut
+from app.services.supabase import Supabase, eq
+
+router = APIRouter(prefix="/profile", tags=["profile"])
+
+
+@router.get("", response_model=ProfileOut)
+async def get_profile(user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    rows = await sb.select("profiles", {"id": eq(user.id)})
+    if not rows:
+        raise NOT_FOUND
+    return rows[0]
+
+
+@router.put("", response_model=ProfileOut)
+async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    data = body.model_dump()
+    rows = await sb.update("profiles", {"id": eq(user.id)}, data)  # no upsert: PATCH first, then INSERT
+    # a concurrent first PUT loses the insert race with 409, which is safe to retry
+    return rows[0] if rows else await sb.insert("profiles", {"id": str(user.id), **data})

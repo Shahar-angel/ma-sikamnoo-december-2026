@@ -1,0 +1,61 @@
+"""Settings from os.environ only. Secret fields are excluded from repr, so they never reach logs."""
+import os
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True)
+class Settings:
+    supabase_url: str
+    publishable_key: str = field(repr=False)
+    secret_key: str = field(default="", repr=False)  # only services/portal, permissions and audit use it
+    portal_base_url: str = ""
+    portal_token_days: int = 30
+    portal_rate_limit_per_minute: int = 60
+    allowed_origins: tuple[str, ...] = ()
+    trust_proxy: bool = False
+    rate_limit_per_minute: int = 120
+    request_timeout: float = 10.0
+    max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
+    ai_engine: str = "mock"
+    ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
+
+    @property
+    def auth_url(self) -> str:
+        return f"{self.supabase_url}/auth/v1"
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        env = os.environ
+
+        def need(name: str) -> str:
+            if not env.get(name):
+                raise RuntimeError(f"missing required setting {name}")  # name only, never a value
+            return env[name]
+
+        url = need("SUPABASE_URL").rstrip("/")
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or not u.hostname or (u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1")):
+            raise RuntimeError("SUPABASE_URL must be https (http only for localhost)")
+        origins = tuple(o.strip().rstrip("/") for o in env.get("ALLOWED_ORIGINS", "").split(",") if o.strip())
+        if "*" in origins:
+            raise RuntimeError("ALLOWED_ORIGINS must list explicit origins")
+        base = env.get("PORTAL_BASE_URL", "").strip().rstrip("/")
+        pu = urlparse(base)
+        if base and (pu.scheme not in ("http", "https") or not pu.hostname or pu.fragment or pu.query
+                     or (pu.scheme == "http" and pu.hostname not in ("localhost", "127.0.0.1"))):
+            raise RuntimeError("PORTAL_BASE_URL must be https (http only for localhost)")
+        days = int(env.get("PORTAL_TOKEN_DAYS", "30"))
+        if not 1 <= days <= 365:
+            raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
+        return cls(
+            supabase_url=url,
+            publishable_key=need("SUPABASE_PUBLISHABLE_KEY"),
+            secret_key=env.get("SUPABASE_SECRET_KEY", ""),
+            portal_base_url=base,
+            portal_token_days=days,
+            allowed_origins=origins,
+            trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
+            rate_limit_per_minute=int(env.get("RATE_LIMIT_PER_MINUTE", "120")),
+            ai_engine=env.get("AI_ENGINE", "mock").strip().lower(),
+        )
