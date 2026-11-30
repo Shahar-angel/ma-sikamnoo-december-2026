@@ -3,8 +3,8 @@ the relevant constraints and triggers of the migrations, the pre-approval RPC an
 import json
 import re
 import uuid
-from datetime import datetime, timezone
-from decimal import Decimal
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 import jwt
@@ -17,19 +17,23 @@ UID = r"[0-9a-f-]{36}"
 MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "audio/webm", "audio/wav", "audio/ogg", "application/pdf"}
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
-       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens"}}
-GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"}}  # portal_tokens: none
+       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events"}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events"}}
+GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
+           "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}}  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "phone", "business_name"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
     "work_orders": {"owner_id", "customer_id", "title", "description", "address", "status"},
-    "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status"},
+    "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat",
+                         "is_estimate", "overrun_cap"},
     "permissions": {"owner_id", "work_order_id", "permission_type", "maximum_amount", "permitted_scope", "conditions", "valid_until", "status"},
-    "change_requests": {"owner_id", "work_order_id", "description", "additional_amount", "additional_time", "status"},
+    "change_requests": {"owner_id", "work_order_id", "description", "additional_amount", "additional_time", "status", "items", "net_amount",
+                        "add_vat"},
     "work_events": {"owner_id", "work_order_id", "event_type", "description", "source_type", "source_reference", "visibility",
                     "created_by", "corrects_event_id"},
     "attachments": {"owner_id", "work_order_id", "event_id", "file_name", "file_type", "storage_path"},
+    "appointments": {"owner_id", "work_order_id", "kind", "starts_at", "duration_minutes", "note", "net_amount", "add_vat"},
     "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status"},
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
@@ -37,24 +41,51 @@ UPDATE_COLS = {
     "profiles": {"full_name", "phone", "business_name"},
     "customers": {"full_name", "phone", "email", "address"},
     "work_orders": {"title", "description", "address", "status"},
-    "work_agreements": {"total_amount", "currency", "terms", "status"},
+    "work_agreements": {"total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat", "is_estimate", "overrun_cap"},
     "permissions": {"maximum_amount", "permitted_scope", "conditions", "valid_until", "status"},
-    "change_requests": {"description", "additional_amount", "additional_time", "status"},
+    "change_requests": {"description", "additional_amount", "additional_time", "status", "items", "net_amount", "add_vat"},
     "attachments": {"transcription_text"},
+    "appointments": {"starts_at", "status"},
     "ai_tasks": {"work_order_id", "result", "confidence", "status"},
     "notifications": {"status", "sent_at"},
 }
 NOT_NULL = {"profiles": {"full_name"}, "customers": {"full_name", "phone", "address"}, "work_orders": {"customer_id", "title"},
-            "work_agreements": {"total_amount", "terms"}, "permissions": {"maximum_amount", "permitted_scope"},
+            "work_agreements": {"terms"}, "permissions": {"maximum_amount", "permitted_scope"},
             "change_requests": {"description"}, "work_events": {"event_type", "description", "source_type"},
             "attachments": {"file_name", "file_type", "storage_path"},
             "ai_tasks": {"task_type"}, "notifications": {"notification_type", "destination", "work_order_id"}}
-AMOUNTS = {"total_amount", "maximum_amount", "additional_amount"}
+AMOUNTS = {"total_amount", "maximum_amount", "additional_amount", "net_amount", "overrun_cap"}
+CENT = Decimal("0.01")
+KINDS = ("part", "labor", "other")
 EVENT_TYPES = {"initial_diagnosis", "original_agreement", "price_documentation", "customer_communication", "new_finding", "change",
-               "approval", "file", "work_progress", "completion_summary", "correction", "system"}
+               "approval", "file", "work_progress", "completion_summary", "correction", "system", "appointment"}
 SOURCES = {"original", "ai_extracted", "ai_inference", "professional_confirmed", "customer_approved"}
 TARGET = {"agreement": ("work_agreements", "agreement_id"), "change_request": ("change_requests", "change_request_id"),
           "permission": ("permissions", "permission_id")}
+
+
+OPEN_WO = ("open", "awaiting_customer_approval", "awaiting_action", "in_progress")
+
+
+def _dt(v):
+    d = v if isinstance(v, datetime) else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    if d.tzinfo is None:
+        raise Err(400, "22007")
+    return d.astimezone(timezone.utc)
+
+
+def _iso(d):
+    return d.astimezone(timezone.utc).isoformat()
+
+
+def _il(v):
+    """Asia/Jerusalem as the migration prints it: UTC+2, UTC+3 from the Friday before the last Sunday of March (02:00)
+    to the last Sunday of October (02:00 summer time). Windows has no tz database for zoneinfo."""
+    d = _dt(v)
+    sun = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
+    start = datetime.combine(sun(3) - timedelta(days=2), time(0, 0), timezone.utc)
+    end = datetime.combine(sun(10), time(0, 0), timezone.utc) - timedelta(hours=1)
+    return (d + timedelta(hours=3 if start <= d < end else 2)).strftime("%d.%m.%Y %H:%M")
 
 
 def now():
@@ -79,6 +110,7 @@ class FakeSupabase:
         self.fail_table = None  # limit `fail` to one table (e.g. "attachments", "audit_log")
         self.fail_storage = None
         self.before_patch = None  # callback(table, params) to simulate a concurrent writer
+        self.tables["app_settings"].append({"id": True, "vat_rate": Decimal("18.00")})
 
     def transport(self):
         return httpx.MockTransport(self.handle)
@@ -180,13 +212,18 @@ class FakeSupabase:
             raise Err(400, "P0001")
         if p["status"] != "approved" or (p["valid_until"] and datetime.fromisoformat(p["valid_until"]) < datetime.now(timezone.utc)):
             return self.ok(200, False)
+        ids = {x["id"] for x in self.tables["permissions"] if x.get("agreement_id") and x["work_order_id"] == p["work_order_id"]} \
+            if p.get("agreement_id") else {p["id"]}  # cumulative over every agreement-linked permission of the work order
         used = sum((r["additional_amount"] for r in self.tables["change_requests"]
-                    if r["covered_by_permission_id"] == p["id"] and r["status"] == "pre_approved"), Decimal(0))
+                    if r["covered_by_permission_id"] in ids and r["status"] == "pre_approved"), Decimal(0))
         if used + c["additional_amount"] > p["maximum_amount"]:
             return self.ok(200, False)
         c.update(status="pre_approved", covered_by_permission_id=p["id"], updated_at=now())
         self.event(c, "change", f"בוצע במסגרת הרשאה מראש: {c['description']} (סכום {c['additional_amount']})",
                    "professional_confirmed", "permission " + p["id"])
+        self.tables["customer_updates"].append({"id": str(uuid.uuid4()), "owner_id": c["owner_id"], "work_order_id": c["work_order_id"],
+                                                "change_request_id": c["id"], "created_at": now(), "seen_at": None, "question": None,
+                                                "question_at": None})
         return self.ok(200, True)
 
     # ---- rest ----
@@ -205,8 +242,10 @@ class FakeSupabase:
             return httpx.Response(405)
         if role == "user" and op not in GRANTS.get(table, set()):
             raise Err(403, "42501")
+        if table == "appointment_events" and op != "select":
+            raise Err(403, "42501")  # written by the trigger only
         owner_col = "id" if table == "profiles" else "owner_id"
-        visible = self.tables[table] if role == "service" else [r for r in self.tables[table] if r[owner_col] == sub]
+        visible = self.tables[table] if role == "service" or table == "app_settings" else [r for r in self.tables[table] if r[owner_col] == sub]
         if op == "select":
             return self.ok(200, self.page(self.filter(visible, params), params))
         if op == "insert":
@@ -218,6 +257,14 @@ class FakeSupabase:
     def filter(self, rows, params):
         for k, v in params.items():
             if k in ("order", "limit", "offset", "select"):
+                continue
+            if k == "and":  # (col.gte.X,col.lt.Y) on one datetime column
+                for part in v[1:-1].split(","):
+                    col, op, val = part.split(".", 2)
+                    rows = [r for r in rows if (_dt(r[col]) >= _dt(val) if op == "gte" else _dt(r[col]) < _dt(val))]
+                continue
+            if v == "not.is.null":
+                rows = [r for r in rows if r.get(k) is not None]
                 continue
             if v.startswith("in.("):
                 rows = [r for r in rows if str(r.get(k)) in v[4:-1].split(",")]
@@ -244,7 +291,7 @@ class FakeSupabase:
         if role == "user":
             if body.get("owner_id", body.get("id")) != sub:
                 raise Err(403, "42501")  # RLS with check
-        body = {k: Decimal(str(v)) if k in AMOUNTS else v for k, v in body.items()}
+        body = {k: Decimal(str(v)) if k in AMOUNTS and v is not None else v for k, v in body.items()}
         row = {"id": str(uuid.uuid4()), "created_at": now(), **body}
         getattr(self, "new_" + table)(row, role, sub)
         self.tables[table].append(row)
@@ -279,9 +326,70 @@ class FakeSupabase:
             raise Err(403, "42501")
         row.setdefault("status", "draft")
 
+    def money(self, row, old, table):
+        """The money_rules trigger: subtotal, VAT, total and has_unknown are calculated here, never taken from the client."""
+        agr = table == "work_agreements"
+        tc = "total_amount" if agr else "additional_amount"
+        for k in ("items", "net_amount", "vat_rate", "subtotal", "vat_amount") + (("overrun_cap",) if agr else ()):
+            row.setdefault(k, None)
+        row.setdefault("add_vat", False)
+        if agr:
+            row.setdefault("is_estimate", False)
+            row.setdefault("has_unknown", False)
+        keys = ("items", "net_amount", "add_vat", tc, "is_estimate", "overrun_cap")
+        derived = ("vat_rate", "subtotal", "vat_amount") + (("has_unknown",) if agr else ())
+        if old is not None:
+            if all(row.get(k) == old.get(k) for k in keys):
+                row.update({k: old.get(k) for k in derived})
+                return
+            if (agr and old["status"] != "draft") or (not agr and old["status"] not in ("draft", "pending")):
+                return  # frozen: the freeze rules refuse the edit
+        items, net, unknown = row["items"], row["net_amount"], False
+        if items is not None and net is not None:
+            raise Err(400, "23514")
+        if items is not None:
+            if not isinstance(items, list) or not 1 <= len(items) <= 50:
+                raise Err(400, "23514")
+            sub = Decimal(0)
+            for it in items:
+                if not isinstance(it, dict) or set(it) != {"kind", "description", "amount"} or it["kind"] not in KINDS \
+                        or not isinstance(it["description"], str) or not 1 <= len(it["description"].strip()) <= 200:
+                    raise Err(400, "23514")
+                a = it["amount"]
+                if a is None:
+                    if not row["is_estimate"]:
+                        raise Err(400, "23514")
+                    unknown = True
+                elif not isinstance(a, str) or not re.fullmatch(r"[0-9]{1,10}(\.[0-9]{1,2})?", a):
+                    raise Err(400, "23514")
+                else:
+                    sub += Decimal(a)
+        elif net is not None:
+            if net < 0:
+                raise Err(400, "23514")
+            sub = net
+        else:
+            sub = row.get(tc)
+            if sub is not None and row["add_vat"]:
+                raise Err(400, "23514")
+        if sub is None:
+            raise Err(400, "23502")
+        rate = None
+        if row["add_vat"]:
+            rate = (old.get("vat_rate") if old else None) or self.tables["app_settings"][0]["vat_rate"]
+        vat = (sub * (rate or 0) / 100).quantize(CENT, ROUND_HALF_UP)
+        if sub + vat >= 10**10:
+            raise Err(400, "22003")
+        row.update(vat_rate=rate, subtotal=sub.quantize(CENT), vat_amount=vat, **{tc: (sub + vat).quantize(CENT)})
+        if agr:
+            row["has_unknown"] = unknown
+
     def new_work_agreements(self, row, role, sub):
         self.binding_insert(row, role)
-        if row["total_amount"] < 0 or not row["terms"].strip():
+        self.money(row, None, "work_agreements")
+        row.setdefault("currency", "ILS")
+        cap = row["overrun_cap"]
+        if row["total_amount"] < 0 or not row["terms"].strip() or (cap is not None and (cap <= 0 or row["currency"] != "ILS")):
             raise Err(400, "23514")
         mine = [a["version"] for a in self.tables["work_agreements"] if a["work_order_id"] == row["work_order_id"]]
         row.update({"currency": "ILS", **row, "version": max(mine, default=0) + 1})  # agreement_version trigger
@@ -290,7 +398,7 @@ class FakeSupabase:
         self.binding_insert(row, role)
         if row["maximum_amount"] <= 0 or not row["permitted_scope"].strip():
             raise Err(400, "23514")
-        row.update({"permission_type": "additional_work", "conditions": None, "valid_until": None, **row,
+        row.update({"permission_type": "additional_work", "conditions": None, "valid_until": None, "agreement_id": None, **row,
                     "approved_at": None, "version": 1})
 
     def new_change_requests(self, row, role, sub):
@@ -298,14 +406,15 @@ class FakeSupabase:
         if role == "user" and row.get("status", "draft") not in ("draft", "pending"):
             raise Err(403, "42501")
         row.setdefault("additional_amount", Decimal(0))
+        self.money(row, None, "change_requests")
         if row["additional_amount"] < 0 or not row["description"].strip():
             raise Err(400, "23514")
         row.update({"additional_time": None, "status": "draft", **row, "version": 1, "covered_by_permission_id": None, "updated_at": now()})
 
     def new_work_events(self, row, role, sub):
         if role == "user" and (row.get("created_by") != sub or row["event_type"] == "approval"
-                               or row["source_type"] == "customer_approved"
-                               or (row.get("source_reference") or "").lower().startswith("permission ")):
+                               or row["source_type"] == "customer_approved" or row["event_type"] == "appointment"
+                               or (row.get("source_reference") or "").lower().startswith(("permission ", "appointment "))):
             raise Err(403, "42501")
         row.update({"source_reference": None, "visibility": "customer", "created_by": None, "corrects_event_id": None, **row})
         if row["event_type"] not in EVENT_TYPES or row["source_type"] not in SOURCES or not row["description"].strip():
@@ -388,6 +497,16 @@ class FakeSupabase:
                     if a["work_order_id"] == target["work_order_id"] and a["id"] != target["id"] and (
                             a["status"] == "approved" or (a["status"] == "pending" and a["version"] < target["version"])):
                         a["status"] = "superseded"
+                for x in self.tables["permissions"]:
+                    if x["work_order_id"] == target["work_order_id"] and x.get("agreement_id") and x["status"] == "approved":
+                        x["status"] = "revoked"
+                if target.get("overrun_cap") is not None:
+                    self.tables["permissions"].append({
+                        "id": str(uuid.uuid4()), "owner_id": target["owner_id"], "work_order_id": target["work_order_id"],
+                        "agreement_id": target["id"], "permission_type": "additional_work", "maximum_amount": target["overrun_cap"],
+                        "permitted_scope": "חריגה שסוכמה בהערכה",
+                        "conditions": None, "valid_until": None, "approved_at": now(),
+                        "status": "approved", "version": 1, "created_at": now()})
         if table == "permissions":
             target["approved_at"] = now() if d == "approved" else None
         target["status"] = d
@@ -400,15 +519,40 @@ class FakeSupabase:
     def patch(self, table, role, matched, body):
         if role == "user" and set(body) - UPDATE_COLS.get(table, set()):
             raise Err(400, "PGRST204")
-        body = {k: Decimal(str(v)) if k in AMOUNTS else v for k, v in body.items()}
+        if role == "service" and table == "customer_updates" and set(body) - {"seen_at", "question", "question_at"}:
+            raise Err(403, "42501")
+        if role == "service" and table == "appointments" and set(body) - {"status", "requested_starts_at", "response_note", "responded_by"}:
+            raise Err(403, "42501")
+        body = {k: Decimal(str(v)) if k in AMOUNTS and v is not None else v for k, v in body.items()}
         for r in matched:
             new = {**r, **body}
-            if role == "user":
+            if table in ("work_agreements", "change_requests"):
+                self.money(new, r, table)
+            if table == "customer_updates":
+                self.upd_customer_updates(new, r)
+            if table == "appointments":
+                self.upd_appointments(new, r, role)
+            elif role == "user":
                 getattr(self, "upd_" + table, lambda *a: None)(new, r)
             if "updated_at" in r:
                 new["updated_at"] = now()
+            before = dict(r)
             r.update(new)
+            if table == "appointments":
+                self.appt_log(before, r)
         return matched
+
+    def upd_customer_updates(self, new, old):
+        """Both fields are written once, by the database clock; asking adds a customer-visible event."""
+        if (old["seen_at"] is not None and new["seen_at"] != old["seen_at"]) or (old["question"] is not None and new["question"] != old["question"]):
+            raise Err(403, "42501")
+        new["seen_at"] = now() if old["seen_at"] is None and new["seen_at"] is not None else old["seen_at"]
+        new["question_at"] = old["question_at"]
+        if old["question"] is None and new["question"] is not None:
+            if not 1 <= len(new["question"].strip()) <= 1000:
+                raise Err(400, "23514")
+            new["question_at"] = now()
+            self.event(new, "customer_communication", "שאלת לקוח על עדכון: " + new["question"], "original", None)
 
     def upd_work_orders(self, new, old):
         if new["status"] != "draft" and not old["opened_at"]:
@@ -429,7 +573,7 @@ class FakeSupabase:
         new["approved_at"] = old["approved_at"]
 
     def upd_change_requests(self, new, old):
-        if any(new[k] != old[k] for k in ("description", "additional_amount", "additional_time")):
+        if any(new.get(k) != old.get(k) for k in ("description", "additional_amount", "additional_time", "items", "net_amount", "add_vat")):
             if old["status"] in ("approved", "rejected", "pre_approved", "cancelled"):
                 raise Err(403, "42501")
             new.update(version=old["version"] + 1, status="draft", covered_by_permission_id=None)
@@ -438,3 +582,120 @@ class FakeSupabase:
         if (new["status"] != old["status"] and not (old["status"] in ("draft", "pending") and new["status"] in ("draft", "pending", "cancelled"))) \
                 or new["covered_by_permission_id"] != old["covered_by_permission_id"]:
             raise Err(403, "42501")
+
+    # ---- appointments: the appointment_rules and appointment_log triggers ----
+    def new_appointments(self, row, role, sub):
+        if role == "service":
+            raise Err(403, "42501")  # no insert grant for the portal
+        wo = self.by_id("work_orders", row["work_order_id"])
+        if wo and wo["owner_id"] == row["owner_id"]:
+            if wo["status"] not in OPEN_WO:
+                raise Err(400, "P0001")
+        starts = _dt(row["starts_at"])
+        if starts <= datetime.now(timezone.utc) or starts > datetime.now(timezone.utc) + timedelta(days=730) or starts.second or starts.microsecond:
+            raise Err(400, "23514")
+        cust = self.by_id("customers", wo["customer_id"]) if wo else None
+        row["location"] = ((wo["address"] or "").strip() or cust["address"]) if wo and cust else None
+        row.update(kind=row["kind"], starts_at=_iso(starts), duration_minutes=row.get("duration_minutes", 60), note=row.get("note"),
+                   net_amount=row.get("net_amount"), add_vat=row.get("add_vat", False), status="proposed", version=1, last_actor="professional",
+                   confirmed_starts_at=None, requested_starts_at=None, response_note=None, responded_by=None, vat_rate=None, fee_total=None,
+                   updated_at=now())
+        net = row["net_amount"]
+        if net is not None and row["kind"] == "diagnosis":
+            rate = self.tables["app_settings"][0]["vat_rate"] if row["add_vat"] else None
+            row["vat_rate"] = rate
+            row["fee_total"] = (net + (net * (rate or 0) / 100).quantize(CENT, ROUND_HALF_UP)).quantize(CENT)
+            if row["fee_total"] >= 10**10:
+                raise Err(400, "22003")
+        if row["kind"] not in ("diagnosis", "work") or not 15 <= row["duration_minutes"] <= 720 \
+                or (row["note"] is not None and not 1 <= len(row["note"].strip()) <= 300) \
+                or (net is not None and (net <= 0 or net.is_nan())) or (row["kind"] != "diagnosis" and (net is not None or row["add_vat"])) \
+                or (net is None and row["add_vat"]):
+            raise Err(400, "23514")
+        self.wo_fk(row)
+        self.appt_log(None, row)
+
+    def upd_appointments(self, new, old, role):
+        pro = role == "user"
+        new["starts_at"] = _iso(_dt(new["starts_at"]))
+        for k in ("version", "last_actor", "confirmed_starts_at") + (("requested_starts_at", "response_note", "responded_by") if pro else ()):
+            new[k] = old[k]
+        if not pro and new["starts_at"] != old["starts_at"]:
+            raise Err(403, "42501")
+        cols = ("starts_at", "status", "requested_starts_at", "response_note", "responded_by")
+        if all(new[k] == old[k] for k in cols):
+            return
+        if old["status"] == "cancelled":
+            raise Err(403, "42501")
+        now_ = datetime.now(timezone.utc)
+        if pro and new["status"] != old["status"]:
+            if new["status"] != "cancelled" or new["starts_at"] != old["starts_at"]:
+                raise Err(403, "42501")
+            new.update(confirmed_starts_at=None, version=old["version"] + 1, last_actor="professional")
+            return
+        wo = self.by_id("work_orders", new["work_order_id"])
+        if wo["status"] not in OPEN_WO:
+            raise Err(400, "P0001")
+        if pro:
+            starts = _dt(new["starts_at"])
+            if starts <= now_ or starts > now_ + timedelta(days=730) or starts.second or starts.microsecond:
+                raise Err(400, "23514")
+            new.update(version=old["version"] + 1, last_actor="professional")
+            conf = old["confirmed_starts_at"] and _dt(old["confirmed_starts_at"])
+            if old["status"] == "confirmed" and conf <= starts <= conf + timedelta(minutes=30):
+                new["status"] = "confirmed"
+            else:
+                new.update(status="proposed", confirmed_starts_at=None, requested_starts_at=None, response_note=None, responded_by=None)
+            return
+        allowed = {"proposed": {"confirmed", "declined", "change_requested"}, "confirmed": {"declined", "change_requested"}}
+        if new["status"] == old["status"] or new["status"] not in allowed.get(old["status"], set()):
+            raise Err(403, "42501")
+        if _dt(old["starts_at"]) <= now_:
+            raise Err(400, "P0001")
+        if not (new["responded_by"] or "").strip():
+            raise Err(400, "23514")
+        req = new["requested_starts_at"]
+        if req is not None:
+            new["requested_starts_at"] = req = _iso(_dt(req))
+            if new["status"] != "change_requested" or _dt(req) <= now_ or _dt(req) > now_ + timedelta(days=730)                     or _dt(req).second or _dt(req).microsecond:
+                raise Err(400, "23514")
+        if new["status"] == "change_requested" and req is None and new["response_note"] is None:
+            raise Err(400, "23514")
+        if new["response_note"] is not None and not 1 <= len(new["response_note"].strip()) <= 500:
+            raise Err(400, "23514")
+        new.update(confirmed_starts_at=old["starts_at"] if new["status"] == "confirmed" else None, version=old["version"] + 1, last_actor="customer")
+
+    def appt_log(self, old, new):
+        """The security definer trigger: history row and the customer-visible event, same wording as the migration."""
+        if old is not None and new["version"] == old["version"]:
+            return
+        k = "פגישת אבחון" if new["kind"] == "diagnosis" else "פגישת עבודה"
+        at, prev = _il(new["starts_at"]), old and _il(old["starts_at"])
+        if old is None:
+            action = "created"
+        else:
+            action = {"cancelled": "cancelled", "declined": "declined", "change_requested": "change_requested"}.get(
+                new["status"], ("confirmed" if old["status"] != "confirmed" else "delayed" if _dt(new["starts_at"]) > _dt(old["starts_at"]) else "rescheduled")
+                if new["status"] == "confirmed" else "rescheduled")
+        note = new["response_note"] if new["last_actor"] == "customer" else new["note"]
+        d = {"created": f"נקבעה {k} ל-{at} (ממתין לאישור הלקוח)",
+             "rescheduled": f"מועד {k} עודכן מ-{prev} ל-{at}" + (" (ממתין לאישור הלקוח)" if new["status"] == "proposed"
+                                                                    else " (בתוך חצי שעה מהמועד שאושר, ללא אישור חדש)"),
+             "delayed": f"{k} התעכבה מ-{prev} ל-{at} (בתוך חצי שעה מהמועד שאושר, ללא אישור חדש)",
+             "cancelled": f"בעל המקצוע ביטל את {k} שנקבעה ל-{at}", "confirmed": f"הלקוח אישר {k} ל-{at}",
+             "declined": f"הלקוח דחה {k} שנקבעה ל-{at}",
+             "change_requested": f"הלקוח ביקש מועד אחר ל{k} שנקבעה ל-{at}"
+             + (f" (מועד מבוקש: {_il(new['requested_starts_at'])})" if new["requested_starts_at"] else "")}[action]
+        if action in ("created", "confirmed") and new["fee_total"] is not None:
+            d += f". עלות ביקור {new['fee_total']}" + (' כולל מע"מ' if new["add_vat"] else "") + ", לא מקוזזת ממחיר העבודה"
+        self.tables["appointment_events"].append({
+            "id": str(uuid.uuid4()), "appointment_id": new["id"], "owner_id": new["owner_id"], "work_order_id": new["work_order_id"],
+            "version": new["version"], "actor": new["last_actor"], "action": action, "starts_at": new["starts_at"],
+            "previous_starts_at": old and old["starts_at"], "note": note,
+            "customer_identity_reference": new["responded_by"] if new["last_actor"] == "customer" else None,
+            "snapshot": {"kind": new["kind"], "starts_at": new["starts_at"], "duration_minutes": new["duration_minutes"], "location": new["location"],
+                         "status": new["status"], "requested_starts_at": new["requested_starts_at"],
+                         "fee": {"net_amount": new["net_amount"], "vat_rate": new["vat_rate"], "total": new["fee_total"]}},
+            "created_at": now()})
+        self.event(new, "appointment", d, "professional_confirmed" if new["last_actor"] == "professional"
+                   else "customer_approved" if action == "confirmed" else "original", f"appointment {new['id']} v{new['version']}")

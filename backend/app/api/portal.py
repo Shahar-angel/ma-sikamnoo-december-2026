@@ -2,13 +2,14 @@
 Cache-Control and Referrer-Policy are set for every /api/v1 response by the guard middleware."""
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import db, get_work_order
 from app.core.auth import AuthUser, current_user
 from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
-from app.schemas.portal import DecisionIn
+from app.schemas.appointments import ResponseIn
+from app.schemas.portal import DecisionIn, QuestionIn
 from app.services import portal
 from app.services.supabase import Supabase
 
@@ -40,6 +41,27 @@ async def decide(body: DecisionIn, request: Request):
     return await portal.decide(request, body)
 
 
+@router.post("/portal/updates/{update_id}/seen")
+async def update_seen(update_id: UUID, request: Request):
+    return await portal.update_seen(request, update_id)
+
+
+@router.post("/portal/updates/{update_id}/question")
+async def update_question(update_id: UUID, body: QuestionIn, request: Request):
+    return await portal.update_question(request, update_id, body.question)
+
+
 @router.get("/portal/attachments/{attachment_id}/url")
 async def attachment_url(attachment_id: UUID, request: Request):
     return await portal.attachment_url(request, attachment_id)
+
+
+@router.post("/portal/appointments/{appointment_id}/response")
+async def appointment_response(appointment_id: UUID, body: ResponseIn, request: Request):
+    return await portal.appointment_response(request, appointment_id, body)
+
+
+@router.get("/portal/appointments/{appointment_id}/calendar.ics")
+async def appointment_calendar(appointment_id: UUID, request: Request):
+    return Response(await portal.appointment_ics(request, appointment_id), media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="appointment.ics"'})

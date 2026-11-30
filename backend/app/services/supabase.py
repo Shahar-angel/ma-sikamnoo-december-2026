@@ -1,5 +1,6 @@
 """Thin PostgREST client. The user client carries the publishable key plus the request's own JWT, so RLS applies."""
 import logging
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from uuid import UUID
@@ -12,6 +13,7 @@ log = logging.getLogger("app")
 
 
 IS_NULL = "is.null"
+NOT_NULL = "not.is.null"
 PAGE = 1000  # PostgREST's max_rows: a bigger page is silently cut
 MAX_ALL = 10_000  # select_all gives up beyond this instead of returning partial totals
 BUCKET = "work-files"
@@ -26,6 +28,27 @@ def eq(value: UUID | Enum | int) -> str:
     if isinstance(value, int) and not isinstance(value, bool):
         return f"eq.{value}"
     raise TypeError("filter values must be UUID, Enum or int")
+
+
+def _utc(value: datetime) -> str:
+    if value.tzinfo is None:
+        raise TypeError("filter datetimes must be timezone-aware")
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # safe by construction: no comma, plus or space
+
+
+def gte(value: datetime) -> str:
+    return f"gte.{_utc(value)}"
+
+
+def lt(value: datetime) -> str:
+    return f"lt.{_utc(value)}"
+
+
+def any_ids(values) -> str:
+    """`in.(a,b)` filter from UUIDs only (safe by construction, like eq)."""
+    if not values or not all(isinstance(v, UUID) for v in values):
+        raise TypeError("filter values must be non-empty UUIDs")
+    return "in.(" + ",".join(sorted(str(v) for v in values)) + ")"
 
 
 def any_of(values) -> str:
@@ -44,7 +67,7 @@ def _fail(status: int, code: str) -> AppError:
         return AppError(409, "conflict", "הרשומה כבר קיימת")
     if code == "23503":
         return AppError(422, "invalid_reference", "הפנייה לרשומה שאינה קיימת או שאינה זמינה")
-    if code == "23514":
+    if code in ("23514", "22003"):  # check violation; numeric overflow (a total past numeric(12,2))
         return AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
     if code == "P0001" or status == 409:
         return AppError(409, "conflict", "הפעולה מתנגשת עם מצב הרשומה")

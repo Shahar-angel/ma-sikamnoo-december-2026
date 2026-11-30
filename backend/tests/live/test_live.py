@@ -86,3 +86,25 @@ def test_core_flow_and_isolation(app_client, users):
     note = ok(c.post(f"{API}/work-orders/{w}/notifications", json={"type": "completion"}, headers=a), 201, "notification")
     assert note["status"] == "manual_copy"
     ok(c.post(f"{API}/work-orders/{w}/ai/analyze", headers=a), 201, "ai analyze")
+
+
+def test_money_round_flow(app_client, users):
+    """Round 1 (money) on its own work order, by the same two users. Needs VAT 18.00 on DEV (asserted first)."""
+    from tests.money_flow import money_story
+    a, b = users
+    c = app_client
+    cust = ok(c.post(f"{API}/customers", json={"full_name": "Live Money Customer", "phone": "050-000-0000", "address": "Test St 2"}, headers=a), 201, "money customer")
+    w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": "Live money check"}, headers=a), 201, "money work order")["id"]
+    ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "money open")
+    money_story(c, a, b, w, ok)
+
+
+def test_appointment_round_flow(app_client, users):
+    """Round 2 (appointments) on its own work order, by the same two users. Needs VAT 18.00 on DEV (asserted first)."""
+    from tests.appointment_flow import appointment_story
+    a, b = users
+    c = app_client
+    cust = ok(c.post(f"{API}/customers", json={"full_name": "Live Appointment Customer", "phone": "050-000-0000", "address": "Test St 3"}, headers=a), 201, "appointment customer")
+    w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": "Live appointment check"}, headers=a), 201, "appointment work order")["id"]
+    ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "appointment open")
+    appointment_story(c, a, b, w, ok)

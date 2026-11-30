@@ -78,3 +78,4 @@ def _money(v):
 Money = Annotated[Decimal, BeforeValidator(_money)]
 MoneyPositive = Annotated[Money, Gt(0)]
 MoneyOut = Annotated[Decimal, BeforeValidator(lambda v: Decimal(str(v)).quantize(_CENT))]
+MoneyOutOpt = Annotated[Decimal | None, BeforeValidator(lambda v: None if v is None else Decimal(str(v)).quantize(_CENT))]

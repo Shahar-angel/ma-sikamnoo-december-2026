@@ -12,7 +12,8 @@ from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, raw_a
 from tests.test_auth import err
 from tests.test_records import EV, up
 
-TOP = {"work_order", "customer", "agreed_total", "agreements", "permissions", "changes", "events", "attachments"}
+TOP = {"work_order", "customer", "agreed_total", "appointments", "professional", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates"}
+MONEY = {"items", "net_amount", "add_vat", "subtotal", "vat_rate", "vat_amount"}
 ITEM = {"id", "status", "awaiting_decision", "version", "view_hash"}
 
 
@@ -152,9 +153,9 @@ def test_portal_view_is_an_allowlist(client, fake):
     assert set(v["work_order"]) == {"title", "description", "address"} and set(v["customer"]) == {"full_name", "phone", "address"}
     for kind in ("agreements", "permissions", "changes"):
         assert len(v[kind]) == 1 and ITEM <= set(v[kind][0]) and v[kind][0]["awaiting_decision"] is True
-    assert set(v["agreements"][0]) == ITEM | {"terms", "total_amount", "currency"}
+    assert set(v["agreements"][0]) == ITEM | MONEY | {"terms", "total_amount", "currency", "is_estimate", "has_unknown", "overrun_cap"}
     assert set(v["permissions"][0]) == ITEM | {"permitted_scope", "maximum_amount", "conditions", "valid_until"}
-    assert set(v["changes"][0]) == ITEM | {"description", "additional_amount", "additional_time"}
+    assert set(v["changes"][0]) == ITEM | MONEY | {"description", "additional_amount", "additional_time"}
     assert all(set(e) == {"event_type", "description", "created_at", "author"} for e in v["events"])
     assert [e["description"] for e in v["events"] if e["event_type"] != "system"] == [EV["description"]]
     assert "פנימי" not in r.text and all(e["author"] == "professional" for e in v["events"])
@@ -364,6 +365,9 @@ def test_every_service_query_is_scoped_to_token_work_order_and_owner(client, fak
     view(client, tok)
     for method, table, params, body, h in fake.log[n:]:
         if table == "portal_tokens":
+            continue
+        if table == "profiles":  # the professional's own name and phone for the customer: by the token's owner id
+            assert params == {"id": f"eq.{A}"} and h["apikey"] == SECRET_VALUE
             continue
         assert method == "GET" and h["apikey"] == SECRET_VALUE
         assert params.get("owner_id") == f"eq.{A}", (table, params)

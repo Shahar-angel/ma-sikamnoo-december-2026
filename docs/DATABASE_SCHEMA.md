@@ -61,16 +61,30 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 `supabase/tests` מריץ את ה-migrations על Postgres מוטמע (PGlite) ותוקף אותם בכל תפקיד. `auth` ו-`storage` הם stubs, ולכן חובה להריץ שוב על פרויקט Supabase אמיתי.
 
+## כסף (P4b סבב 1, migration `20261130150000_money`)
+
+| | |
+|---|---|
+| `work_agreements`, `change_requests` | `items` (jsonb: kind, description, amount כמחרוזת או null), `net_amount`, `add_vat` נכתבים על ידי בעל המקצוע. `vat_rate`, `subtotal`, `vat_amount` והסכום הכולל מחושבים בטריגר `money_rules` בלבד |
+| `work_agreements` | `is_estimate`, `has_unknown` (מחושב), `overrun_cap` בש"ח. פריט לא ידוע רק בהערכה |
+| `permissions.agreement_id` | חריגה שנוצרה באישור הסכם. הסכם חדש מבטל את הקודמת; השימוש נספר לכל העבודה |
+| `customer_updates` | עדכון לכל תוספת שחויבה בחריגה. "ראיתי" ושאלה פעם אחת, לא אישור |
+| `app_settings`, `app_settings_history` | אחוז מע"מ, כתיבה למפעיל בלבד, היסטוריה append-only |
+
+סכום יחיד ישן (`total_amount`, `additional_amount`) נתמך בלי מע"מ. `service_role` בלי DELETE ו-TRUNCATE, ומריץ רק את `apply_preapproved_change`.
+
+## פגישות (P4b סבב 2, migration `20261130190000_appointments`)
+
+| | |
+|---|---|
+| `appointments` | אבחון או עבודה. בעל המקצוע יוצר, משנה מועד ומבטל; רק הפורטל מגיב. הכתובת והעלות (אבחון בלבד) קפואות מרגע היצירה. כל שינוי מעלה גרסה. העלות לא נכנסת לסכום העבודה |
+| מועד | דקות שלמות, בעתיד, עד שנתיים. איחור עד 30 דקות **מהמועד שהלקוח אישר** נשאר מאושר; כל שינוי אחר חוזר ל-`proposed` |
+| `appointment_events` | היסטוריה append-only, שורה לכל גרסה, כולל מי ומה הוצג. נכתבת רק בטריגר `appointment_log` (`security definer`, לא ניתן להרצה) |
+| `work_events` | סוג חדש `appointment`, נכתב רק במסד |
+
 ## P4b – מתוכנן, טרם הוקם
 
 | שינוי | תפקיד |
 |---|---|
-| `agreement_items`, `change_items` | שורות חלק / עבודה / אחר; `amount` ריק פירושו "לא ידוע" |
-| `work_agreements.vat_rate`, `is_estimate` | מע"מ וסימון הערכה |
-| `change_requests.vat_rate` | מע"מ בתוספת |
-| `appointments` | פגישת אבחון או עבודה: מועד, גרסה, עלות ומע"מ אם יש (לא מקוזזת), תגובת לקוח |
-| `appointment_events` | היסטוריית שינויים, append-only |
 | `reminders` | תזכורת: זמן, נמען, ערוץ, סטטוס; ייחודית לפגישה, גרסה וסוג |
 | `calendar_connections` | חיבור Google: אסימון מוצפן, בלי גישה לתפקידי לקוח |
-| `app_settings` | אחוז מע"מ רוחבי; כתיבה למפעיל בלבד (`service_role`), קריאה לבעל מקצוע |
-| `customer_updates` | עדכוני חריגה, צפייה ושאלה; נפרד מ-`approvals` |

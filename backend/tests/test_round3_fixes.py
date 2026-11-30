@@ -151,7 +151,7 @@ def test_queries_filter_status_in_the_query_and_order_deterministically(client, 
     n = len(fake.log)
     view(client, tok)
     for m, table, params, *_ in fake.log[n:]:
-        if table in ("work_agreements", "permissions", "change_requests"):
+        if table in ("work_agreements", "permissions", "change_requests") and "agreement_id" not in params:  # not the linked-permissions query
             assert params["status"].startswith("in.(") and "draft" not in params["status"] and params["order"].endswith("id.asc")
         if table in ("attachments", "work_events"):
             assert params["order"].endswith("id.asc") and params["limit"] == "1000"

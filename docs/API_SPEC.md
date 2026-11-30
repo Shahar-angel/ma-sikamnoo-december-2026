@@ -71,22 +71,32 @@
 
 `GET /health` בלי אימות. גישה לרשומה של אחר: 404, לא 403.
 
+## כסף (P4b סבב 1)
+
+- `POST /work-orders/{id}/agreements`: בדיוק אחד מ-`total_amount` (סכום סופי בלי מע"מ), `net_amount`, `items[]`. `add_vat` רק עם שני האחרונים; `is_estimate`, `overrun_cap` (ILS). `items`: `{kind: part|labor|other, description, amount|null}`, עד 50; `null` רק בהערכה.
+- `POST /work-orders/{id}/changes`, `PATCH /changes/{id}`: `additional_amount`, `net_amount` או `items[]`, בלי סכום לא ידוע. `PATCH` למצב אחר מאפס את הקודם.
+- תשובות כוללות `items`, `net_amount`, `add_vat`, `vat_rate`, `subtotal`, `vat_amount`, ובהסכם גם `is_estimate`, `has_unknown`, `overrun_cap`. הכול מחושב במסד. `PermissionOut.agreement_id`.
+- `POST /changes/{id}/apply-permission` יוצר גם עדכון ללקוח.
+- `GET /settings/vat` ← `{vat_rate}`. אין נתיב כתיבה.
+- `GET /work-orders/{id}/updates`: עדכוני החריגה, צפייה ושאלה.
+- `GET /portal`: גם `overrun {maximum, used, remaining}` או `null`, ו-`updates[]`. `view_hash` מכסה כל שורה, מע"מ ותקרה.
+- `POST /portal/updates/{id}/seen` (חוזר בלי שינוי), `POST /portal/updates/{id}/question` `{question}`, פעם אחת (409 `already_asked`). אינם אישור.
+
+## פגישות (P4b סבב 2)
+
+- `POST /work-orders/{id}/appointments` `{kind: diagnosis|work, starts_at, duration_minutes=60, note?, net_amount?, add_vat?}`; עלות רק לאבחון. `GET` מחזיר רשימה.
+- `GET /appointments?from=&to=&include_cancelled=` ("הפגישות שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח.
+- `POST /appointments/{id}/reschedule` `{version, starts_at}`, `/cancel` `{version}`. התשובה כוללת `needs_customer_approval`. שגיאות: 409 `stale_version`, `status_changed`, `invalid_state`, `no_change`; 422 `invalid_time`.
+- `GET /appointments/{id}/calendar.ics`, `GET /portal/appointments/{id}/calendar.ics`: UID קבוע, SEQUENCE לפי גרסה, תזכורות יום ו-3 שעות לפני, בלי סכומים.
+- `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
+- `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
-| GET / POST | `/work-orders/{id}/appointments` | פגישת אבחון או עבודה |
-| GET | `/appointments` | "הפגישות שלי", לפי טווח |
-| POST | `/appointments/{id}/reschedule`, `/cancel` | `{version, starts_at}`; מעדכן לקוח, יומן ותזכורות |
 | PUT | `/appointments/{id}/reminders` | יום לפני, שעות לפני |
-| GET | `/appointments/{id}/calendar.ics`, `/portal/appointments/{id}/calendar.ics` | קובץ יומן |
 | POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
-| POST | `/portal/appointments/{id}/response` | מתאים (מועד ועלות, עם גרסה ו-hash) / מועד אחר / לא מתאים |
-| GET | `/settings/vat` | אחוז מע"מ לתצוגה; אין נתיב כתיבה לבעל מקצוע |
-| POST | `/work-orders/{id}/agreements` | הרחבה: `items[]`, `vat_rate`, `is_estimate` |
-| POST | `/work-orders/{id}/changes` | הרחבה: `items[]`, `vat_rate` |
-| POST | `/changes/{id}/apply-permission` | הרחבה: יוצר עדכון ללקוח |
-| POST | `/portal/updates/{id}/seen`, `/question` | צפייה ושאלה, לא אישור |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
