@@ -119,6 +119,12 @@ class Supabase:
             raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
         return out
 
+    async def rpc_rows(self, fn: str, args: dict) -> list[dict]:
+        out = await self._send("POST", f"{self.base}/rest/v1/rpc/{fn}", "rpc " + fn, body=args)
+        if not isinstance(out, list):
+            raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
+        return out
+
     async def upload(self, path: str, content_type: str, size: int, chunks) -> None:
         """Insert-only upload (x-upsert false); the path is built by the caller from ids and a uuid, never a file name."""
         await self._send("POST", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage upload", content=chunks,
@@ -163,7 +169,7 @@ class SupabaseFactory:
         return Supabase(self.http, self.s.supabase_url, self.s.publishable_key, jwt)
 
     def service(self) -> Supabase:
-        """Only services/portal, permissions and audit may call this. Never falls back to the publishable key."""
+        """Only services/portal, permissions, audit and reminders may call this. Never falls back to the publishable key."""
         if not self.s.secret_key:
             raise UNAVAILABLE
         return Supabase(self.http, self.s.supabase_url, self.s.secret_key)

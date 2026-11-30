@@ -18,6 +18,7 @@ class Settings:
     request_timeout: float = 10.0
     max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
     ai_engine: str = "mock"
+    messaging: str = "simulated"  # the only sender until a provider is chosen; anything else fails at startup
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
 
     @property
@@ -61,4 +62,5 @@ class Settings:
             trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
             rate_limit_per_minute=int(opt("RATE_LIMIT_PER_MINUTE", "120")),
             ai_engine=opt("AI_ENGINE", "mock").lower(),
+            messaging=opt("MESSAGING", "simulated").lower(),
         )

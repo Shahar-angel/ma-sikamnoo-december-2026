@@ -39,7 +39,7 @@ before(async () => {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create schema storage;
-    create table auth.users (id uuid primary key, email text);
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.uid', true),'')::uuid $$;
     grant usage on schema auth, storage to authenticated, service_role, anon;
     create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -48,7 +48,7 @@ before(async () => {
     grant select, insert on storage.objects to authenticated, anon;
     create function storage.foldername(name text) returns text[] language sql immutable as $$
       select (string_to_array(name,'/'))[1:cardinality(string_to_array(name,'/'))-1] $$;
-    insert into auth.users values ('${A}','dev@example.test'), ('${B}','b@example.test');
+    insert into auth.users values ('${A}','dev@example.test', now()), ('${B}','b@example.test', now());
   `)
   // Supabase grants everything on new objects in public to these roles by default; the migrations must take it back
   await db.exec(`alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 18)
+  assert.equal(n.rows[0].n, 20)
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -391,13 +391,13 @@ test('positive path: every normal professional action still works', async () => 
   await pro(A, `update notifications set status='sent', sent_at=now() where id=$1`, [nt])
 })
 
-test('anon and authenticated can execute no public function; service_role only apply_preapproved_change', async () => {
+test('anon and authenticated can execute no public function; service_role only the three backend functions', async () => {
   const q = role => db.query(
     `select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)
   assert.ok((await db.query(`select 1 from pg_proc where pronamespace = 'public'::regnamespace`)).rows.length > 5)
   assert.deepEqual((await q('anon')).rows, [])
   assert.deepEqual((await q('authenticated')).rows, [])
-  assert.deepEqual((await q('service_role')).rows.map(r => r.proname), ['apply_preapproved_change'])
+  assert.deepEqual((await q('service_role')).rows.map(r => r.proname), SERVICE_FNS)
   await assert.rejects(pro(A, 'select public.set_updated_at()'), /permission denied/)
 })
 
@@ -407,6 +407,7 @@ const ins = async (table, obj) => {
   return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
 }
 const J = JSON.stringify
+const SERVICE_FNS = ['apply_preapproved_change', 'claim_reminders', 'finish_reminder'] // round 3 added the two reminder functions
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
 const mkCh = (wo, extra = {}) => ins('change_requests', { owner_id: A, work_order_id: wo, description: 'תוספת', status: 'pending', ...extra })
@@ -678,7 +679,7 @@ test('customer updates: written once, never an approval, isolated, no client wri
 test('no client-executable function after round 1', async () => {
   assert.deepEqual((await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
     and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')
-      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname <> 'apply_preapproved_change'))`)).rows, [])
+      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname not in ('apply_preapproved_change', 'claim_reminders', 'finish_reminder')))`)).rows, [])
   await denied(pro(A, 'select public.money_rules()'), /permission denied/)
 })
 
@@ -687,7 +688,7 @@ test('default privileges: no client function, service_role only the RPC, no dele
     and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).rows.map(r => r.proname)
   assert.deepEqual(await fn('anon'), [])
   assert.deepEqual(await fn('authenticated'), [])
-  assert.deepEqual(await fn('service_role'), ['apply_preapproved_change'])
+  assert.deepEqual(await fn('service_role'), SERVICE_FNS)
   const tables = (await db.query(`select oid, relname from pg_class where relnamespace='public'::regnamespace and relkind='r'`)).rows
   assert.ok(tables.length >= 16)
   const has = async (role, t, privs) => (await db.query(`select has_table_privilege('${role}', ${t.oid}, '${privs}') ok`)).rows[0].ok
@@ -1051,7 +1052,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs, ['appointment_log'])
+  assert.deepEqual(defs.sort(), ['appointment_log', 'appointment_reminders', 'claim_reminders', 'finish_reminder', 'reminder_prefs_apply', 'reminders_enqueue_times'])
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1110,4 +1111,502 @@ test('appointment_log is not hijackable through pg_temp (search_path ends with p
     await pro(A, 'drop domain pg_temp.text')
     await pro(A, 'drop function pg_temp.f(pg_catalog.text)')
   }
+})
+
+// ---- P4b round 3: reminders ----
+// shortcut: PGlite is a single connection. Two sessions claiming at once (skip locked, the live unique index under a real
+// race, lock waits between the prefs and appointment triggers) are NOT exercised here; they need the DEV project.
+const HOUR = 36e5
+const Y = new Date().getUTCFullYear() + 1
+const q = async (sql, p) => (await db.query(sql, p)).rows
+const loc = async s => (await q(`select ($1::timestamp at time zone 'Asia/Jerusalem') t`, [s]))[0].t.toISOString() // Israel wall clock -> instant
+const iso = d => new Date(d).toISOString()
+const rems = id => q(`select id, audience, channel, kind, send_at, status, appointment_version v, error_code, attempts from reminders where appointment_id=$1
+  order by appointment_version, kind, audience, channel`, [id])
+const liveOf = async (id, kinds) => (await rems(id)).filter(r => r.status !== 'cancelled' && (!kinds || kinds.includes(r.kind)))
+const TIME = ['day_before', 'hours_before']
+const sendTimes = rows => [...new Set(rows.map(r => iso(r.send_at)))].sort()
+const setPrefs = (id, wo, day = true, hrs = 3) => pro(A, `insert into appointment_reminder_prefs (appointment_id, owner_id, work_order_id, day_before, hours_before) values ($1,$2,$3,$4,$5)`, [id, A, wo, day, hrs])
+const quietNow = async () => (await q('select reminder_is_quiet(now()) q'))[0].q
+const claim = n => svc('select * from claim_reminders($1)', [n])
+const finish = (id, result, c = null, prov = null, sim = true) => svc('select finish_reminder($1,$2,$3,$4,$5) ok', [id, result, c, prov, sim]).then(r => r[0].ok)
+const drain = async () => { for (;;) { const r = await claim(100); if (!r.length) return; for (const x of r) await finish(x.id, 'sent', null, 'x') } }
+const raw = async sql => { await db.exec('set session_replication_role = replica'); try { await db.exec(sql) } finally { await db.exec('reset session_replication_role') } }
+const due = (where, p) => q(`update reminders set send_at = now() - interval '1 minute' where ${where} returning id`, p)
+const confirmedAt = async (wo, local) => { const a = await mkAp(wo, { starts_at: await loc(local) }); await respond(a.id, 'confirmed'); return a.id }
+
+test('reminders: creation sends nothing; confirming queues exactly 8 time rows (day before, 3 hours before, both sides, both channels) and tells the professional', async () => {
+  const wo = await newWO('open')
+  const a = await mkAp(wo, { starts_at: await loc(`${Y}-06-15 10:00`) })
+  assert.deepEqual(await rems(a.id), [])
+  await respond(a.id, 'confirmed')
+  const rows = await rems(a.id)
+  assert.equal(rows.length, 10)
+  const time = rows.filter(r => TIME.includes(r.kind))
+  assert.equal(time.every(r => r.status === 'pending' && r.v === 2), true)
+  assert.equal(new Set(time.map(r => `${r.audience}/${r.channel}/${r.kind}`)).size, 8)
+  assert.deepEqual(sendTimes(time.filter(r => r.kind === 'day_before')), [await loc(`${Y}-06-14 10:00`)])
+  assert.deepEqual(sendTimes(time.filter(r => r.kind === 'hours_before')), [await loc(`${Y}-06-15 07:00`)])
+  assert.deepEqual(rows.filter(r => r.kind === 'response').map(r => [r.audience, r.channel]).sort(), [['professional', 'email'], ['professional', 'sms']])
+  assert.equal(rows.filter(r => r.kind === 'response').every(r => r.status === 'pending'), true)
+})
+
+test('reminders: the day before keeps the wall-clock time across the March and October clock changes', async () => {
+  const wo = await newWO('open')
+  const lastSunday = m => { const d = new Date(Date.UTC(Y, m + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d }
+  const shift = (d, n) => new Date(d.getTime() + n * DAY)
+  const ymd = d => d.toISOString().slice(0, 10)
+  const fri = shift(lastSunday(2), -2) // clocks go forward at 02:00 that Friday: the day before is 23 hours earlier
+  const a = await confirmedAt(wo, `${ymd(fri)} 10:00`)
+  assert.deepEqual(sendTimes(await liveOf(a, ['day_before'])), [new Date(Date.UTC(Y, fri.getUTCMonth(), fri.getUTCDate() - 1, 8, 0)).toISOString()]) // Thu 10:00 at UTC+2
+  assert.deepEqual(sendTimes(await liveOf(a, ['hours_before'])), [new Date(Date.UTC(Y, fri.getUTCMonth(), fri.getUTCDate(), 4, 0)).toISOString()]) // Fri 07:00 at UTC+3
+  const sun = lastSunday(9) // clocks go back at 02:00 that Sunday: the day before is 25 hours earlier
+  const b = await confirmedAt(wo, `${ymd(sun)} 10:00`)
+  assert.deepEqual(sendTimes(await liveOf(b, ['day_before'])), [new Date(Date.UTC(Y, 9, sun.getUTCDate() - 1, 7, 0)).toISOString()]) // Sat 10:00 at UTC+3
+  assert.deepEqual(sendTimes(await liveOf(b, ['hours_before'])), [new Date(Date.UTC(Y, 9, sun.getUTCDate(), 5, 0)).toISOString()]) // Sun 07:00 at UTC+2
+})
+
+test('reminders: quiet hours 21:00-07:00 move to 20:00 the evening before, boundaries 20:59 / 21:00 / 06:59 / 07:00', async () => {
+  const wo = await newWO('open')
+  // [start, hours_before, day_before, expected send time of the remaining kind]
+  const cases = [
+    ['06-15 21:59', 1, false, '06-15 20:59'], ['06-15 22:00', 1, false, '06-15 20:00'],
+    ['06-15 07:59', 1, false, '06-14 20:00'], ['06-15 08:00', 1, false, '06-15 07:00'],
+    ['06-15 23:59', 1, false, '06-15 20:00'], ['06-15 00:30', 1, false, '06-14 20:00'],
+    ['06-15 22:00', null, true, '06-14 20:00'], ['06-15 06:00', null, true, '06-13 20:00'], ['06-15 10:00', null, true, '06-14 10:00'],
+  ]
+  for (const [start, hrs, day, want] of cases) {
+    const a = await mkAp(wo, { starts_at: await loc(`${Y}-${start}`) })
+    await setPrefs(a.id, wo, day, hrs)
+    await respond(a.id, 'confirmed')
+    const rows = await liveOf(a.id, TIME)
+    assert.equal(rows.length, 4, start)
+    assert.deepEqual(sendTimes(rows), [await loc(`${Y}-${want}`)], `${start} h=${hrs} d=${day}`)
+  }
+  for (const [t, quiet] of [['20:59', false], ['21:00', true], ['06:59', true], ['07:00', false], ['00:00', true], ['12:00', false]])
+    assert.equal((await q(`select reminder_is_quiet($1) q`, [await loc(`${Y}-06-15 ${t}`)]))[0].q, quiet, t)
+})
+
+test('reminders: a time already past is not created, equal times keep only hours_before', async () => {
+  const wo = await newWO('open')
+  const soon = await mkAp(wo, { starts_at: T(2 * HOUR) })
+  await respond(soon.id, 'confirmed')
+  assert.deepEqual(await liveOf(soon.id, TIME), [])
+  const a = await mkAp(wo, { starts_at: await loc(`${Y}-06-15 02:00`) }) // day before 02:00 and 23 hours before 02:00 both land on 20:00 of 13.6
+  await setPrefs(a.id, wo, true, 23)
+  await respond(a.id, 'confirmed')
+  const rows = await liveOf(a.id, TIME)
+  assert.deepEqual(rows.map(r => r.kind), ['hours_before', 'hours_before', 'hours_before', 'hours_before'])
+  assert.deepEqual(sendTimes(rows), [await loc(`${Y}-06-13 20:00`)])
+})
+
+const keys = rows => rows.map(r => `${r.v}/${r.audience}/${r.channel}/${r.kind}`)
+test('reminders: reschedule, delay, cancel, decline and change request cancel the old pending rows and queue the right notices', async () => {
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  const a = await mkAp(wo, { starts_at: start })
+  await respond(a.id, 'confirmed') // v2
+  await move(a.id, plus(start, DAY)) // v3: needs approval again
+  let rows = await rems(a.id)
+  assert.equal(rows.filter(r => r.status !== 'cancelled' && r.v < 3).length, 0) // incl. the pending response to the professional
+  assert.deepEqual(keys(rows.filter(r => r.v === 3)), ['3/customer/email/changed', '3/customer/sms/changed'])
+  assert.equal(rows.filter(r => r.v === 3).every(r => r.status === 'pending' && Math.abs(ms(r.send_at) - Date.now()) < 60e3), true) // now, not quiet-hour bound
+  await respond(a.id, 'confirmed') // v4
+  assert.equal((await liveOf(a.id, TIME)).length, 8)
+  const c = (await apRow(a.id)).confirmed_starts_at
+  await move(a.id, plus(c, 20 * MIN)) // v5: a delay inside the window stays confirmed
+  rows = await rems(a.id)
+  assert.equal(rows.filter(r => TIME.includes(r.kind) && r.status !== 'cancelled' && r.v < 5).length, 0)
+  assert.equal(rows.filter(r => TIME.includes(r.kind) && r.v === 5).length, 8)
+  assert.equal(rows.filter(r => r.kind === 'changed' && r.v === 5).length, 2)
+  await cancelAp(a.id) // v6
+  rows = await rems(a.id)
+  assert.equal(rows.filter(r => TIME.includes(r.kind) && r.status !== 'cancelled').length, 0)
+  assert.deepEqual(keys(rows.filter(r => r.v === 6)), ['6/customer/email/cancelled', '6/customer/sms/cancelled'])
+  assert.equal(rows.filter(r => r.status === 'pending' && r.v < 6).length, 0)
+  for (const status of ['declined', 'change_requested']) {
+    const b = await confirmedAp(wo, await loc(`${Y}-06-16 10:00`))
+    assert.equal((await liveOf(b.id, TIME)).length, 8)
+    await respond(b.id, status, { note: 'x' })
+    const r = await rems(b.id)
+    assert.equal(r.filter(x => TIME.includes(x.kind) && x.status !== 'cancelled').length, 0, status)
+    assert.equal(r.filter(x => x.v === 3 && x.kind === 'response' && x.audience === 'professional').length, 2)
+    assert.equal(r.filter(x => x.v === 3 && x.kind !== 'response').length, 0)
+  }
+})
+
+test('reminders: prefs on/off/hours, defaults without a row, a sent kind is never queued again', async () => {
+  const wo = await newWO('open')
+  const a = await confirmedAt(wo, `${Y}-06-15 14:00`)
+  assert.equal((await q('select count(*)::int n from appointment_reminder_prefs where appointment_id=$1', [a]))[0].n, 0)
+  assert.equal((await liveOf(a, TIME)).length, 8)
+  await setPrefs(a, wo, false, 5)
+  assert.deepEqual(sendTimes(await liveOf(a, TIME)), [await loc(`${Y}-06-15 09:00`)])
+  assert.equal((await liveOf(a, TIME)).length, 4)
+  await pro(A, 'update appointment_reminder_prefs set hours_before=null where appointment_id=$1', [a])
+  assert.equal((await liveOf(a, TIME)).length, 0)
+  await pro(A, 'update appointment_reminder_prefs set day_before=true, hours_before=3 where appointment_id=$1', [a])
+  assert.equal((await liveOf(a, TIME)).length, 8)
+  const ids = (await liveOf(a, TIME)).map(r => r.id).sort()
+  await pro(A, 'update appointment_reminder_prefs set day_before=true, hours_before=3 where appointment_id=$1', [a]) // same values: nothing moves
+  assert.deepEqual((await liveOf(a, TIME)).map(r => r.id).sort(), ids)
+  const sent = (await liveOf(a, ['hours_before'])).find(r => r.audience === 'customer' && r.channel === 'sms')
+  await q(`update reminders set status='sent' where id=$1`, [sent.id])
+  await pro(A, 'update appointment_reminder_prefs set hours_before=5 where appointment_id=$1', [a])
+  const hb = (await liveOf(a, ['hours_before'])).map(r => `${r.audience}/${r.channel}/${r.status}/${iso(r.send_at)}`).sort()
+  assert.deepEqual(hb, [`customer/email/pending/${await loc(`${Y}-06-15 09:00`)}`, `customer/sms/sent/${await loc(`${Y}-06-15 11:00`)}`,
+    `professional/email/pending/${await loc(`${Y}-06-15 09:00`)}`, `professional/sms/pending/${await loc(`${Y}-06-15 09:00`)}`])
+  // prefs on a proposed appointment queue nothing until it is confirmed
+  const p = await mkAp(wo, { starts_at: await loc(`${Y}-06-20 14:00`) })
+  await setPrefs(p.id, wo, true, 2)
+  assert.deepEqual(await rems(p.id), [])
+  await respond(p.id, 'confirmed')
+  assert.deepEqual(sendTimes(await liveOf(p.id, ['hours_before'])), [await loc(`${Y}-06-20 12:00`)])
+  for (const h of [0, 24]) await bad(pro(A, 'update appointment_reminder_prefs set hours_before=$2 where appointment_id=$1', [p.id, h]))
+  await assert.rejects(pro(A, 'update appointment_reminder_prefs set day_before=null where appointment_id=$1', [p.id]), code('23502'))
+})
+
+test('reminders: isolation, anon, and no direct write by any client role (service_role included)', async () => {
+  const wo = await newWO('open')
+  const a = await confirmedAt(wo, `${Y}-06-15 14:00`)
+  await setPrefs(a, wo, true, 4)
+  assert.ok((await pro(A, 'select * from reminders where appointment_id=$1', [a])).length >= 8)
+  assert.equal((await pro(B, 'select * from reminders')).length, 0)
+  assert.equal((await pro(B, 'select * from appointment_reminder_prefs')).length, 0)
+  assert.equal((await pro(B, `update appointment_reminder_prefs set hours_before=9 where appointment_id=$1 returning 1`, [a])).length, 0)
+  assert.equal((await q('select hours_before h from appointment_reminder_prefs where appointment_id=$1', [a]))[0].h, 4)
+  const woB2 = (await pro(B, `insert into work_orders (owner_id, customer_id, title) values ($1,(select id from customers where owner_id=$1),'ב') returning id`, [B]))[0].id
+  await denied(pro(B, 'insert into appointment_reminder_prefs (appointment_id, owner_id, work_order_id) values ($1,$2,$3)', [a, A, wo]), /row-level security/)
+  const a2 = (await mkAp(wo)).id
+  await assert.rejects(pro(B, 'insert into appointment_reminder_prefs (appointment_id, owner_id, work_order_id) values ($1,$2,$3)', [a2, B, woB2]), code('23503'))
+  for (const [role, uid] of [['authenticated', A], ['service_role', null], ['anon', null]]) {
+    for (const t of ['reminders', 'appointment_reminder_prefs']) {
+      if (role !== 'authenticated') await denied(as(role, uid, `select * from ${t}`), /permission denied/)
+      await denied(as(role, uid, `delete from ${t}`), /permission denied/)
+      await denied(as(role, uid, `truncate ${t}`), /permission denied/)
+    }
+    await denied(as(role, uid, `update reminders set status='sent'`), /permission denied/)
+    await denied(as(role, uid, `insert into reminders (owner_id, work_order_id, appointment_id, appointment_version, audience, channel, kind, send_at) values ($1,$2,$3,9,'customer','sms','changed',now())`, [A, wo, a]), /permission denied/)
+  }
+  await denied(svc(`insert into appointment_reminder_prefs (appointment_id, owner_id, work_order_id) values ($1,$2,$3)`, [a, A, wo]), /permission denied/)
+  await denied(svc(`update appointment_reminder_prefs set hours_before=1`), /permission denied/)
+  const cols = (role, priv, t) => q(`select column_name c from information_schema.column_privileges where grantee='${role}' and table_name='${t}' and privilege_type='${priv}' order by 1`).then(r => r.map(x => x.c))
+  assert.deepEqual(await cols('authenticated', 'INSERT', 'appointment_reminder_prefs'), ['appointment_id', 'day_before', 'hours_before', 'owner_id', 'work_order_id'])
+  assert.deepEqual(await cols('authenticated', 'UPDATE', 'appointment_reminder_prefs'), ['day_before', 'hours_before'])
+  for (const priv of ['INSERT', 'UPDATE']) assert.deepEqual(await cols('authenticated', priv, 'reminders'), [])
+  for (const t of ['reminders', 'appointment_reminder_prefs']) for (const priv of ['SELECT', 'INSERT', 'UPDATE']) {
+    assert.deepEqual(await cols('service_role', priv, t), [], `service_role ${priv} ${t}`)
+    assert.deepEqual(await cols('anon', priv, t), [], `anon ${priv} ${t}`)
+  }
+  await denied(pro(A, `update appointment_reminder_prefs set owner_id=$2 where appointment_id=$1`, [a, B]), /permission denied/)
+  // no destination, name or text is stored
+  assert.deepEqual((await q(`select column_name c from information_schema.columns where table_name='reminders' order by 1`)).map(r => r.c),
+    ['appointment_id', 'appointment_version', 'attempts', 'audience', 'channel', 'claimed_at', 'created_at', 'error_code', 'finished_at', 'id', 'kind',
+     'owner_id', 'provider_message_id', 'send_at', 'simulated', 'starts_at', 'status', 'work_order_id'])
+  await assert.rejects(q(`insert into reminders (owner_id, work_order_id, appointment_id, appointment_version, starts_at, audience, channel, kind, send_at, error_code) values ($1,$2,$3,9,now(),'customer','sms','changed',now(),'Bad Code!')`, [A, wo, a]), code('23514'))
+})
+
+test('reminders: claim returns the data to send, only once; a missing e-mail skips only that channel', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  const a = await confirmedAp(wo, start)
+  await move(a.id, plus(start, DAY)) // v3 proposed: the customer is told
+  const first = await claim(10)
+  const mine = first.filter(r => r.kind === 'changed')
+  assert.equal(mine.length, 1) // the customer has no e-mail
+  const [cu] = await q('select phone, full_name from customers where id=$1', [custA]) // earlier tests changed the seed data
+  const [pr] = await q('select phone, coalesce(business_name, full_name) b from profiles where id=$1', [A])
+  assert.deepEqual([mine[0].audience, mine[0].channel, mine[0].appointment_kind, mine[0].appointment_status, mine[0].destination, mine[0].business_name,
+    mine[0].professional_phone, mine[0].customer_name, mine[0].attempts],
+    ['customer', 'sms', 'work', 'proposed', cu.phone, pr.b, pr.phone, cu.full_name, 1])
+  assert.equal(mine[0].local_starts_at, `16.06.${Y} 10:00`)
+  const email = (await rems(a.id)).find(r => r.kind === 'changed' && r.channel === 'email')
+  assert.deepEqual([email.status, email.error_code], ['skipped', 'no_destination'])
+  assert.deepEqual(await claim(10), [])
+  assert.equal((await rems(a.id)).find(r => r.id === mine[0].id).status, 'sending')
+  for (const x of first) await finish(x.id, 'sent', null, 'x')
+})
+
+test('reminders: claim re-checks the version, age of notices, lost sends and the limit', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  // stale: the appointment moved on without this row being cancelled (a race the claim must still catch)
+  const s = await confirmedAp(wo, start)
+  await move(s.id, plus(start, DAY))
+  await raw(`update appointments set version = version + 1 where id = '${s.id}'`)
+  // late: 13 hours old is dropped, 11 hours old is sent
+  const l1 = await confirmedAp(wo, start); await move(l1.id, plus(start, DAY))
+  const l2 = await confirmedAp(wo, start); await move(l2.id, plus(start, DAY))
+  await q(`update reminders set send_at = now() - interval '13 hours' where appointment_id=$1 and channel='sms'`, [l1.id])
+  await q(`update reminders set send_at = now() - interval '11 hours' where appointment_id=$1 and channel='sms'`, [l2.id])
+  // a cancel notice is for the current version
+  const c = await confirmedAp(wo, start); await cancelAp(c.id)
+  const got = await claim(100)
+  const st = async id => (await rems(id)).filter(r => r.kind !== 'response' && r.channel === 'sms' && !TIME.includes(r.kind))[0]
+  assert.deepEqual([(await st(s.id)).status, (await st(s.id)).error_code], ['skipped', 'stale'])
+  assert.deepEqual([(await st(l1.id)).status, (await st(l1.id)).error_code], ['skipped', 'late'])
+  assert.equal((await st(l2.id)).status, 'sending')
+  assert.equal((await st(c.id)).status, 'sending')
+  const cid = (await st(c.id)).id
+  assert.equal(got.find(r => r.id === cid).kind, 'cancelled')
+  assert.equal(got.find(r => r.id === cid).appointment_status, 'cancelled')
+  for (const x of got) await finish(x.id, 'sent', null, 'x')
+  // lost: 'sending' for over 10 minutes becomes unknown and is never sent again; 9 minutes is still in flight
+  const a = await confirmedAp(wo, start); await move(a.id, plus(start, DAY))
+  const b = await confirmedAp(wo, start); await move(b.id, plus(start, DAY))
+  const [ra, rb] = [await st(a.id), await st(b.id)]
+  await q(`update reminders set status='sending', attempts=1, claimed_at = now() - interval '11 minutes' where id=$1`, [ra.id])
+  await q(`update reminders set status='sending', attempts=1, claimed_at = now() - interval '9 minutes' where id=$1`, [rb.id])
+  assert.equal((await claim(100)).filter(r => r.id === ra.id || r.id === rb.id).length, 0)
+  assert.deepEqual([(await st(a.id)).status, (await st(a.id)).error_code], ['unknown', 'lost'])
+  assert.equal((await st(b.id)).status, 'sending')
+  assert.equal(await finish(ra.id, 'sent'), false) // a result for a lost send cannot make it sent
+  assert.deepEqual(await claim(100), [])
+  await finish(rb.id, 'sent')
+  // limit: clamped to 1..100; 60 appointments x 2 professional destinations = 120 due rows
+  await raw(`insert into appointments (owner_id, work_order_id, kind, starts_at)
+    select '${A}', '${wo}', 'work', date_trunc('minute', now()) + interval '10 days' + g * interval '1 minute' from generate_series(1, 60) g`)
+  await raw(`insert into reminders (owner_id, work_order_id, appointment_id, appointment_version, starts_at, audience, channel, kind, send_at)
+    select a.owner_id, a.work_order_id, a.id, 1, a.starts_at, 'professional', ch, 'changed', now() from appointments a, unnest(array['sms','email']) ch
+    where a.work_order_id = '${wo}' and a.starts_at > now() + interval '9 days 23 hours' and not exists (select 1 from reminders r where r.appointment_id = a.id)`)
+  assert.equal((await claim(0)).length, 1)
+  assert.equal((await claim(-7)).length, 1)
+  assert.equal((await claim(null)).length, 1)
+  assert.equal((await claim(1000)).length, 100)
+  assert.equal((await claim(1000)).length, 120 - 103)
+  assert.deepEqual(await claim(1000), [])
+  await q(`update reminders set status='sent' where status='sending'`)
+})
+
+test('reminders: time reminders are held in quiet hours and skipped for a started appointment, a closed work order or a changed state', async () => {
+  await drain()
+  const quiet = await quietNow() // the real clock decides which branch can run; both assert something
+  const wo = await newWO('open')
+  const mk = async () => { const a = await confirmedAt(wo, `${Y}-06-15 10:00`); await due('appointment_id=$1 and kind=$2 and channel=$3 and audience=$4', [a, 'hours_before', 'sms', 'customer']); return a }
+  const one = async id => (await rems(id)).find(r => r.kind === 'hours_before' && r.channel === 'sms' && r.audience === 'customer')
+  const ok = await mk(), started = await mk(), closed = await mk(), proposed = await mk(), stale = await mk()
+  await raw(`update appointments set starts_at = now() - interval '1 hour' where id = '${started}'`)
+  await raw(`update appointments set status = 'proposed', confirmed_starts_at = null where id = '${proposed}'`)
+  await raw(`update appointments set version = version + 1 where id = '${stale}'`)
+  const got = await claim(100)
+  if (quiet) {
+    assert.deepEqual(got.filter(r => r.kind === 'hours_before'), [])
+    for (const id of [ok, started, closed, proposed, stale]) assert.equal((await one(id)).status, 'pending')
+  } else {
+    for (const [id, c] of [[started, 'started'], [proposed, 'not_confirmed'], [stale, 'stale']]) assert.deepEqual([(await one(id)).status, (await one(id)).error_code], ['skipped', c], c)
+    assert.deepEqual(got.filter(r => r.kind === 'hours_before').map(r => r.id).sort(), [(await one(ok)).id, (await one(closed)).id].sort())
+    assert.equal(got.find(r => r.kind === 'hours_before').local_starts_at, `15.06.${Y} 10:00`)
+    for (const x of got) await finish(x.id, 'sent', null, 'x')
+    // a closed work order: pending time reminders are skipped at claim, no trigger needed
+    const c2 = await confirmedAt(wo, `${Y}-06-15 10:00`)
+    await due('appointment_id=$1 and kind=$2 and channel=$3 and audience=$4', [c2, 'hours_before', 'sms', 'customer'])
+    await pro(A, `update work_orders set status='completed' where id=$1`, [wo])
+    assert.deepEqual((await claim(100)).filter(r => r.kind === 'hours_before'), [])
+    assert.deepEqual([(await one(c2)).status, (await one(c2)).error_code], ['skipped', 'work_order_closed'])
+  }
+  await raw(`update work_orders set status='open' where id = '${wo}'`)
+  await q(`update reminders set status='sent' where status='sending'`)
+})
+
+test('reminders: finish only from sending, retry with backoff, three attempts, unknown is final, forged calls do nothing', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  const a = await confirmedAp(wo, start); await move(a.id, plus(start, DAY))
+  const row = async () => (await rems(a.id)).find(r => r.kind === 'changed' && r.channel === 'sms')
+  const id = (await row()).id
+  assert.equal(await finish(id, 'sent'), false) // pending: not claimed yet
+  assert.equal(await finish('00000000-0000-4000-8000-0000000000ff', 'sent'), false)
+  for (const n of [1, 2]) {
+    const got = (await claim(100)).filter(r => r.id === id)
+    assert.equal(got.length, 1); assert.equal(got[0].attempts, n)
+    assert.equal(await finish(id, 'retry', 'timeout', null, true), true)
+    const r = await row()
+    assert.equal(r.status, 'pending')
+    assert.ok(Math.abs(ms(r.send_at) - (Date.now() + n * 5 * MIN)) < 30e3, `backoff ${n * 5} minutes`)
+    assert.deepEqual((await claim(100)).filter(x => x.id === id), []) // not due yet
+    await q('update reminders set send_at = now() where id=$1', [id])
+  }
+  assert.equal((await claim(100)).filter(r => r.id === id)[0].attempts, 3)
+  assert.equal(await finish(id, 'retry', 'timeout'), true) // the third attempt is the last
+  const f = await row()
+  assert.deepEqual([f.status, f.error_code, f.attempts], ['failed', 'timeout', 3])
+  assert.equal(await finish(id, 'sent'), false)
+  assert.deepEqual((await claim(100)).filter(x => x.id === id), [])
+  // sent (with the simulated flag and the provider id), unknown, failed
+  const rows = []
+  for (const res of ['sent', 'unknown', 'failed']) {
+    const x = await confirmedAp(wo, start); await move(x.id, plus(start, DAY))
+    rows.push([(await rems(x.id)).find(y => y.kind === 'changed' && y.channel === 'sms').id, res])
+  }
+  const got = await claim(100)
+  for (const [rid, res] of rows) {
+    assert.ok(got.some(g => g.id === rid))
+    assert.equal(await finish(rid, res, res === 'sent' ? null : 'boom', res === 'sent' ? 'sim-1' : null, true), true)
+    assert.equal(await finish(rid, res, null, null, true), false) // once
+  }
+  const done = await q('select status, provider_message_id p, simulated s, error_code c, finished_at f from reminders where id = any($1)', [rows.map(r => r[0])])
+  assert.deepEqual(done.map(d => [d.status, d.p, d.s, d.c, d.f !== null]).sort(), [['failed', null, true, 'boom', true], ['sent', 'sim-1', true, null, true], ['unknown', null, true, 'boom', true]])
+  assert.deepEqual(await claim(100), []) // unknown is never sent again
+  await assert.rejects(finish(id, 'bogus'), /unknown result/)
+  await assert.rejects(finish(id, null), /unknown result/)
+  await denied(pro(A, `select finish_reminder($1,'sent',null,null,true)`, [id]), /permission denied/)
+  await denied(pro(A, 'select claim_reminders(5)'), /permission denied/)
+  await denied(as('anon', null, 'select claim_reminders(5)'), /permission denied/)
+  await denied(as('anon', null, `select finish_reminder($1,'sent',null,null,true)`, [id]), /permission denied/)
+  await denied(pro(A, 'select reminders_enqueue_times($1)', [a.id]), /permission denied/)
+})
+
+test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
+  const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
+  assert.equal(defs.length, 6)
+  for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
+  const wo = await newWO('open')
+  await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
+  await pro(A, `create domain pg_temp.text as pg_catalog.text check (pg_temp.f(value))`)
+  try {
+    const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
+    assert.equal((await liveOf(a, TIME)).length, 8)
+    await move(a, plus(await loc(`${Y}-06-15 10:00`), DAY))
+    assert.equal((await liveOf(a, ['changed'])).length, 2)
+    await drain()
+  } finally {
+    await pro(A, 'drop domain pg_temp.text')
+    await pro(A, 'drop function pg_temp.f(pg_catalog.text)')
+  }
+})
+
+test('reminders: the trigger fires after appointment_log, deterministically', async () => {
+  const names = (await q(`select tgname from pg_trigger where tgrelid='public.appointments'::regclass and not tgisinternal and tgtype & 2 = 0 order by tgname`)).map(r => r.tgname)
+  assert.ok(names.indexOf('appointment_log') >= 0 && names.indexOf('appointment_reminders') === names.indexOf('appointment_log') + 1, names.join())
+})
+
+test('reminders fuzz: random appointment history never leaves two live rows for a key or a pending row of an old version', async () => {
+  let s = 20261130
+  const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  const pick = xs => xs[Math.floor(rnd() * xs.length)]
+  const wo = await newWO('open')
+  const ids = []
+  for (let i = 0; i < 4; i++) ids.push((await mkAp(wo, { starts_at: plus(T(10 * DAY), i * HOUR) })).id)
+  const check = async step => {
+    assert.deepEqual(await q(`select appointment_id, appointment_version, audience, channel, kind, count(*) from reminders where status <> 'cancelled' and work_order_id = $1 group by 1,2,3,4,5 having count(*) > 1`, [wo]), [], `step ${step}`)
+    assert.deepEqual(await q(`select r.id from reminders r join appointments a on a.id = r.appointment_id where r.status = 'pending' and r.appointment_version < a.version and a.work_order_id = $1`, [wo]), [], `step ${step}`)
+  }
+  let acted = 0
+  for (let step = 0; step < 90; step++) {
+    const id = pick(ids)
+    try {
+      const a = await apRow(id)
+      switch (Math.floor(rnd() * 9)) {
+        case 0: await move(id, T((3 + Math.floor(rnd() * 40)) * DAY + Math.floor(rnd() * 24) * HOUR)); break
+        case 1: if (a.confirmed_starts_at) await move(id, plus(a.confirmed_starts_at, Math.floor(rnd() * 31) * MIN)); break
+        case 2: if (rnd() < 0.15) await cancelAp(id); break
+        case 3: case 4: await respond(id, pick(['confirmed', 'confirmed', 'declined', 'change_requested']), { note: 'x' }); break
+        case 5: {
+          const h = pick([null, 1, 3, 12, 23]), d = rnd() < 0.5
+          if ((await q('select 1 from appointment_reminder_prefs where appointment_id=$1', [id])).length) await pro(A, 'update appointment_reminder_prefs set day_before=$2, hours_before=$3 where appointment_id=$1', [id, d, h])
+          else await setPrefs(id, wo, d, h)
+          break
+        }
+        case 6: await q(`update reminders set send_at = now() - interval '1 minute' where status = 'pending' and appointment_id = $1`, [id]); break
+        default: for (const x of await claim(pick([1, 3, 10]))) await finish(x.id, pick(['sent', 'retry', 'failed', 'unknown']), 'c', null, true)
+      }
+      acted++
+    } catch (e) { if (!e.code && !/permission|row-level/.test(String(e))) throw e } // a refused move is part of the game
+    await check(step)
+  }
+  assert.ok(acted > 30)
+})
+
+// ---- round 3 review fixes ----
+test('reminders review: nothing goes to the customer before they answered once; a cancel for a started appointment is skipped', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  const silent = await mkAp(wo, { starts_at: start }) // the customer never answered
+  await move(silent.id, plus(start, DAY))
+  const silent2 = await mkAp(wo, { starts_at: start })
+  await cancelAp(silent2.id)
+  const answered = await confirmedAp(wo, start)
+  await cancelAp(answered.id)
+  const past = await confirmedAp(wo, start)
+  await cancelAp(past.id)
+  await raw(`update appointments set starts_at = now() - interval '1 hour' where id = '${past.id}'`)
+  const got = await claim(100)
+  const st = async (id, ch = 'sms') => (await rems(id)).find(r => r.kind !== 'response' && !TIME.includes(r.kind) && r.channel === ch)
+  for (const id of [silent.id, silent2.id]) assert.deepEqual([(await st(id)).status, (await st(id)).error_code], ['skipped', 'no_contact'])
+  assert.equal((await st(answered.id)).status, 'sending')
+  assert.deepEqual([(await st(past.id)).status, (await st(past.id)).error_code], ['skipped', 'started'])
+  const silentId = (await st(silent.id)).id
+  assert.equal(got.some(r => r.id === silentId), false)
+  for (const x of got) await finish(x.id, 'sent', null, 'x')
+  // the professional hears about the customer's answer whatever happened before
+  const resp = (await rems(answered.id)).filter(r => r.kind === 'response')
+  assert.equal(resp.length, 2)
+})
+
+test('reminders review: the professional e-mail needs a confirmed address', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const a = (await confirmedAp(wo, await loc(`${Y}-06-15 10:00`))).id
+  await q(`update auth.users set email_confirmed_at = null where id = $1`, [A])
+  try {
+    const got = await claim(100)
+    const mine = (await rems(a)).filter(r => r.kind === 'response')
+    assert.deepEqual(mine.map(r => [r.channel, r.status, r.error_code]).sort(), [['email', 'skipped', 'no_destination'], ['sms', 'sending', null]])
+    assert.equal(got.some(r => r.channel === 'email' && r.audience === 'professional'), false)
+    for (const x of got) await finish(x.id, 'sent', null, 'x')
+  } finally { await q(`update auth.users set email_confirmed_at = now() where id = $1`, [A]) }
+  const b = await confirmedAp(wo, await loc(`${Y}-06-15 10:00`))
+  const got = await claim(100)
+  const e = got.find(r => r.channel === 'email' && r.audience === 'professional')
+  assert.equal(e.destination, 'dev@example.test')
+  for (const x of got) await finish(x.id, 'sent', null, 'x')
+})
+
+test('reminders review: a time already sent is not sent again after a delay and a move back, whatever the hours setting', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const t0 = await loc(`${Y}-06-15 14:00`)
+  const a = await mkAp(wo, { starts_at: t0 })
+  await setPrefs(a.id, wo, false, 5)
+  await respond(a.id, 'confirmed')
+  const hb = async () => (await rems(a.id)).filter(r => r.kind === 'hours_before')
+  assert.equal((await hb()).length, 4)
+  await q(`update reminders set status='sent' where appointment_id=$1 and kind='hours_before'`, [a.id]) // sent at T-5h
+  await move(a.id, plus(t0, 10 * MIN)) // delayed, still confirmed
+  assert.equal((await hb()).filter(r => r.status === 'pending').length, 4) // a different time: queued
+  await move(a.id, t0) // back to the sent time
+  assert.equal((await apRow(a.id)).status, 'confirmed')
+  assert.equal((await hb()).filter(r => r.status === 'pending').length, 0)
+  await pro(A, 'update appointment_reminder_prefs set hours_before=3 where appointment_id=$1', [a.id])
+  assert.deepEqual((await hb()).filter(r => r.status !== 'cancelled').map(r => r.status), ['sent', 'sent', 'sent', 'sent'])
+  // the claim catches a duplicate that slipped in anyway (a concurrent version): same time, same key, one is already sent
+  const dupe = (await rems(a.id)).find(r => r.status === 'sent' && r.audience === 'customer' && r.channel === 'sms' && r.kind === 'hours_before')
+  await q(`update reminders set appointment_version = 1 where id = $1`, [dupe.id])
+  const cur = (await apRow(a.id)).version
+  await q(`insert into reminders (owner_id, work_order_id, appointment_id, appointment_version, starts_at, audience, channel, kind, send_at)
+    select owner_id, work_order_id, appointment_id, $2, starts_at, audience, channel, kind, now() - interval '1 minute' from reminders where id = $1`, [dupe.id, cur])
+  await claim(100)
+  const row = (await rems(a.id)).find(r => r.v === cur && r.kind === 'hours_before' && r.audience === 'customer' && r.channel === 'sms')
+  assert.deepEqual([row.status, row.error_code], (await quietNow()) ? ['pending', null] : ['skipped', 'duplicate']) // held, not sent, in quiet hours
+  await q(`update reminders set status='sent' where status='sending'`)
+})
+
+test('reminders review: a retry for a version that moved on is cancelled, never pending again', async () => {
+  await drain()
+  const wo = await newWO('open')
+  const start = await loc(`${Y}-06-15 10:00`)
+  const a = await confirmedAp(wo, start)
+  await move(a.id, plus(start, DAY)) // v3: customer notice
+  const got = (await claim(100)).find(r => r.audience === 'customer' && r.channel === 'sms')
+  assert.ok(got)
+  await move(a.id, plus(start, 2 * DAY)) // v4 while it is being sent
+  assert.equal(await finish(got.id, 'retry', 'timeout'), true)
+  const r = (await rems(a.id)).find(x => x.id === got.id)
+  assert.deepEqual([r.status, r.error_code], ['cancelled', 'timeout'])
+  assert.equal((await q('select finished_at from reminders where id=$1', [got.id]))[0].finished_at !== null, true)
+  await drain()
 })

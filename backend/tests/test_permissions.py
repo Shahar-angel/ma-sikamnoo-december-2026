@@ -128,5 +128,5 @@ def test_apply_without_secret_key_is_503_no_change(fake):
 def test_service_role_call_sites_are_confined():
     root = pathlib.Path(__file__).parents[1] / "app"
     users = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if ".service(" in p.read_text(encoding="utf-8")}
-    assert users == {"services/portal.py", "services/permissions.py", "services/audit.py"}
+    assert users == {"services/portal.py", "services/permissions.py", "services/audit.py", "services/reminders.py"}
     assert not [p for p in root.rglob("*.py") if re.search(r"secret_key", p.read_text(encoding="utf-8")) and p.name not in ("config.py", "supabase.py")]

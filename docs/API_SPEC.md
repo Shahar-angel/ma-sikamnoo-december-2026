@@ -91,12 +91,17 @@
 - `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
 - `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
 
+## תזכורות (P4b סבב 3)
+
+- `GET /appointments/{id}/reminders` ← `{prefs, items[], copy_text}`. `copy_text` רק לפגישה מאושרת ועתידית.
+- `PUT /appointments/{id}/reminders` `{day_before, hours_before: 1..23|null}`.
+- אין נתיב ששולח. `backend/run_reminders.py` הוא משימה מתוזמנת. `MESSAGING=simulated` בלבד.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
-| PUT | `/appointments/{id}/reminders` | יום לפני, שעות לפני |
 | POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
