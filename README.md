@@ -50,3 +50,7 @@ cd backend
 ## ענפים
 
 `dev` לפיתוח. `main` לפרודקשן, רק דרך Pull Request. סודות במשתני סביבה בלבד, לפי `backend/.env.example`.
+
+## זיכרון הפרויקט
+
+תיקיית [wiki](wiki/index.md). לעדכון אוטומטי בכל commit, פעם אחת בכל עותק: `git config core.hooksPath .githooks`.

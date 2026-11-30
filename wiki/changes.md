@@ -1,0 +1,26 @@
+# שינויים
+
+קובץ זה מתעדכן אוטומטית על ידי ה-hook `.githooks/pre-commit` בכל קומיט. אין לערוך אותו ידנית.
+נרשמים רק שמות קבצים וסוג השינוי, לא תוכן.
+
+## [2026-11-30 09:02] feature/memory-hook
+- נוסף: ` .claude/hooks/memory-check.mjs `
+- נוסף: ` .claude/hooks/memory-check.test.mjs `
+- עודכן: ` .claude/settings.json `
+- נוסף: ` .gitattributes `
+- נוסף: ` .githooks/pre-commit `
+- נוסף: ` .githooks/update-memory.mjs `
+- נוסף: ` .githooks/update-memory.test.mjs `
+- עודכן: ` CLAUDE.md `
+- עודכן: ` README.md `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/ARCHITECTURE.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
