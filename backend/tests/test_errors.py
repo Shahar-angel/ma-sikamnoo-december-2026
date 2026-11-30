@@ -88,3 +88,49 @@ def test_config_from_env(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://p.test")
     with pytest.raises(RuntimeError, match="SUPABASE_PUBLISHABLE_KEY"):
         Settings.from_env()
+
+
+@pytest.mark.parametrize("name,attr,default", [("RATE_LIMIT_PER_MINUTE", "rate_limit_per_minute", 120),
+                                               ("PORTAL_TOKEN_DAYS", "portal_token_days", 30),
+                                               ("AI_ENGINE", "ai_engine", "mock")])
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_blank_setting_falls_back_to_default(monkeypatch, name, attr, default, blank):
+    monkeypatch.setenv("SUPABASE_URL", "https://p.supabase.test")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "dummy")
+    monkeypatch.setenv(name, blank)
+    assert getattr(Settings.from_env(), attr) == default
+
+
+@pytest.mark.parametrize("name", ["RATE_LIMIT_PER_MINUTE", "PORTAL_TOKEN_DAYS"])
+def test_invalid_number_still_fails(monkeypatch, name):
+    monkeypatch.setenv("SUPABASE_URL", "https://p.supabase.test")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "dummy")
+    monkeypatch.setenv(name, "abc")
+    with pytest.raises(ValueError):
+        Settings.from_env()
+
+
+def test_portal_token_days_range_still_checked(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://p.supabase.test")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "dummy")
+    monkeypatch.setenv("PORTAL_TOKEN_DAYS", "0")
+    with pytest.raises(RuntimeError, match="PORTAL_TOKEN_DAYS"):
+        Settings.from_env()
+
+
+def test_env_example_copied_with_blanks_loads(monkeypatch):
+    """The blank-lines .env.example, loaded exactly as run_live_tests does, must give valid settings."""
+    import os
+    from pathlib import Path
+
+    import run_live_tests
+    from app.agents import get_engine
+
+    monkeypatch.setattr(os, "environ", {})  # isolated copy, restored after the test: nothing leaks
+    run_live_tests.load(Path(run_live_tests.__file__).resolve().parent / ".env.example")
+    assert os.environ["RATE_LIMIT_PER_MINUTE"] == ""  # the example really has a blank number
+    os.environ.update(SUPABASE_URL="https://p.supabase.test", SUPABASE_PUBLISHABLE_KEY="fake-pub",
+                      SUPABASE_SECRET_KEY="fake-sec", PORTAL_BASE_URL="https://portal.test")
+    s = Settings.from_env()
+    assert (s.rate_limit_per_minute, s.portal_token_days, s.ai_engine) == (120, 30, "mock")
+    assert get_engine(s.ai_engine).name == "mock"
