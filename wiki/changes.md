@@ -111,3 +111,11 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-11-30 18:46] feature/p4b-appointments
+- עודכן: ` docs/P4B_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
