@@ -65,6 +65,10 @@
 
 מכסה לפגישה, לנמען ולבעל מקצוע; טלפון מאומת של בעל המקצוע; אימות אימייל פעיל ב-Supabase; רשימת הסרה; רשימת נמענים מותרת בבדיקות; ייעוץ משפטי. הערה ב-`messaging.get_sender`.
 
+### שער חובה: הצהרת נגישות
+
+לפני עלייה לאוויר: דף `accessibility.html` חי וקישור אליו בתחתית כל דף (גם בפורטל), עם פרטי רכז הנגישות (שם, אימייל, טלפון), זמן מענה, תאריך בדיקה אחרון ומגבלות ידועות. הפרטים מוזנים בפריסה בלבד, לא בריפו הציבורי. מומלצת בדיקה מקצועית של מורשה נגישות. ראו [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ### Google Calendar
 
 הגדרות: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `GOOGLE_REDIRECT_URI` (דף בפרונטאנד, https; http רק ל-localhost), `TOKEN_ENCRYPTION_KEY` (סודי, מפתח Fernet; כמה מופרדים בפסיק לסבב). כולן ריקות: התכונה כבויה. חלקיות: ההפעלה נעצרת. ב-Google Cloud: להפעיל Calendar API, לקוח מסוג Web application, הרשאה אחת `https://www.googleapis.com/auth/calendar.app.created`, מצב Testing עם משתמשי ניסיון (אסימון פג אחרי 7 ימים) עד אימות. `run_calendar.py` כמשימה מתוזמנת; ריצה עד 4 דקות.

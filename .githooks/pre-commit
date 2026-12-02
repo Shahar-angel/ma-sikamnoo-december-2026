@@ -1,6 +1,12 @@
 #!/bin/sh
 # Appends a summary of the staged files to wiki/changes.md (see update-memory.mjs).
 dir=$(dirname "$0")
+# Static accessibility lint of staged .html files (see a11y-lint.mjs). Runs first so a failure changes nothing.
+if [ ! -f "$dir/a11y-lint.mjs" ]; then
+  echo "pre-commit: $dir/a11y-lint.mjs is missing - accessibility check failed, commit aborted." >&2
+  exit 1
+fi
+node "$dir/a11y-lint.mjs" || exit 1
 if [ ! -f "$dir/update-memory.mjs" ]; then
   echo "pre-commit: $dir/update-memory.mjs is missing - memory update failed, commit aborted." >&2
   exit 1
