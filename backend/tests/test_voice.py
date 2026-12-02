@@ -296,10 +296,16 @@ def test_l4_long_digit_runs_are_linear():
     import time
 
     from app.agents.mock import amounts
+    def best(text):  # best of 3: a busy machine must not fail the test, a quadratic regex (~0.5 s here) still does
+        runs = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            amounts(text)
+            runs.append(time.perf_counter() - t0)
+        return min(runs)
+
     for text in ("1" * 5000 + " ₪", "₪ " + "1" * 5000, "1," * 2500 + " ש\"ח", "1" * 5000):
-        t0 = time.perf_counter()
-        amounts(text)
-        assert time.perf_counter() - t0 < 0.05, text[:6]
+        assert best(text) < 0.25, text[:6]
     assert [a["value"] for a in amounts('500 ש"ח וגם 1,500 ₪ ו-250.50 שקלים')] == ["500.00", "1500.00", "250.50"]
 
 

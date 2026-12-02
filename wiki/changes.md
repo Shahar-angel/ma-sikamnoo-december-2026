@@ -313,3 +313,7 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-02 14:17] feature/robust-timing-test
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` wiki/log.md `
