@@ -353,3 +353,8 @@
 ## [2026-12-02 17:14] feature/log-readme-fix
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:01] feature/p5-plan
+- נוסף: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/log.md `
