@@ -376,6 +376,29 @@
 - נוסף: ` tools/a11y/run.mjs `
 - נוסף: ` tools/a11y/run.test.mjs `
 - נוסף: ` wiki/accessibility.md `
+## [2026-12-02 18:01] feature/p5-plan
+- נוסף: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:08] feature/p5-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:12] feature/p5-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:16] feature/accessibility
+- נוסף: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
