@@ -1,56 +1,253 @@
+<div dir="rtl" align="center">
+
 # מה סיכמנו
 
-תיעוד עבודה וניהול הסכמות לבעלי מקצוע עצמאיים: מה סוכם, מה השתנה, מה אושר ומה בוצע.
+### מה סוכם, מה השתנה, מה אושר ומה בוצע – בלי ויכוחים
 
-**מצב:** אפיון מאושר ועיצוב "דף עבודה". מסד נתונים ובקאנד (ליבה, כסף, פגישות) נבדקו מקומית ומול Supabase DEV. תזכורות בהדמיה, נבדקו מקומית. אין עדיין מסכים. ההתקדמות ב-[docs/PHASES.md](docs/PHASES.md).
+![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
+<!-- AUTO:badge -->
+![tests](https://img.shields.io/badge/test%20functions-458-brightgreen)
+<!-- /AUTO:badge -->
+![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
+![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
+![ai](https://img.shields.io/badge/AI-mock%20for%20now-lightgrey)
+
+</div>
+
+<div dir="rtl">
+
+## למי ולמה
+
+**הכאב:** בעל מקצוע עצמאי (אינסטלטור, חשמלאי, מיזוג, שיפוצים) מסכם מחיר בטלפון, בעבודה צץ משהו נוסף, ובסוף כל צד זוכר אחרת מה סוכם ומתי. כך נולדים ויכוחים על מחיר, על תוספות ועל מועדים.
+
+**הפתרון:** מקור אמת אחד, שקוף וכרונולוגי לכל עבודה: מה סוכם, מה אובחן, מה הוצע, מה אושר, מה השתנה ומה בוצע. בעל המקצוע **מדבר**, המערכת מציעה, הוא מאשר, והלקוח מאשר בקישור אישי בלי להתקין כלום.
+
+- **בעלי מקצוע עצמאיים:** חשבון אחד לאדם. הקלטה היא הכפתור הראשי, ההקלדה משנית.
+- **הלקוחות שלהם:** פורטל בעברית RTL בקישור אישי. רואים רק את מה שנוגע אליהם ומאשרים גרסה מדויקת.
+- זה לא CRM. הערך הוא עקביות בין ההסכם המקורי, השינויים, האישורים והביצוע.
+
+## איך זה עובד
+
+הסיפור לדוגמה (נתונים בדיוניים): יוסי, אינסטלטור, ודנה, לקוחה. הביקור לאבחון (118 ש"ח) נחשב בנפרד מהעבודה.
+
+```mermaid
+sequenceDiagram
+    actor Y as יוסי (בעל מקצוע)
+    participant A as סוכן קולי
+    participant S as מערכת
+    actor D as דנה (לקוחה)
+    Y->>A: מקליט: דנה כהן, נזילה מתחת לכיור, אבחון מחר
+    A->>Y: הצעה: לקוחה ועבודה חדשות. עוד לא אושר
+    Y->>S: מאשר
+    S->>D: קישור אישי
+    D->>S: מאשרת הערכה 354 ש"ח, וחריגה קטנה עד 100 בלי לשאול שוב
+    Note over Y,D: אישור אחד להערכה ולחריגה, קשור לגרסה שהוצגה
+    Y->>S: חריגה 59 ש"ח, בתוך התקרה
+    S->>D: עדכון בלי עצירה, סך הכול 413
+    Y->>S: תוספת גדולה 177 ש"ח
+    S->>D: בקשת אישור
+    D->>S: מאשרת
+    Y->>S: מדווח שהעבודה הסתיימה
+    S->>D: חשבון מפורט 354 ועוד 59 ועוד 177 הם 590, ביקור 118 בנפרד
+```
+
+**פגישות:** פגישה עוברת גרסאות, והלקוח מאשר כל גרסה. איחור של עד 30 דקות מהמועד שהלקוח אישר נשאר מאושר; הקדמה או איחור גדול חוזרים לאישור.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "הוצעה (proposed)" as P
+    state "אושרה (confirmed)" as C
+    state "נדחתה (declined)" as X
+    state "התבקש שינוי (change_requested)" as R
+    state "בוטלה (cancelled)" as B
+    [*] --> P
+    P --> C: הלקוח מאשר
+    P --> X: הלקוח דוחה
+    P --> R: הלקוח מבקש מועד אחר
+    R --> P: מועד חדש בגרסה חדשה
+    C --> C: איחור עד 30 דקות
+    C --> P: הקדמה או איחור גדול
+    C --> B: ביטול
+    P --> B: ביטול
+```
+
+**בקשת שינוי:** שינוי שמכוסה בחריגה מוסכמת (עד התקרה המצטברת לעבודה) נרשם כ"מאושר מראש" והלקוח מקבל עדכון. מעבר לתקרה נפתחת בקשת אישור רגילה.
+
+```mermaid
+flowchart LR
+    T["טיוטה"] --> Q{"בתוך החריגה<br/>המוסכמת?"}
+    Q -- "כן, בעל המקצוע אישר" --> PA["מאושר מראש<br/>ועדכון ללקוח"]
+    Q -- "לא" --> W["ממתינה לאישור"]
+    W -- "הלקוח מאשר גרסה" --> OK["מאושרת"]
+    W -- "הלקוח דוחה" --> NO["נדחתה"]
+    W -- "בעל המקצוע מבטל" --> CA["בוטלה"]
+```
+
+## מסכים (הדמיה)
+
+> **חשוב:** התמונות הן הדמיה של **המנוע** (הבקאנד והמסד, עם סוכן קולי מדומה), על מסכים **זמניים** ונתונים בדיוניים בלבד. הפרונטאנד האמיתי עוד לא נבנה (שלב 5). ההדמיה עצמה נמצאת מחוץ לריפו.
+
+| | |
+|---|---|
+| ![יוסי מדבר והסוכן מציע](docs/images/1-yossi-agent.png)<br/>**א.** יוסי מדבר. "הסוכן הבין, עוד לא אושר": הצעה שהוא מאשר או מתקן. | ![דנה מאשרת הערכה](docs/images/2-dana-estimate.png)<br/>**ב.** דנה מאשרת הערכה של 354 ש"ח, כולל חריגה קטנה, פעם אחת. |
+| ![עדכון חריגה לדנה](docs/images/3-dana-overrun-update.png)<br/>**ג.** חריגה קטנה של 59 ש"ח: עדכון בלבד, אין צורך לאשר והעבודה לא נעצרת. | ![החשבון המפורט](docs/images/4-final-bill.png)<br/>**ד.** חשבון מפורט: 354, 59 ו-177 מגיעים ל-590. הביקור (118) בנפרד. |
+| ![הבית של יוסי](docs/images/5-yossi-home.png)<br/>**ה.** הבית של יוסי: מיקרופון ו"היום שלך". | ![כרטיס לקוח](docs/images/6-customer-card.png)<br/>**ו.** כרטיס לקוח אחרי חיפוש. |
+
+## ארכיטקטורה
+
+```mermaid
+flowchart TB
+    PRO["בעל מקצוע<br/>דפדפן"] -->|"JWT של המשתמש"| API
+    CUS["לקוח<br/>portal.html#token"] -->|"X-Portal-Token"| API
+    API["Backend: FastAPI"] -->|"JWT של המשתמש"| DB[("Supabase Postgres<br/>RLS בכל הטבלאות")]
+    API -->|"secret key, רק אחרי אימות בעלות או טוקן"| DB
+    API --> ST[("אחסון פרטי<br/>קבצים")]
+    API --> AI["מנוע AI<br/>מדומה כרגע, Claude בהמשך"]
+    AI -.->|"בעתיד"| EL["ElevenLabs: תמלול"]
+    API --> MSG["SMS ואימייל<br/>TextMe ו-Resend, מדומים"]
+    API --> GC["Google Calendar<br/>יומן שהאפליקציה יצרה"]
+    W["משימות מתוזמנות<br/>run_reminders, run_calendar"] --> DB
+    W --> MSG
+    W --> GC
+```
+
+**עקרונות**
+
+1. **מסד הנתונים הוא הסמכות.** כללים מחייבים (תקרה מצטברת, סכומים, מעברי סטטוס) נאכפים בטריגרים ולא בקוד האפליקציה.
+2. **AI מציע בלבד.** הקוד שקורא ל-AI כותב רק ל-`ai_tasks`; פעולה מחייבת דורשת אישור נפרד של בעל המקצוע.
+3. **אישור קשור לגרסה המדויקת** שהלקוח ראה. גרסה ישנה נדחית.
+4. **היסטוריה append-only.** אין עריכה או מחיקה; תיקון הוא אירוע חדש.
+5. **סודות רק בצד השרת.** תוכן מלקוחות וקבצים הוא נתונים, לא הוראות ל-AI.
+
+## איך משתמשים ב-Supabase וב-Railway
+
+```mermaid
+flowchart LR
+    GD["GitHub: dev"] -->|"אינטגרציה: migrations בדחיפה"| SD["Supabase<br/>ma-sikamnoo-dev"]
+    GM["GitHub: main"] -->|"אינטגרציה: migrations בדחיפה"| SM["Supabase<br/>ma-sikamnoo-main"]
+    GD -.->|"מתוכנן"| RD["Railway: dev<br/>backend, frontend, cron"]
+    GM -.->|"מתוכנן"| RP["Railway: production<br/>backend, frontend, cron"]
+    RD -.-> SD
+    RP -.-> SM
+```
+
+בכל פרויקט Supabase: Auth, Postgres עם RLS ו-bucket פרטי לקבצים. שני הפרויקטים במסלול החינמי (פרנקפורט). קו מלא קיים ומוכח, קו מקווקו **מתוכנן**. ב-Railway בכל סביבה שני שירותים (backend ב-FastAPI ו-frontend סטטי) ושתי משימות מתוזמנות (`run_reminders`, `run_calendar`).
+
+| | מצב היום |
+|---|---|
+| **Supabase** | שני הפרויקטים קיימים. מיזוג לענף מחיל migrations אוטומטית (הוכח). |
+| **Railway** | **עוד לא הוקם.** זה שלב 7 ודורש אישור מפורש. בכוונה אין בריפו קובצי תצורה של Railway. |
+
+| שירות | תפקיד |
+|---|---|
+| Supabase | התחברות, נתונים, קבצים וכללי אבטחה (RLS) |
+| Railway (מתוכנן) | הרצת קוד השרת והמסכים, משימות מתוזמנות, משתני סביבה וסודות |
+
+**איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## אבטחה
+
+- **RLS בכל הטבלאות.** בקשות של בעל מקצוע רצות עם ה-JWT שלו, ולכן באג בבקאנד לא חושף נתונים של אחר.
+- **אין DELETE מהלקוח.** היסטוריה לא נמחקת ולא מתעדכנת אחורה.
+- **אישורים קשורים לגרסה.** הטריגר דוחה אישור של גרסה שלא הוצגה.
+- **טוקני פורטל:** 32 בתים אקראיים, נשמר רק SHA-256, נשלח ב-fragment ולא בלוגים, עם תוקף, ביטול ו-rate limit.
+- **סקירת אבטחה עצמאית בכל סבב.** הממצאים ומצבם ב-[wiki/security.md](wiki/security.md).
+- הריפו ציבורי: אין בו מפתחות, ונתוני ההדגמה בדיוניים.
+
+## מבנה הריפו
 
 | תיקייה | תוכן |
 |---|---|
-| [frontend](frontend/SPEC.md) | אפיון ושלד פרונטאנד |
-| [backend](backend/SPEC.md) | אפיון, קוד ובדיקות הבקאנד |
-| supabase | migrations, seed ובדיקות |
-| docs | [PRD](docs/PRD.md) · [ארכיטקטורה](docs/ARCHITECTURE.md) · [סכימה](docs/DATABASE_SCHEMA.md) · [API](docs/API_SPEC.md) · [פריסה](docs/DEPLOYMENT.md) · [UX](docs/UX.md) |
+| [backend](backend/SPEC.md) | FastAPI, בדיקות, משימות מתוזמנות |
+| [supabase](supabase) | migrations, seed בדיוני, בדיקות מסד נתונים |
+| [frontend](frontend/SPEC.md) | אפיון ושלד (המסכים בשלב 5) |
+| [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
+| [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה |
+| `.githooks`, `.claude` | hooks לעדכון wiki ו-README, וחסימת קריאת קובצי סודות |
 
-## בדיקות מסד הנתונים
+## הרצה ובדיקות
 
-```bash
-cd supabase/tests
-npm ci
-npm test
-```
-
-נדרש Node. אין צורך ב-Docker.
-
-## הרצת הבקאנד
+</div>
 
 ```bash
+# מסד נתונים (Node בלבד, בלי Docker)
+cd supabase/tests && npm ci && npm test
+
+# בקאנד (בלי רשת)
 cd backend
 python -m venv .venv
 .venv/Scripts/pip install -r requirements-dev.txt   # Linux/Mac: .venv/bin/pip
-.venv/Scripts/python -m pytest                      # בדיקות, בלי רשת
+.venv/Scripts/python -m pytest
+
+# הרצה מקומית: קובץ סביבה מקומי לפי backend/.env.example (לא נכנס ל-git)
+.venv/Scripts/python -m uvicorn app.main:create_app --factory --env-file <local-env-file> --port 8000
+
+# בדיקות ה-hooks, ו-hooks בכל clone חדש (פעם אחת)
+node --test .claude/hooks/*.test.mjs .githooks/*.test.mjs
+git config core.hooksPath .githooks
 ```
 
-הרצה מקומית: מעתיקים את `backend/.env.example` לקובץ סביבה מקומי (לא נכנס ל-git), ממלאים אותו, ומעבירים ל-uvicorn. אין ספריית dotenv, הקריאה היא רק דרך `--env-file`:
+<div dir="rtl">
 
-```bash
-.venv/Scripts/python -m uvicorn app.main:create_app --factory --env-file <קובץ-הסביבה-המקומי> --port 8000
+פרטי הגדרות ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). הבדיקה החיה מול Supabase DEV (`backend/run_live_tests.py`) אופציונלית ונדלגת כברירת מחדל. ההדמיה שבתמונות היא כלי מקומי מחוץ לריפו, שמשתמש בבקאנד של הריפו.
+
+## מצב הפרויקט
+
+_החלקים הבאים נוצרים אוטומטית על ידי `.githooks/update-readme.mjs` בכל commit. אין לערוך אותם ידנית._
+
+### התקדמות לפי שלבים
+
+<!-- AUTO:progress -->
+**סה"כ: 52 מתוך 73 משימות (71%)** `▓▓▓▓▓▓▓▓▓░░░`
+
+| שלב | משימות | התקדמות |
+|---|---|---|
+| P1 – מוצר ו-UX | 8/8 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
+| P2 – Git ומבנה | 2/2 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
+| P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
+| P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
+| P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
+| P5 – פרונטאנד | 0/10 | `░░░░░░░░░░░░` 0% |
+| P6 – AI ואינטגרציה | 0/5 | `░░░░░░░░░░░░` 0% |
+| P7 – Railway וקבלה | 1/4 | `▓▓▓░░░░░░░░░` 25% |
+
+```mermaid
+pie showData title "משימות בכל השלבים"
+    "בוצעו" : 52
+    "פתוחות" : 21
 ```
+<!-- /AUTO:progress -->
 
-חובה: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. `ALLOWED_ORIGINS` רשימה מופרדת בפסיקים (בלי `*`). אופציונלי: `TRUST_PROXY=true` רק מאחורי proxy שמוסיף `X-Forwarded-For`, ו-`RATE_LIMIT_PER_MINUTE` (ברירת מחדל 120). בדיקה: `GET /health`. ה-API תחת `/api/v1`.
+### במספרים
 
-`AI_ENGINE` ברירת מחדל `mock` (פלט מסומן `"engine": "mock"`); כל ערך אחר מפיל את ההפעלה עד שלב 6. `PORTAL_BASE_URL` נדרש ליצירת קישורי פורטל.
+<!-- AUTO:numbers -->
+| מדד | כמות |
+|---|---|
+| קבצי migration | 11 |
+| טבלאות במסד | 23 |
+| נקודות קצה ב-API | 70 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 366 |
+| בדיקות מסד נתונים | 92 |
+<!-- /AUTO:numbers -->
 
-בדיקה חיה מול פרויקט Supabase אמיתי (אופציונלית, נדלגת כברירת מחדל; רק פרויקט DEV; יוצרת שני משתמשי ניסיון דרך Auth admin, בלי אימיילים):
+### עדכונים אחרונים
 
-```bash
-cd backend
-.venv/Scripts/python run_live_tests.py [נתיב-קובץ-הסביבה]   # הסקריפט טוען את הקובץ בעצמו, מדפיס רק שמות משתנים חסרים
-```
+<!-- AUTO:recent -->
+- `2026-12-02` README חדש עם תרשימים, צילומים וחלקים מתעדכנים
+- `2026-12-02` בדיקה חיה: 6 passed
+- `2026-12-02` תיקון לתיקון: פרופיל למשתמשים חדשים
+- `2026-12-02` בדיקה חיה: 5 עברו, 1 נכשלה
+- `2026-12-02` בדיקת זמן לא יציבה
+- `2026-12-02` P4b סבב 5: סוכן קולי בהדמיה
+<!-- /AUTO:recent -->
+
+עודכן לאחרונה: <!-- AUTO:updated -->
+2026-12-02
+<!-- /AUTO:updated -->
 
 ## ענפים
 
-`dev` לפיתוח. `main` לפרודקשן, רק דרך Pull Request. סודות במשתני סביבה בלבד, לפי `backend/.env.example`.
+`dev` לפיתוח, כל פיצ'ר ב-`feature/<שם>`. `main` לפרודקשן, רק דרך Pull Request.
 
-## זיכרון הפרויקט
-
-תיקיית [wiki](wiki/index.md). לעדכון אוטומטי בכל commit, פעם אחת בכל עותק: `git config core.hooksPath .githooks`.
+</div>

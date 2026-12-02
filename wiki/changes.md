@@ -331,3 +331,17 @@
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:51] feature/readme
+- עודכן: ` .githooks/pre-commit `
+- נוסף: ` .githooks/update-readme.mjs `
+- נוסף: ` .githooks/update-readme.test.mjs `
+- עודכן: ` README.md `
+- עודכן: ` docs/PHASES.md `
+- נוסף: ` docs/images/1-yossi-agent.png `
+- נוסף: ` docs/images/2-dana-estimate.png `
+- נוסף: ` docs/images/3-dana-overrun-update.png `
+- נוסף: ` docs/images/4-final-bill.png `
+- נוסף: ` docs/images/5-yossi-home.png `
+- נוסף: ` docs/images/6-customer-card.png `
+- עודכן: ` wiki/log.md `

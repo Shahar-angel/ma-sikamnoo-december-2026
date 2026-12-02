@@ -9,3 +9,12 @@ node "$dir/update-memory.mjs" || {
   echo "pre-commit: memory update (wiki/changes.md) failed, commit aborted." >&2
   exit 1
 }
+# Regenerates the live sections of README.md (see update-readme.mjs).
+if [ ! -f "$dir/update-readme.mjs" ]; then
+  echo "pre-commit: $dir/update-readme.mjs is missing - README update failed, commit aborted." >&2
+  exit 1
+fi
+node "$dir/update-readme.mjs" || {
+  echo "pre-commit: README update failed, commit aborted." >&2
+  exit 1
+}
