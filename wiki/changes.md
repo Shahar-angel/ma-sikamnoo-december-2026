@@ -402,3 +402,34 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 19:00] feature/p5-r1-base
+- עודכן: ` README.md `
+- נוסף: ` backend/run_local.py `
+- נוסף: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_fake_auth.py `
+- נוסף: ` backend/tests/test_run_local.py `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` frontend/SPEC.md `
+- נמחק: ` frontend/css/.gitkeep `
+- נוסף: ` frontend/css/base.css `
+- נמחק: ` frontend/js/.gitkeep `
+- נוסף: ` frontend/js/api.js `
+- נוסף: ` frontend/js/auth-page.js `
+- נוסף: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/dom.js `
+- נוסף: ` frontend/js/home.js `
+- נוסף: ` frontend/js/profile.js `
+- נמחק: ` frontend/pages/.gitkeep `
+- עודכן: ` frontend/pages/accessibility.html `
+- נוסף: ` frontend/pages/forgot.html `
+- נוסף: ` frontend/pages/home.html `
+- נוסף: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/profile.html `
+- נוסף: ` frontend/pages/signup.html `
+- נוסף: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/fixtures/components.html `
+- נוסף: ` frontend/tests/fixtures/components.js `
+- נוסף: ` frontend/tests/package.json `

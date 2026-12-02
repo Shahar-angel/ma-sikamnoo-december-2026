@@ -142,6 +142,13 @@ class FakeSupabase:
         self.fail_storage = None
         self.before_patch = None  # callback(table, params) to simulate a concurrent writer
         self.tables["app_settings"].append({"id": True, "vat_rate": Decimal("18.00")})
+        # Auth (GoTrue) for the browser E2E: the page talks to these endpoints, never the backend
+        self.signing_key = None  # private key that matches public_key: set it to let /auth/v1 mint tokens
+        self.users = {}  # email -> {"id", "password", "confirmed"}
+        self.refresh_tokens = {}  # refresh token -> email
+        self.autoconfirm = True  # False: signup returns a user without a session
+        self.token_ttl = 3600
+        self.auth_log = []  # (method, path[, query]); never a password or a token
 
     def transport(self):
         return httpx.MockTransport(self.handle)
@@ -160,6 +167,8 @@ class FakeSupabase:
             if self.fail == "jwks":
                 return httpx.Response(500)
             return httpx.Response(200, json={"keys": self.jwks_keys})
+        if path.startswith("/auth/v1/"):
+            return self.gotrue(req, path.removeprefix("/auth/v1/"))
         params = dict(req.url.params.multi_items())
         is_json = req.headers.get("content-type", "").startswith("application/json")
         body = json.loads(req.content, parse_float=Decimal) if req.content and is_json else None
@@ -180,6 +189,60 @@ class FakeSupabase:
             return self.rest(req.method, name, params, body, role, sub)
         except Err as e:
             return self.err(e.status, e.code)
+
+    def mint(self, email):
+        u = self.users[email]
+        exp = int(datetime.now(timezone.utc).timestamp()) + self.token_ttl
+        at = jwt.encode({"sub": u["id"], "aud": "authenticated", "iss": f"{URL}/auth/v1", "role": "authenticated", "email": email, "exp": exp},
+                        self.signing_key, algorithm="ES256", headers={"kid": self.kid})
+        rt = uuid.uuid4().hex
+        self.refresh_tokens[rt] = email
+        return {"access_token": at, "token_type": "bearer", "expires_in": self.token_ttl, "expires_at": exp, "refresh_token": rt,
+                "user": {"id": u["id"], "email": email}}
+
+    def gotrue(self, req, route):
+        """signup, token (password / refresh_token), recover, logout, user: the answers and error codes of Supabase Auth."""
+        def bad(status, code, msg="x"):
+            return httpx.Response(status, json={"code": status, "error_code": code, "msg": msg})
+
+        self.auth_log.append((req.method, route, req.url.query.decode()))
+        if req.headers.get("apikey") != PUB:
+            return bad(401, "no_authorization")
+        body = json.loads(req.content) if req.content else {}
+        email = str(body.get("email", "")).strip().lower()
+        if route == "signup":
+            if "@" not in email:
+                return bad(400, "email_address_invalid")
+            if len(body.get("password", "")) < 6:
+                return bad(422, "weak_password")
+            if email in self.users:
+                return bad(422, "user_already_exists")
+            self.users[email] = {"id": str(uuid.uuid4()), "password": body["password"], "confirmed": self.autoconfirm}
+            return httpx.Response(200, json=self.mint(email) if self.autoconfirm else {"id": self.users[email]["id"], "email": email})
+        if route == "token":
+            grant = req.url.params.get("grant_type")
+            if grant == "password":
+                u = self.users.get(email)
+                if not u or u["password"] != body.get("password"):
+                    return bad(400, "invalid_credentials")
+                if not u["confirmed"]:
+                    return bad(400, "email_not_confirmed")
+                return httpx.Response(200, json=self.mint(email))
+            if grant == "refresh_token":
+                em = self.refresh_tokens.pop(body.get("refresh_token"), None)
+                return httpx.Response(200, json=self.mint(em)) if em else bad(400, "refresh_token_not_found")
+            return bad(400, "validation_failed")
+        if route == "recover":
+            return httpx.Response(200, json={})  # same answer whether the account exists
+        if route == "logout":
+            return httpx.Response(204) if req.headers.get("authorization", "").startswith("Bearer ") else bad(401, "no_authorization")
+        if route == "user":
+            try:
+                sub = jwt.decode(req.headers.get("authorization", "")[7:], self.public_key, algorithms=["ES256"], audience="authenticated")
+            except jwt.PyJWTError:
+                return bad(401, "bad_jwt")
+            return httpx.Response(200, json={"id": sub["sub"], "email": sub.get("email")})
+        return bad(404, "not_found")
 
     def failure(self, req):
         if self.fail == "timeout":

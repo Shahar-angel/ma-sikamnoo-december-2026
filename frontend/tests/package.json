@@ -1,0 +1,8 @@
+{
+  "name": "ma-sikamnoo-frontend-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node e2e.mjs"
+  }
+}

@@ -5,9 +5,30 @@ HTML, CSS ו-JavaScript בלי framework. עיצוב: [UX](../docs/UX.md), חו�
 | תיקייה | אחריות |
 |---|---|
 | `pages` | דף HTML למסך |
-| `css` | טוקנים ורכיבים משותפים |
-| `js` | `api.js`, `auth.js`, ומודול לכל דף |
+| `css` | `base.css`: טוקנים ורכיבים משותפים (מעטפת עמוד, כרטיס, שורת קבלה, כפתורים, שדה עם שגיאה, הודעת מצב, שכבה, מיקרופון, מצבי טעינה/ריק/שגיאה/אין רשת) |
+| `js` | `api.js` (לקוח), `auth.js` (Supabase Auth ב-REST), `dom.js` (עזרי DOM ונגישות), ומודול לכל דף |
 | `assets` | אייקונים |
+| `tests` | `e2e.mjs`: E2E בדפדפן אמיתי + axe; `fixtures/components.html`: דף רכיבים לבדיקות בלבד (לא מוגש ב-`run_local.py`) |
+
+## מבנה בפועל (סבב מסכים 1, "בסיס")
+
+- דפים: `login.html`, `signup.html`, `forgot.html` (שלושה דפים קטנים, כל אחד עם כותרת, `<title>` ומיקוד משלו, במקום מצבים בדף אחד: פשוט יותר לקורא מסך ולמקלדת), `profile.html`, `home.html` (זמני, "שלום <שם>"), `accessibility.html`.
+- `config.js` נבנה בשרת מהסביבה (`window.MS_CONFIG = {apiBase, supabaseUrl, supabasePublishableKey}`), אף פעם לא כולל את המפתח הסודי. אין קובץ כזה בריפו.
+- **אסימון:** `sessionStorage` בלבד (נעלם עם הלשונית; `localStorage` שורד הפעלה מחדש, וזה גרוע יותר מול XSS). ההגנה מ-XSS: CSP `script-src 'self'` וכלל "טקסט עם `textContent` בלבד". הסיסמה לא נשמרת ולא נרשמת, האסימון לא נרשם. רענון אוטומטי דקה לפני פקיעה; 401 ← רענון פעם אחת ← ניסיון חוזר ← כניסה.
+- שגיאות: הודעת השרת בעברית כפי שהיא; 409 "הבקשה עודכנה, רעננו" וטעינה מחדש; אין רשת או זמן קצוב: הודעה וכפתור "לנסות שוב".
+- אחרי כניסה אין פרופיל (404 מ-`GET /profile`): מעבר לטופס הפרופיל, ואחרי שמירה לבית.
+
+## מגבלות ידועות (סבב 1)
+
+- **L4:** האסימון ב-`sessionStorage` נגיש לכל סקריפט מאותו מקור; ההגנה היא CSP `script-src 'self'` ובלי HTML דינמי. אין הגנה נוספת (למשל קוקי httpOnly דרך שרת).
+- **L7:** הסיסמה מאומתת בצד הלקוח רק לאורך (8 תווים); כללי חוזק אמיתיים הם של Supabase Auth.
+- איפוס סיסמה מהקישור במייל טרם נבנה.
+
+## הרצה מקומית
+
+`backend/run_local.py` (מהתיקייה `backend`, עם python של ה-venv) מגיש את הדפים וה-API על `127.0.0.1:8080`, אותו מקור ולכן בלי CORS. הוא טוען את קובץ ההגדרות המקומי כמו `run_live_tests.py`, מסרב לכל פרויקט שאינו DEV, ומוסיף כותרות אבטחה (CSP `default-src 'self'`, `connect-src 'self' <כתובת Supabase>`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `nosniff`). מוגשות רק התיקיות `pages`, `css`, `js`, `assets`.
+
+בדיקות: `cd backend && .venv/Scripts/python -m pytest` (כולל `test_run_local.py`), ו-`cd frontend/tests && npm test` ל-E2E בדפדפן ובדיקת נגישות לכל דף ומצב (1280, 200%, 320). ה-E2E מרים שרת לא-מקוון (`backend/tests/e2e_server.py`) עם Supabase מדומה ודורש `tools/a11y` מותקן, Chrome, ומשתנה `PYTHON`.
 
 | דף | מסכי האפיון |
 |---|---|
