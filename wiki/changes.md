@@ -353,3 +353,52 @@
 ## [2026-12-02 17:14] feature/log-readme-fix
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:16] feature/accessibility
+- נוסף: ` .githooks/a11y-lint.mjs `
+- נוסף: ` .githooks/a11y-lint.test.mjs `
+- עודכן: ` .githooks/pre-commit `
+- עודכן: ` CLAUDE.md `
+- עודכן: ` README.md `
+- עודכן: ` backend/SPEC.md `
+- נוסף: ` docs/ACCESSIBILITY.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- נוסף: ` frontend/pages/accessibility.html `
+- נוסף: ` tools/a11y/lib.mjs `
+- נוסף: ` tools/a11y/package-lock.json `
+- נוסף: ` tools/a11y/package.json `
+- נוסף: ` tools/a11y/run.mjs `
+- נוסף: ` tools/a11y/run.test.mjs `
+- נוסף: ` wiki/accessibility.md `
+## [2026-12-02 18:01] feature/p5-plan
+- נוסף: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:08] feature/p5-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:12] feature/p5-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:16] feature/accessibility
+- נוסף: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

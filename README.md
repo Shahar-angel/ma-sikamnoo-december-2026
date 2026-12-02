@@ -10,6 +10,7 @@
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
+![a11y](https://img.shields.io/badge/accessibility-WCAG%202.1%20AA%20target-1d2730)
 ![ai](https://img.shields.io/badge/AI-mock%20for%20now-lightgrey)
 
 </div>
@@ -146,6 +147,17 @@ flowchart LR
 
 **איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+## נגישות
+
+המוצר חייב לעמוד בחוק הנגישות הישראלי (ת"י 5568). היעד: **WCAG 2.1 רמה AA**, בצד בעל המקצוע, בפורטל, ובהודעות ובמסמכים. הקול הוא הפעולה הראשית, ותמיד יש חלופה מלאה בהקלדה. אין סרגל נגישות; מתקנים את הקוד.
+
+- [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md): בסיס חוקי, רשימת בדיקה לכל מסך, תהליך בדיקה ושער שחרור.
+- `tools/a11y`: בדיקת axe ברוחב 1280, 200% ו-320. `cd tools/a11y && npm ci && npm run a11y -- <קובץ-או-כתובת>`.
+- `.githooks/a11y-lint.mjs`: עוצר commit של קובץ `.html` עם הפרה בסיסית.
+- [frontend/pages/accessibility.html](frontend/pages/accessibility.html): טיוטת הצהרת הנגישות (פרטי הקשר ימולאו לפני עלייה לאוויר).
+
+היעד אינו הצהרה על עמידה בתקן: נדרשת בדיקה של מורשה נגישות לפני עלייה לאוויר.
+
 ## אבטחה
 
 - **RLS בכל הטבלאות.** בקשות של בעל מקצוע רצות עם ה-JWT שלו, ולכן באג בבקאנד לא חושף נתונים של אחר.
@@ -163,7 +175,8 @@ flowchart LR
 | [supabase](supabase) | migrations, seed בדיוני, בדיקות מסד נתונים |
 | [frontend](frontend/SPEC.md) | אפיון ושלד (המסכים בשלב 5) |
 | [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
-| [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה |
+| [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
+| [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה, נגישות |
 | `.githooks`, `.claude` | hooks לעדכון wiki ו-README, וחסימת קריאת קובצי סודות |
 
 ## הרצה ובדיקות
@@ -185,6 +198,9 @@ python -m venv .venv
 
 # בדיקות ה-hooks, ו-hooks בכל clone חדש (פעם אחת)
 node --test .claude/hooks/*.test.mjs .githooks/*.test.mjs
+
+# נגישות: בדיקות הכלי, ובדיקת דף
+cd tools/a11y && npm ci && npm test && npm run a11y -- ../../docs/status.html
 git config core.hooksPath .githooks
 ```
 
@@ -199,7 +215,7 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### התקדמות לפי שלבים
 
 <!-- AUTO:progress -->
-**סה"כ: 52 מתוך 73 משימות (71%)** `▓▓▓▓▓▓▓▓▓░░░`
+**סה"כ: 52 מתוך 78 משימות (67%)** `▓▓▓▓▓▓▓▓░░░░`
 
 | שלב | משימות | התקדמות |
 |---|---|---|
@@ -208,15 +224,15 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
-| P5 – פרונטאנד | 0/10 | `░░░░░░░░░░░░` 0% |
+| P5 – פרונטאנד | 0/14 | `░░░░░░░░░░░░` 0% |
 | P6 – AI ואינטגרציה | 0/5 | `░░░░░░░░░░░░` 0% |
-| P7 – Railway וקבלה | 1/4 | `▓▓▓░░░░░░░░░` 25% |
+| P7 – Railway וקבלה | 1/5 | `▓▓░░░░░░░░░░` 20% |
 
 ```mermaid
 pie showData
     title משימות בכל השלבים
     "בוצעו" : 52
-    "פתוחות" : 21
+    "פתוחות" : 26
 ```
 <!-- /AUTO:progress -->
 
@@ -235,12 +251,12 @@ pie showData
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-02` נגישות לפי חוק: יעד WCAG 2.1 AA, כלים, hook והצהרה
+- `2026-12-02` תוכנית P5 אושרה
+- `2026-12-02` תוכנית P5 מפורטת
+- `2026-12-02` תוכנית P5 (המסכים)
 - `2026-12-02` תיקון תרשים העוגה ב-README
 - `2026-12-02` README חדש עם תרשימים, צילומים וחלקים מתעדכנים
-- `2026-12-02` בדיקה חיה: 6 passed
-- `2026-12-02` תיקון לתיקון: פרופיל למשתמשים חדשים
-- `2026-12-02` בדיקה חיה: 5 עברו, 1 נכשלה
-- `2026-12-02` בדיקת זמן לא יציבה
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

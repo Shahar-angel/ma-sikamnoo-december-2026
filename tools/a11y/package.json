@@ -1,0 +1,13 @@
+{
+  "name": "ma-sikamnoo-a11y",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "a11y": "node run.mjs",
+    "test": "node --test run.test.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "puppeteer-core": "26.0.0"
+  }
+}

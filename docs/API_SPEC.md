@@ -2,6 +2,8 @@
 
 בסיס: `/api/v1`. JSON. שגיאה: `{"error": {"code": "...", "message": "הודעה בעברית"}}`, בלי פרטים פנימיים.
 
+> **מתוכנן (נגישות, [ACCESSIBILITY.md](ACCESSIBILITY.md)):** `error.field` אופציונלי בשגיאות אימות (`validation_error`), עם שם השדה, כדי שהממשק יקשור את ההודעה לשדה ב-`aria-describedby`. כרגע (2.12.2026) `validation_error` מחזיר הודעה כללית בלבד ולא נתמך עדיין. ההודעות בעברית ספציפיות ואומרות מה לתקן.
+
 ## בעל מקצוע – `Authorization: Bearer <Supabase JWT>`
 
 הרשמה וכניסה נעשות מול Supabase Auth מהדפדפן עם publishable key.
