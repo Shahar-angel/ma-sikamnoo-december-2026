@@ -1,9 +1,9 @@
 """AI input limits and output schemas. Whatever the engine returns must pass these before it is stored."""
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.models.ai import AiTask
 from app.schemas.base import Block, In
@@ -31,6 +31,26 @@ class Amount(Strict):  # only what the input literally contains
     source: Literal["original"]
 
 
+Money2 = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,10}\.[0-9]{2}$")]
+
+
+class Diagnosis(Strict):  # shaped like the body of POST /work-orders/{id}/appointments
+    kind: Literal["diagnosis"] = "diagnosis"
+    starts_at: str = Field(pattern=r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$")
+    local: str = Field(max_length=16)  # the same moment on an Israeli wall clock, to say back to the professional
+    net_amount: Money2 | None
+    add_vat: bool
+    add_vat_source: Source
+    source: Source
+
+
+class Match(Strict):  # one of the professional's own customers; a suggestion, never chosen for them
+    id: UUID
+    full_name: str = Field(max_length=120)
+    address: str = Field(max_length=300)
+    source: Literal["ai_inference"] = "ai_inference"
+
+
 class ProposeData(Strict):
     title: Labeled
     description: Labeled
@@ -38,6 +58,9 @@ class ProposeData(Strict):
     customer_name: Labeled
     customer_phone: Labeled
     amounts_mentioned: list[Amount] = Field(max_length=20)
+    diagnosis: Diagnosis | None = None
+    customer_matches: list[Match] = Field(default=[], max_length=3)
+    question: str | None = Field(default=None, max_length=300)
 
 
 class AnalyzeData(Strict):
@@ -65,10 +88,76 @@ class TranscribeData(Strict):
     source: Source
 
 
+class VItem(Strict):  # an estimate or change line, shaped like items on agreements and changes
+    kind: Literal["part", "labor", "other"]
+    description: str = Field(min_length=1, max_length=200)
+    amount: Money2 | None  # null = not known yet (estimates only)
+    source: Source = "ai_extracted"
+
+
+class When(Strict):
+    mode: Literal["now", "datetime"]
+    starts_at: str | None = Field(default=None, pattern=r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$")
+    local: str | None = Field(default=None, max_length=16)
+
+
+class EstimateData(Strict):
+    items: list[VItem] = Field(min_length=1, max_length=50)
+    add_vat: bool
+    add_vat_source: Source
+    overrun_cap: Money2 | None
+    finding: Labeled | None = None
+    when: When | None = None
+    question: str | None = Field(default=None, max_length=300)
+    source: Source = "ai_extracted"
+
+
+class ChangeData(Strict):
+    description: str = Field(min_length=1, max_length=2000)
+    net_amount: Money2 | None
+    items: list[VItem] | None = Field(default=None, min_length=1, max_length=50)
+    add_vat: bool
+    add_vat_source: Source
+    vat_rate: Money2
+    gross_total: Money2
+    overrun_remaining: Money2 | None
+    permission_id: UUID | None = None
+    suggestion: Literal["within_overrun", "needs_approval"]
+    reasons: list[Fact] = Field(max_length=5)
+    disclaimer: str = Field(max_length=200)
+    source: Source = "ai_extracted"
+
+
+class RescheduleData(Strict):
+    starts_at: str = Field(pattern=r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$")
+    local: str = Field(max_length=16)
+    appointment_id: UUID
+    delay_minutes: int | None = Field(default=None, ge=1, le=720)
+    version: int = Field(ge=1)
+    expected: Literal["stays_confirmed", "needs_customer_approval"]
+    reasons: list[Fact] = Field(max_length=5)
+    disclaimer: str = Field(max_length=200)
+    source: Source = "ai_extracted"
+
+
+class CompletionData(Strict):
+    lines: list[str] = Field(min_length=1, max_length=2)
+    text: str = Field(min_length=1, max_length=5000)
+    source: Source
+
+
+class LookupData(Strict):
+    query: str = Field(min_length=1, max_length=60)
+    candidates: list[Match] = Field(default=[], max_length=5)
+    question: str | None = Field(default=None, max_length=300)
+    source: Source = "ai_extracted"
+
+
 DATA: dict[AiTask, type[Strict]] = {
     AiTask.propose_work_order: ProposeData, AiTask.analyze: AnalyzeData, AiTask.check_permission: PermissionData,
     AiTask.message: DraftData, AiTask.approval_request: DraftData, AiTask.completion_summary: DraftData,
-    AiTask.transcribe: TranscribeData}
+    AiTask.transcribe: TranscribeData, AiTask.estimate: EstimateData, AiTask.change: ChangeData, AiTask.reschedule: RescheduleData,
+    AiTask.completion: CompletionData, AiTask.lookup: LookupData}
 
 
 class Envelope(Strict):
@@ -80,6 +169,14 @@ class Envelope(Strict):
 
 class ProposeIn(In):
     text: Block(5000)
+
+
+class VoiceIn(In):
+    text: Block(2000)
+
+
+class ConfirmIn(In):
+    customer_id: UUID | None = None  # lookup: which of the proposed customers
 
 
 class CheckPermissionIn(In):
@@ -100,4 +197,4 @@ class TaskOut(BaseModel):
     confidence: float | None
     result: dict | None
     created_at: datetime
-    prefill: dict | None = None  # confirm of propose-work-order only: the data for the normal create route
+    prefill: dict | None = None  # confirm: the request body for the normal route; nothing is created here

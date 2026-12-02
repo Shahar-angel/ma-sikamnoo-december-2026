@@ -142,3 +142,11 @@ def test_customer_round_flow(app_client, users):
     from tests.customer_flow import customer_story
     a, b = users
     customer_story(app_client, a, b, ok, secrets.token_hex(4))
+
+
+def test_voice_round_flow(app_client, users):
+    """Round 5 (voice, simulated, the mock engine) by the same two users: the demo's sentences become proposals, every confirm returns
+    a prefill, and the normal routes accept it unchanged. Needs VAT 18.00 on DEV. Creates its own customers named דנה."""
+    from tests.voice_flow import voice_story
+    a, b = users
+    voice_story(app_client, a, b, ok)

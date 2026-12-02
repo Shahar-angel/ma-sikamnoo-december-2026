@@ -8,6 +8,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiStatus, AiTask
 from app.models.records import Status
 from app.schemas.ai import DATA, Envelope
+from app.services.ai_voice import Ask
 from app.services.summary import CENT, load_rows, summarize
 from app.services.supabase import Supabase, eq
 
@@ -15,7 +16,10 @@ log = logging.getLogger("app")
 ASK = "אין מספיק מידע. נסו לפרט"
 
 
-async def run_task(request, sb: Supabase, user: AuthUser, task: AiTask, work_order_id: UUID | None, input_ref: str, data: dict) -> dict:
+async def run_task(request, sb: Supabase, user: AuthUser, task: AiTask, work_order_id: UUID | None, input_ref: str, data: dict,
+                   enrich=None) -> dict:
+    """`enrich` (voice tasks): async, takes the engine's data and returns the final data, reading with the user's own JWT; it may raise
+    Ask. It runs before the schema, so whatever it adds is validated like the engine's own output."""
     st = request.app.state
     status, result, confidence = AiStatus.failed, None, None  # invalid output is a failure, never stored as a result
     try:
@@ -24,8 +28,11 @@ async def run_task(request, sb: Supabase, user: AuthUser, task: AiTask, work_ord
         if env.confidence < st.settings.ai_min_confidence:  # no guess: ask, and keep none of the proposed data
             status, result = AiStatus.needs_clarification, {"engine": env.engine, "question": env.question or ASK, "data": None}
         else:
-            out = DATA[task].model_validate(env.data)
-            status, result = AiStatus.completed, {"engine": env.engine, "question": None, "data": out.model_dump(mode="json")}
+            try:
+                out = DATA[task].model_validate(await enrich(env.data) if enrich else env.data)
+                status, result = AiStatus.completed, {"engine": env.engine, "question": None, "data": out.model_dump(mode="json")}
+            except Ask as a:
+                status, result = AiStatus.needs_clarification, {"engine": env.engine, "question": str(a), "data": None}
     except Exception as e:  # includes ValidationError
         log.warning("ai task %s failed: %s", task.value, type(e).__name__)
         confidence = None

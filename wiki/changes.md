@@ -289,3 +289,17 @@
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:01] feature/p4b-voice
+- נוסף: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/models/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai.py `
+- נוסף: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_hebrew.py `
+- נוסף: ` backend/tests/test_voice.py `
+- נוסף: ` backend/tests/voice_flow.py `
+- עודכן: ` supabase/tests/db.test.mjs `

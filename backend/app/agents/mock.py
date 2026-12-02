@@ -1,9 +1,13 @@
 """Deterministic stand-in for the real model (stage 6). Every output says "engine": "mock".
 It never invents a price: an amount appears only when it is literally in the input text."""
 import re
+from datetime import datetime
 from decimal import Decimal
 
-AMOUNT = re.compile(r"(?:₪\s*(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*(?:\.\d{1,2})?)\s*(?:₪|ש\"ח|ש״ח|שקלים|שקל))")
+from app.agents import hebrew as H
+
+NUM = r"(?<![\d,])(\d{1,10}(?:,\d{3}){0,3}(?:\.\d{1,2})?)(?![\d,])"  # bounded, so a long run of digits cannot make the match slow
+AMOUNT = re.compile(r"(?:₪\s*" + NUM + r"|" + NUM + r"\s*(?:₪|ש\"ח|ש״ח|שקלים|שקל))")
 ADDRESS = re.compile(r"(?:כתובת|ברחוב)[: ]\s*([^\n,.]{3,100})")
 CUSTOMER = re.compile(r"לקוח(?:ה)?[: ]\s*([^\n,.]{2,60})")
 PHONE = re.compile(r"\b0\d{1,2}-?\d{7}\b")
@@ -27,6 +31,59 @@ def words(text: str) -> set[str]:
     return {w for w in re.findall(r"\w+", text) if len(w) >= 3}
 
 
+KIND = {"חלק": "part", "חלקים": "part", "חומר": "part", "חומרים": "part", "עבודה": "labor", "שונות": "other"}
+LABEL = {"part": "חלק", "labor": "עבודה", "other": "אחר"}
+VAT_ASK = 'הסכומים כוללים מע"מ. מה הסכומים לפני מע"מ?'
+CLAUSE = re.compile(r"[,;\n…]|\.(?!\d)")
+HE = re.compile(r"^[֐-׿'\" ]+$")
+ASKING = {"מה", "מי", "איפה", "כמה", "תראה", "תראי", "הראה"}
+STOP = {"סיימתי", "סיימנו", "גמרתי", "הסתיימה", "העבודה הסתיימה", "סיימתי את העבודה"}
+
+
+def iso(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:00Z")
+
+
+def money(v) -> str:
+    return str(Decimal(v).quantize(Decimal("0.01")))
+
+
+def clauses(text: str) -> list[str]:
+    return [c.strip() for c in CLAUSE.split(text) if c.strip()]
+
+
+def vat_flag(toks) -> tuple[bool, str, bool]:
+    """(add_vat, source, included): VAT is added unless the text says it is not; the source says which."""
+    f = H.vat(toks)
+    return f != "none", "ai_inference" if f is None else "original", f == "included"
+
+
+def parse_items(toks: list[str]):
+    """-> (items, overrun_cap, question). Each kind word (חלק / עבודה / אחר) and "חריגה" starts a segment that ends at the next one or at a full stop;
+    the segment's number is its amount. A kind without a number is unknown only when the text says so, otherwise a question."""
+    stops = [i for i, t in enumerate(toks) if t in (".", "?", "!", "…")] + [len(toks)]
+    anchors = [i for i, t in enumerate(toks) if t in KIND or t == "חריגה"]
+    items, cap, ask = [], None, None
+    for n, i in enumerate(anchors):
+        end = min([a for a in anchors[n + 1:]] + [x for x in stops if x > i])
+        seg = toks[i + 1:end]
+        found = H.amounts(seg)
+        known = [a for a in found if a["value"] is not None]
+        label = "חריגה" if toks[i] == "חריגה" else LABEL[KIND[toks[i]]]
+        if found and not known:
+            ask = ask or f"לא הבנתי את הסכום של {label}. מה הסכום?"
+        elif toks[i] == "חריגה":
+            cap = known[0]["value"] if known else None
+            ask = ask or (None if known else "עד כמה החריגה?")
+        elif known:
+            items.append({"kind": KIND[toks[i]], "description": label, "amount": money(known[0]["value"]), "source": "ai_extracted"})
+        elif "לא" in seg and ("ידוע" in seg or "יודע" in seg):
+            items.append({"kind": KIND[toks[i]], "description": label, "amount": None, "source": "ai_extracted"})
+        else:
+            ask = ask or f"מה הסכום של {label}?"
+    return items, cap, ask
+
+
 def first(rx, text):
     m = rx.search(text)
     return (m.group(1) if rx.groups else m.group(0)).strip() if m else None
@@ -41,12 +98,102 @@ class MockEngine:
         return {"engine": self.name, "confidence": conf, "question": question, "data": out}
 
     def _propose_work_order(self, d):
-        text = d["text"]
+        text, toks = d["text"], H.tokens(d["text"])
         conf = round(min(0.9, 0.2 + 0.05 * len(text.split())), 2)  # a few words is not enough to propose a job
+        parts = clauses(text)
+        name = first(CUSTOMER, text)
+        lead = parts[0] if len(parts) > 1 and len(parts[0].split()) <= 2 and HE.match(parts[0]) else None
+        name = name or lead  # the demo opens with the name: "דנה כהן, אפס חמש אפס…"
+        phone = first(PHONE, text) or H.phone_from_speech(toks)
+        address = first(ADDRESS, text) or next((c for c in parts if re.fullmatch(r"[֐-׿]+(?: [֐-׿]+)? \d{1,3}[֐-׿]?", c)), None)
+        diagnosis, ask = self._visit(toks, d.get("now"))
+        used = lambda c: (c == lead or c == address or re.search(r"כתובת|ברחוב|לקוח|טלפון|אבחן|אבחון|מע\"מ", c) or "אפס" in c.split()
+                          or any(a["currency"] for a in H.amounts(H.tokens(c))))
+        title = next((c for c in parts if not used(c)), text.strip().splitlines()[0])[:200]
+        spoken = [{"value": money(a["value"]), "quote": " ".join(toks[a["start"]:a["end"] + 1])[:60], "source": "original"}
+                  for a in H.amounts(toks) if a["currency"] and a["value"] is not None and not toks[a["start"]][0].isdigit()]
         return conf, "תארו במשפט או שניים מה הבעיה, באיזו כתובת ומי הלקוח", {
-            "title": lab(text.strip().splitlines()[0][:200], "ai_extracted"), "description": lab(text, "original"),
-            "address": lab(first(ADDRESS, text), "ai_extracted"), "customer_name": lab(first(CUSTOMER, text), "ai_extracted"),
-            "customer_phone": lab(first(PHONE, text), "ai_extracted"), "amounts_mentioned": amounts(text)}
+            "title": lab(title, "ai_extracted"), "description": lab(text, "original"),
+            "address": lab(address, "ai_extracted"), "customer_name": lab(name, "ai_extracted"),
+            "customer_phone": lab(phone, "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
+            "diagnosis": diagnosis, "question": ask}
+
+    @staticmethod
+    def _visit(toks, now):
+        """The diagnosis visit named in the text: (the visit | None, a question | None). No visit when the text says "בלי"."""
+        at = next((i for i, t in enumerate(toks) if "אבחן" in t or "אבחון" in t), None)
+        if at is None or "בלי" in toks[max(0, at - 2):at] or "ללא" in toks[max(0, at - 2):at] or now is None:
+            return None, None
+        when, ask = H.parse_when(" ".join(toks), now)
+        if when is None:
+            return None, ask or "מתי לקבוע את האבחון?"
+        fee = next((a for a in H.amounts(toks) if a["currency"] and a["value"] is not None and a["start"] > at), None)
+        add, src, included = vat_flag(toks)
+        if included:
+            return None, VAT_ASK
+        return {"kind": "diagnosis", "starts_at": iso(when), "local": H.to_local(when).strftime("%d.%m.%Y %H:%M"),
+                "net_amount": money(fee["value"]) if fee else None, "add_vat": bool(fee) and add, "add_vat_source": src if fee else "ai_inference",
+                "source": "ai_extracted"}, None
+
+    def _estimate(self, d):
+        toks = H.tokens(d["text"])
+        items, cap, ask = parse_items(toks)
+        add, src, included = vat_flag(toks)
+        when, wask = None, None
+        if {"עכשיו", "מיד"} & set(toks) or "באותו" in toks:
+            when = {"mode": "now", "starts_at": None, "local": None}
+        else:
+            at, wask = H.parse_when(d["text"], d["now"])
+            if at:
+                when = {"mode": "datetime", "starts_at": iso(at), "local": H.to_local(at).strftime("%d.%m.%Y %H:%M")}
+        finding = first(re.compile(r"אבחנתי[:.,\s]+([^.,\n]{3,200})"), d["text"])
+        question = (VAT_ASK if included else ask) or (None if not items else wask or (None if when else "מתי מתקנים?"))
+        if not items or included or ask:
+            return 0.3, question or "מה החלקים והעבודה, ומה הסכום של כל אחד?", {}
+        return 0.9, None, {"items": items, "add_vat": add, "add_vat_source": src, "overrun_cap": money(cap) if cap else None,
+                            "finding": lab(finding, "ai_extracted") if finding else None, "when": when, "question": question}
+
+    def _change(self, d):
+        toks = H.tokens(d["text"])
+        items, _, ask = parse_items(toks)
+        add, src, included = vat_flag(toks)
+        found = H.amounts(toks)
+        known = [a for a in found if a["value"] is not None]
+        if included:
+            return 0.3, VAT_ASK, {}
+        if ask or any(i["amount"] is None for i in items):
+            return 0.3, ask or "בתוספת צריך סכום. מה הסכום?", {}
+        if not items and (len(known) != 1 or len(found) != 1):
+            return 0.3, "מה סכום התוספת לפני מע\"מ?" if not found else "יש כמה סכומים. מה סכום התוספת?", {}
+        desc = ", ".join(c for c in clauses(d["text"]) if not H.amounts(H.tokens(c))) or d["text"].strip()
+        return 0.9, None, {"description": desc[:2000], "net_amount": None if items else money(known[0]["value"]), "items": items or None,
+                           "add_vat": add, "add_vat_source": src}
+
+    def _reschedule(self, d):
+        late = H.parse_delay(d["text"])
+        if late:
+            return 0.9, None, {"delay_minutes": late, "starts_at": None}
+        at, ask = H.parse_when(d["text"], d["now"])
+        if at is None:
+            return 0.3, ask or "בכמה זמן להזיז, או למועד איזה?", {}
+        return 0.9, None, {"delay_minutes": None, "starts_at": iso(at)}
+
+    def _completion(self, d):
+        parts = [c for c in clauses(d["text"]) if c not in STOP]
+        if not parts:
+            return 0.3, "מה נעשה בעבודה?", {}
+        lines = [parts[0]] + ([", ".join(parts[1:])] if parts[1:] else [])
+        return 0.9, None, {"lines": lines, "text": "\n".join(lines), "source": "ai_extracted"}
+
+    def _lookup(self, d):
+        text = d["text"].strip()
+        phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
+        m = re.search(r"(?:אצל|עם|של|על)\s+([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
+        name = re.sub(r"^(?:הלקוחה|הלקוח|לקוחה|לקוח)\s+", "", m.group(1)) if m else text.rstrip("?.! ") if len(text.split()) <= 3 and HE.match(text.rstrip("?.! ")) and text.split()[0] not in ASKING else None
+        query = phone or name
+        if not query or len(query) < 2:
+            return 0.3, "אצל איזה לקוח?", {}
+        return 0.9, None, {"query": query[:60], "source": "ai_extracted"}
 
     def _analyze(self, d):
         events = d["events"]

@@ -1,0 +1,286 @@
+"""Understanding spoken Hebrew for the mock engine: numbers, money, phone numbers, times, delays. Pure functions, no I/O.
+Rule for all of them: what is not understood for certain comes back as None (the caller asks ONE question); nothing is guessed."""
+import re
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+
+# ---- tokens ----
+TOK = re.compile(r"[0-9]+(?:[.,:][0-9]+)*|[֐-׿]+(?:[\"״'׳][֐-׿]+)*|₪|[^\s\w]")
+
+
+def tokens(text: str) -> list[str]:
+    return [t.replace("״", '"') for t in TOK.findall(text)]
+
+
+# ---- number words ----
+W: dict[str, tuple[str, int]] = {}
+for _v, _ws in enumerate(["אחד אחת", "שניים שתיים שתים שנים שני שתי", "שלושה שלוש שלושת", "ארבעה ארבע ארבעת", "חמישה חמש חמשת", "שישה שש ששת",
+                          "שבעה שבע שבעת", "שמונה שמונת", "תשעה תשע תשעת"], 1):
+    W.update({w: ("u", _v) for w in _ws.split()})
+W.update({w: ("ten", 10) for w in "עשר עשרה עשרת".split()})
+W.update({w: ("t", v) for v, w in zip(range(20, 100, 10), "עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים".split())})
+W.update({"מאה": ("h", 100), "מאתיים": ("h", 200), "מאות": ("hm", 0), "אלף": ("k", 0), "אלפיים": ("k2", 0), "אלפים": ("km", 0)})
+DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שניים": 2, "שלוש": 3, "ארבע": 4, "חמש": 5, "שש": 6, "שבע": 7, "שמונה": 8, "תשע": 9}
+
+
+def norm(tok: str) -> str:
+    """A number word without the joining vav ("וחמישים" -> "חמישים")."""
+    return tok[1:] if tok.startswith("ו") and tok[1:] in W else tok
+
+
+def number(words: list[str]) -> int | None:
+    """The value of a run of number words, or None when it is not one number ("מאה חמישים" = 150, "חמישים מאה" = None)."""
+    total = group = 0
+    rank, unit, thousands = 4, None, False  # a component must rank below the previous one: hundreds 3, tens 2, units 1
+    for w in words:
+        kind, v = W.get(w, (None, 0))
+        was_unit, unit = unit, None
+        if kind == "u" and rank > 1:
+            group, rank, unit = group + v, 1, v
+        elif kind == "ten" and was_unit and (group - was_unit) % 100 == 0 and group % 100 == was_unit:  # "שתים עשרה" = 12
+            group, rank = group + 10, 0
+        elif kind == "ten" and rank > 2 and not was_unit:
+            group, rank = group + 10, 0
+        elif kind == "t" and rank > 2:
+            group, rank = group + v, 2
+        elif kind == "h" and rank > 3:
+            group, rank = group + v, 3
+        elif kind == "hm" and was_unit and was_unit >= 3 and group == was_unit:  # "שלוש מאות"
+            group, rank = was_unit * 100, 3
+        elif kind in ("k", "k2", "km") and not thousands and (kind != "km" or group) and (kind != "k2" or not group):
+            total, group, rank, thousands = total + (2000 if kind == "k2" else (group or 1) * 1000), 0, 4, True
+        else:
+            return None
+    return total + group if words else None
+
+
+def digits_value(tok: str) -> Decimal | None:
+    """"1,500" and "100.50" are numbers; "100,50" and "10:30" are not (unclear)."""
+    if re.fullmatch(r"[0-9]{1,3}(,[0-9]{3})+(\.[0-9]{1,2})?|[0-9]+(\.[0-9]{1,2})?", tok):
+        return Decimal(tok.replace(",", ""))
+    return None
+
+
+# ---- money ----
+CURRENCY = {"שקל", "שקלים", 'ש"ח', "שח", "₪"}
+MAX_AMOUNT = Decimal(10_000_000)
+
+
+def amounts(toks: list[str]) -> list[dict]:
+    """Every number in the tokens: {value: Decimal | None (written but not understood), start, end (token indexes), currency: bool}."""
+    out, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t[0].isdigit() and ":" not in t:
+            j, v = i + 1, digits_value(t)
+        elif norm(t) in W:
+            j = i
+            while j < len(toks) and norm(toks[j]) in W:
+                j += 1
+            n = number([norm(x) for x in toks[i:j]])
+            v = None if n is None else Decimal(n)
+        else:
+            i += 1
+            continue
+        cur = (j < len(toks) and toks[j] in CURRENCY) or (i > 0 and toks[i - 1] == "₪")
+        out.append({"value": v if v is not None and v <= MAX_AMOUNT else None, "start": i, "end": j, "currency": cur})
+        i = j
+    return out
+
+
+def vat(toks: list[str]) -> str | None:
+    """"add" (ועוד/פלוס/בתוספת מע"מ), "none" (בלי/ללא/פטור), "included" (כולל מע"מ), or None when VAT is not mentioned."""
+    for i, t in enumerate(toks):
+        if t == 'מע"מ':
+            prev = toks[i - 1] if i else ""
+            if prev == "כולל":
+                return "included"
+            if prev in ("בלי", "ללא", "פטור"):
+                return "none"
+            if prev in ("ועוד", "פלוס", "+", "בתוספת", "לפני", "עוד") or (i > 1 and toks[i - 2] == "ו" and prev == "עוד"):
+                return "add"
+    return None
+
+
+# ---- phone numbers ----
+def phone_from_speech(toks: list[str]) -> str | None:
+    """A run of spoken or written digits that is a whole Israeli number -> "050-1234567" / "02-1234567"; a partial one ("אפס חמש אפס…") -> None."""
+    best, i = None, 0
+    while i < len(toks):
+        if toks[i] in DIGIT_WORDS or toks[i].isascii() and toks[i].isdigit():
+            run, j = "", i
+            while j < len(toks) and (toks[j] in DIGIT_WORDS or toks[j].isascii() and toks[j].isdigit() or toks[j] in ("-", ",")):
+                run += "" if toks[j] in ("-", ",") else str(DIGIT_WORDS[toks[j]]) if toks[j] in DIGIT_WORDS else toks[j]
+                j += 1
+            if re.fullmatch(r"0[0-9]{8,9}", run):
+                cut = 3 if run.startswith("05") or len(run) == 10 else 2
+                best = best or f"{run[:cut]}-{run[cut:]}"
+            i = j
+        else:
+            i += 1
+    return best
+
+
+# ---- Israel time (same rule as services/reminders.py local_text, kept here because the agents import nothing from the app) ----
+def il_offset(utc: datetime) -> int:
+    d = utc.astimezone(timezone.utc)
+    last_sunday = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
+    start = datetime.combine(last_sunday(3) - timedelta(days=2), time(0, 0), timezone.utc)
+    end = datetime.combine(last_sunday(10), time(0, 0), timezone.utc) - timedelta(hours=1)
+    return 3 if start <= d < end else 2
+
+
+def to_local(utc: datetime) -> datetime:
+    return (utc.astimezone(timezone.utc) + timedelta(hours=il_offset(utc))).replace(tzinfo=None)
+
+
+def from_local(local: datetime) -> datetime | None:
+    """Israel wall time -> UTC; None for a time that does not exist (the hour that is skipped when the clocks go forward)."""
+    for off in (3, 2):
+        utc = (local - timedelta(hours=off)).replace(tzinfo=timezone.utc)
+        if il_offset(utc) == off:
+            return utc
+    return None
+
+
+# ---- times ----
+WEEKDAYS = {"ראשון": 6, "שני": 0, "שלישי": 1, "רביעי": 2, "חמישי": 3, "שישי": 4, "שבת": 5}
+HOUR_QUESTION = "באיזו שעה?"
+DAY_QUESTION = "באיזה יום?"
+
+
+def _hour_run(toks: list[str], i: int, first: str) -> tuple[int | None, int]:
+    """The number words starting at toks[i] (whose text is `first`) -> (value, next index)."""
+    words, j = [first], i + 1
+    while j < len(toks) and norm(toks[j]) in W:
+        words.append(norm(toks[j]))
+        j += 1
+    while len(words) > 1 and not 0 < (number(words) or 0) <= 23:  # "עשר וארבעים דקות": the hour is "עשר", the rest is minutes
+        words.pop()
+        j -= 1
+    return number(words), j
+
+
+def find_time(toks: list[str]) -> tuple[int, int] | str | None:
+    """None: no time in the text. A question string: there is one but it is not clear. Else (hour, minute) on a 24h clock."""
+    pm = any(t in ("בערב", 'אחה"צ') for t in toks) or ("אחר" in toks and "הצהריים" in toks)
+    am = "בבוקר" in toks
+    for i, t in enumerate(toks):
+        h = m = None
+        j = i + 1
+        if re.fullmatch(r"[0-9]{1,2}:[0-9]{2}", t):
+            h, m = map(int, t.split(":"))
+            clock = True
+        else:
+            clock = False
+            if t.startswith("ב") and t[1:] in W:
+                h, j = _hour_run(toks, i, t[1:])
+            elif t in ("בשעה", "שעה") and i + 1 < len(toks) and (norm(toks[i + 1]) in W or toks[i + 1].isdigit()):
+                if toks[i + 1].isdigit():
+                    h, j = int(toks[i + 1]), i + 2
+                else:
+                    h, j = _hour_run(toks, i + 1, norm(toks[i + 1]))
+            elif t == "ב" and i + 1 < len(toks) and toks[i + 1].isdigit() or t == "ב" and i + 2 < len(toks) and toks[i + 1] == "-" and toks[i + 2].isdigit():
+                k = i + 1 + (toks[i + 1] == "-")
+                h, j = int(toks[k]), k + 1
+            else:
+                continue
+            if h is None:
+                return HOUR_QUESTION
+            if j < len(toks) and toks[j] in ("דקות", "דקה", "שעות", "שעה", "שעתיים"):
+                continue  # a length of time, not a time of day
+            m = 0
+            if j < len(toks) and toks[j] == "וחצי":
+                m = 30
+            elif j < len(toks) and toks[j] == "ורבע":
+                m = 15
+            elif j < len(toks) and toks[j].startswith("ו"):
+                k = j
+                words = [norm(toks[k])] if norm(toks[k]) in W else []
+                while words and k + 1 < len(toks) and norm(toks[k + 1]) in W:
+                    k += 1
+                    words.append(norm(toks[k]))
+                if words and k + 1 < len(toks) and toks[k + 1] in ("דקות", "דקה"):
+                    m = number(words)
+                    if m is None or m > 59:
+                        return HOUR_QUESTION
+                elif words:
+                    return HOUR_QUESTION  # "בעשר ועשרים": a trailing number that is not minutes
+        if not 0 <= h <= 23 or m is None or not 0 <= m <= 59:
+            return HOUR_QUESTION
+        if clock or h >= 13 or h == 0:
+            return h, m
+        if h == 7 and not (am or pm):
+            return "בשבע בבוקר או בערב?"
+        if pm and h < 12 or (not am and not pm and h <= 6):
+            h += 12
+        return h, m
+    return None
+
+
+def parse_when(text: str, now: datetime) -> tuple[datetime | None, str | None]:
+    """(UTC datetime, None), (None, ONE question) when something is missing or unclear, or (None, None) when the text names no moment."""
+    toks = tokens(text)
+    local_now = to_local(now)
+    day = None
+    for i, t in enumerate(toks):
+        if t == "מחרתיים":
+            day = 2
+        elif t == "מחר":
+            day = 1
+        elif t == "היום":
+            day = 0
+        elif t in ("יום", "ביום") and i + 1 < len(toks) and toks[i + 1] in WEEKDAYS:
+            day = (WEEKDAYS[toks[i + 1]] - local_now.weekday()) % 7 or 7  # the next such day, never today
+        if day is not None:
+            break
+    at = find_time(toks)
+    if isinstance(at, str):
+        return None, at
+    if day is None and at is None:
+        return None, None
+    if day is None:
+        return None, DAY_QUESTION
+    if at is None:
+        return None, HOUR_QUESTION
+    utc = from_local(datetime.combine(local_now.date() + timedelta(days=day), time(*at)))
+    if utc is None or utc <= now:
+        return None, "המועד כבר עבר או אינו קיים. מתי?"
+    return utc, None
+
+
+# ---- delays ----
+LATE = {"מאחר", "מאחרת", "אאחר", "איחור", "מתאחר", "מתאחרת", "לאחר"}
+
+
+def bn(tok: str) -> str:
+    """A number word without a leading ב or ו."""
+    return norm(tok[1:] if tok.startswith("ב") and tok[1:] in W else tok)
+
+
+def parse_delay(text: str) -> int | None:
+    """Minutes of lateness ("אני מאחר ברבע שעה" = 15) or None when no delay is stated."""
+    toks = tokens(text)
+    if not LATE & set(toks):
+        return None
+    for i, t in enumerate(toks):
+        b = t[1:] if t.startswith("ב") and t not in ("בשעה",) else t
+        if b == "רבע" and toks[i + 1:i + 2] == ["שעה"]:
+            return 15
+        if b == "חצי" and toks[i + 1:i + 2] == ["שעה"]:
+            return 30
+        if b == "שלושת" and toks[i + 1:i + 3] == ["רבעי", "שעה"]:
+            return 45
+        if t in ("שעה", "בשעה") and (i + 1 >= len(toks) or not (norm(toks[i + 1]) in W or toks[i + 1].isdigit())) and toks[i - 1:i] != ["רבע"]:
+            return 60
+        if b == "שעתיים":
+            return 120
+        if t in ("דקות", "דקה", "שעות") and i:
+            j = i - 1
+            while j > 0 and bn(toks[j - 1]) in W:
+                j -= 1
+            first = toks[j]
+            n = int(first) if first.isdigit() and j == i - 1 else number([bn(x) for x in toks[j:i]])
+            if n is not None and 0 < n <= 720:
+                return n * (60 if t == "שעות" else 1)
+    return None
