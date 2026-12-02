@@ -221,3 +221,23 @@
 - עודכן: ` backend/tests/test_permissions.py `
 - נוסף: ` supabase/migrations/20261201090000_google_calendar.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+## [2026-12-02 11:41] feature/focused-voice-ux
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:00] feature/focused-voice-ux
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:05] feature/focused-voice-ux
+- עודכן: ` docs/P4B_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
