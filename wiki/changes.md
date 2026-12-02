@@ -358,3 +358,7 @@
 - נוסף: ` docs/P5_PLAN.md `
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:08] feature/p5-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/log.md `
