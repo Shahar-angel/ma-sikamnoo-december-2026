@@ -215,3 +215,13 @@
 - עודכן: ` docs/PRD.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:05] feature/focused-voice-ux
+- עודכן: ` docs/P4B_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
