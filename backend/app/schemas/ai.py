@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.models.ai import AiTask
 from app.schemas.base import Block, In
@@ -151,6 +151,15 @@ class LookupData(Strict):
     candidates: list[Match] = Field(default=[], max_length=5)
     question: str | None = Field(default=None, max_length=300)
     source: Source = "ai_extracted"
+    intent: Literal["status", "history", "period_sum", "last_job"] = "status"
+    period: dict[str, str] | None = None  # {"from", "to"}: UTC instants, "to" exclusive
+
+    @field_validator("period")
+    @classmethod
+    def _period(cls, v):
+        if v is not None and (set(v) != {"from", "to"} or not datetime.fromisoformat(v["from"].replace("Z", "+00:00")) < datetime.fromisoformat(v["to"].replace("Z", "+00:00"))):
+            raise ValueError("period")
+        return v
 
 
 DATA: dict[AiTask, type[Strict]] = {

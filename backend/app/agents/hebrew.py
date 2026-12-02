@@ -284,3 +284,65 @@ def parse_delay(text: str) -> int | None:
             if n is not None and 0 < n <= 720:
                 return n * (60 if t == "שעות" else 1)
     return None
+
+
+# ---- periods (customer history) ----
+MAX_RANGE_DAYS = 3660  # 10 years; the history route refuses more
+_HE = r"(?<![֐-׿])"
+_NHE = r"(?![֐-׿])"
+_DATE = r"([0-9]{1,2})[./]([0-9]{1,2})(?:[./]([0-9]{2,4}))?"
+RANGE = re.compile(_HE + r"מ-?\s*" + _DATE + r"\s+(?:ו?עד)\s*-?\s*" + _DATE)
+YEAR_NUM = re.compile(_HE + r"בשנת\s+(20\d\d)" + _NHE)
+LAST_N = re.compile(_HE + r"ב(\S+)\s+(החודשים|השבועות|הימים)\s+האחרונים" + _NHE)
+NAMED = [(re.compile(_HE + p + _NHE), k) for p, k in (
+    (r"(?:ב)?שנה שעברה", "last_year"), (r"(?:ב)?חודש שעבר", "last_month"), (r"(?:ב)?שבוע שעבר", "last_week"),
+    ("השנה", "year"), ("החודש", "month"), ("השבוע", "week"))]
+PERIOD_ASK = "לאיזו תקופה? למשל: השנה, החודש, בשנה שעברה או מ-1.3 עד 31.5"
+
+
+def _add_months(d: date, n: int) -> date:
+    y, mo = divmod(d.year * 12 + d.month - 1 + n, 12)
+    last = (date(y + (mo + 1) // 12, (mo + 1) % 12 + 1, 1) - timedelta(days=1)).day
+    return date(y, mo + 1, min(d.day, last))
+
+
+def _utc_day(d: date) -> datetime:
+    return from_local(datetime.combine(d, time(0, 0)))  # midnight always exists in Israel (the clocks move at 02:00)
+
+
+def _range(a: date, b: date) -> tuple[datetime, datetime]:
+    """Whole local days [a, b) as UTC instants."""
+    return _utc_day(a), _utc_day(b)
+
+
+def period(text: str, now: datetime) -> tuple[tuple[datetime, datetime] | None, str | None, str]:
+    """A period named in the text -> (range [from, to) in UTC | None, ONE question | None, the text without the period words).
+    "to" is exclusive; a written end date ("עד 31.5") is included, so its range ends at the start of the next day."""
+    today = to_local(now).date()
+    if m := RANGE.search(text):
+        y = lambda s: today.year if s is None else int(s) + (2000 if len(s) <= 2 else 0)
+        try:
+            a, b = date(y(m[3]), int(m[2]), int(m[1])), date(y(m[6]), int(m[5]), int(m[4])) + timedelta(days=1)
+        except (ValueError, OverflowError):
+            return None, "התאריכים אינם תקינים. מה הטווח?", text
+        if not (2000 <= a.year <= 2099 and b.year <= 2100) or not a < b or (b - a).days > MAX_RANGE_DAYS:
+            return None, "הטווח אינו תקין (עד עשר שנים, ומהמוקדם למאוחר). מה הטווח?", text
+        return _range(a, b), None, RANGE.sub(" ", text, 1)
+    if m := YEAR_NUM.search(text):
+        return _range(date(int(m[1]), 1, 1), date(int(m[1]) + 1, 1, 1)), None, YEAR_NUM.sub(" ", text, 1)
+    if m := LAST_N.search(text):
+        n = int(m[1]) if m[1].isascii() and m[1].isdigit() else number([bn(m[1])])
+        unit = m[2]
+        if not n or n > (120 if unit == "החודשים" else 520 if unit == "השבועות" else 3660):
+            return None, "לא הבנתי כמה זמן אחורה. מה התקופה?", text
+        start = _add_months(today, -n) if unit == "החודשים" else today - timedelta(days=n * (7 if unit == "השבועות" else 1))
+        return _range(start, today + timedelta(days=1)), None, LAST_N.sub(" ", text, 1)
+    wk = today - timedelta(days=(today.weekday() + 1) % 7)  # the week starts on Sunday
+    first_of_month = today.replace(day=1)
+    spans = {"year": (date(today.year, 1, 1), date(today.year + 1, 1, 1)), "last_year": (date(today.year - 1, 1, 1), date(today.year, 1, 1)),
+             "month": (first_of_month, _add_months(first_of_month, 1)), "last_month": (_add_months(first_of_month, -1), first_of_month),
+             "week": (wk, wk + timedelta(days=7)), "last_week": (wk - timedelta(days=7), wk)}
+    for rx, kind in NAMED:
+        if rx.search(text):
+            return _range(*spans[kind]), None, rx.sub(" ", text, 1)
+    return None, None, text

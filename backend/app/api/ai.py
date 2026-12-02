@@ -80,7 +80,8 @@ async def completion(work_order_id: UUID, body: VoiceIn, request: Request, user:
 
 @router.post("/ai/lookup", response_model=TaskOut, status_code=201)
 async def lookup(body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
-    return await ai.run_task(request, sb, user, AiTask.lookup, None, f"text:{len(body.text)}", {"text": body.text}, lambda d: voice.enrich_lookup(sb, d))
+    return await ai.run_task(request, sb, user, AiTask.lookup, None, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()},
+                             lambda d: voice.enrich_lookup(sb, d))
 
 
 @router.post("/attachments/{attachment_id}/transcribe", response_model=TaskOut, status_code=201)
