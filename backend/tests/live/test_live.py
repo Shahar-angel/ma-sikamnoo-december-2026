@@ -34,13 +34,16 @@ def app_client():
 
 
 @pytest.fixture  # fresh users per test: the stories search by name ("דנה"), so earlier tests' customers must not be visible
-def users():
+def users(app_client):
     url = os.environ["SUPABASE_URL"].rstrip("/")
     if urlparse(url).hostname != f"{DEV_REF}.supabase.co":  # these tests write rows that cannot be deleted
         pytest.fail("refused: SUPABASE_URL is not the DEV project", pytrace=False)
     key, secret = os.environ["SUPABASE_PUBLISHABLE_KEY"], os.environ["SUPABASE_SECRET_KEY"]
     with httpx.Client(timeout=15) as c:
-        return create_user(c, url, key, secret), create_user(c, url, key, secret)
+        pair = create_user(c, url, key, secret), create_user(c, url, key, secret)
+    for headers, name in zip(pair, ("Live Test A", "Live Test B")):  # every story needs a profile before its first customer
+        ok(app_client.put(f"{API}/profile", json={"full_name": name}, headers=headers), 200, "profile")
+    return pair
 
 
 def ok(r, status, step):

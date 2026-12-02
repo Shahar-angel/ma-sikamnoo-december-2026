@@ -322,3 +322,7 @@
 - עודכן: ` backend/run_live_tests.py `
 - עודכן: ` backend/tests/live/test_live.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:37] feature/live-fresh-users
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
