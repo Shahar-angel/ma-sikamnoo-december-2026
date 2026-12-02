@@ -205,6 +205,22 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
 
+## [2026-12-02 12:20] feature/p4b-google
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/api/calendar.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/audit.py `
+- נוסף: ` backend/app/services/calendar_sync.py `
+- נוסף: ` backend/app/services/google_calendar.py `
+- עודכן: ` backend/app/services/supabase.py `
+- נוסף: ` backend/run_calendar.py `
+- נוסף: ` backend/tests/fake_google.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_calendar.py `
+- עודכן: ` backend/tests/test_permissions.py `
+- נוסף: ` supabase/migrations/20261201090000_google_calendar.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
 ## [2026-12-02 11:41] feature/focused-voice-ux
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
@@ -223,5 +239,23 @@
 - עודכן: ` docs/UX.md `
 - עודכן: ` docs/status.html `
 - עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:21] feature/p4b-google
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-02 12:29] feature/home-wording
+- עודכן: ` docs/UX.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `

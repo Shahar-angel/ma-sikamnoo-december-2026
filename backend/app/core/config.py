@@ -20,6 +20,15 @@ class Settings:
     ai_engine: str = "mock"
     messaging: str = "simulated"  # the only sender until a provider is chosen; anything else fails at startup
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
+    # Google Calendar: all four blank = the feature is off. TOKEN_ENCRYPTION_KEY: Fernet keys, comma separated, the first encrypts.
+    google_client_id: str = ""
+    google_client_secret: str = field(default="", repr=False)
+    google_redirect_uri: str = ""
+    token_encryption_key: str = field(default="", repr=False)
+
+    @property
+    def calendar_enabled(self) -> bool:
+        return all((self.google_client_id, self.google_client_secret, self.google_redirect_uri, self.token_encryption_key))
 
     @property
     def auth_url(self) -> str:
@@ -52,7 +61,23 @@ class Settings:
         days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
+        g = {n: env.get(n, "").strip() for n in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "TOKEN_ENCRYPTION_KEY")}
+        if any(g.values()):
+            missing = [n for n, v in g.items() if not v]
+            if missing:
+                raise RuntimeError("Google Calendar settings are incomplete, missing " + ", ".join(missing))  # names only
+            ru = urlparse(g["GOOGLE_REDIRECT_URI"])
+            if (ru.scheme not in ("http", "https") or not ru.hostname or ru.fragment or ru.query or ru.username or ru.password
+                    or (ru.scheme == "http" and ru.hostname not in ("localhost", "127.0.0.1"))):
+                raise RuntimeError("GOOGLE_REDIRECT_URI must be https (http only for localhost), without query or fragment")
+            from app.services.google_calendar import Vault  # validates the keys: a bad key stops the start, never a request
+            try:
+                Vault(g["TOKEN_ENCRYPTION_KEY"])
+            except ValueError:
+                raise RuntimeError("TOKEN_ENCRYPTION_KEY must be Fernet keys, comma separated")
         return cls(
+            google_client_id=g["GOOGLE_CLIENT_ID"], google_client_secret=g["GOOGLE_CLIENT_SECRET"],
+            google_redirect_uri=g["GOOGLE_REDIRECT_URI"], token_encryption_key=g["TOKEN_ENCRYPTION_KEY"],
             supabase_url=url,
             publishable_key=need("SUPABASE_PUBLISHABLE_KEY"),
             secret_key=env.get("SUPABASE_SECRET_KEY", ""),

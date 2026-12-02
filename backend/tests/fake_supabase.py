@@ -17,10 +17,14 @@ UID = r"[0-9a-f-]{36}"
 MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "audio/webm", "audio/wav", "audio/ogg", "application/pdf"}
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
-       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders"}}
+       "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs",
+       "calendar_connections", "calendar_oauth_states", "calendar_jobs"}
+CAL_FNS = {"create_calendar_state", "consume_calendar_state", "save_calendar_connection", "get_calendar_connection", "set_calendar_state",
+           "disconnect_calendar", "claim_calendar_jobs", "finish_calendar_job"}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
-           "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"}}  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
+           "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
+           "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "phone", "business_name"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
@@ -233,6 +237,8 @@ class FakeSupabase:
             return self.ok(200, self.claim_reminders(body["p_limit"]))
         if role == "service" and fn == "finish_reminder":
             return self.ok(200, self.finish_reminder(body))
+        if role == "service" and fn in CAL_FNS:
+            return self.ok(200, getattr(self, "rpc_" + fn)(body))
         if fn != "apply_preapproved_change" or role != "service":
             raise Err(403, "42501")
         c = self.by_id("change_requests", body["p_change_id"])
@@ -273,12 +279,15 @@ class FakeSupabase:
             return httpx.Response(405)
         if role == "user" and op not in GRANTS.get(table, set()):
             raise Err(403, "42501")
-        if role == "service" and table in ("reminders", "appointment_reminder_prefs"):
+        if role == "service" and table in ("reminders", "appointment_reminder_prefs", "calendar_connections", "calendar_oauth_states", "calendar_jobs"):
             raise Err(403, "42501")  # no table privilege at all: only claim_reminders / finish_reminder
         if table == "appointment_events" and op != "select":
             raise Err(403, "42501")  # written by the trigger only
         owner_col = "id" if table == "profiles" else "owner_id"
         visible = self.tables[table] if role == "service" or table == "app_settings" else [r for r in self.tables[table] if r[owner_col] == sub]
+        if op == "select" and table == "calendar_connections" and not set(params.get("select", "token_encrypted").split(",")) <= {
+                "owner_id", "status", "connected_at", "last_error"}:
+            raise Err(403, "42501")  # column grant: the token is never selectable by a user
         if op == "select":
             rows = self.page(self.filter(visible, params), params)
             cols = params.get("select", "")
@@ -751,6 +760,7 @@ class FakeSupabase:
                    else "customer_approved" if action == "confirmed" else "original", f"appointment {new['id']} v{new['version']}")
         if old is not None:
             self.appt_reminders(new)
+        self.cal_enqueue(new, "delete" if new["status"] in ("cancelled", "declined") else "upsert")
 
     # ---- reminders: the appointment_reminders trigger, claim_reminders and finish_reminder (a port, one connection) ----
     def new_appointment_reminder_prefs(self, row, role, sub):
@@ -768,10 +778,17 @@ class FakeSupabase:
         self.tables["appointment_reminder_prefs"].append(row)  # the trigger reads it
         self.enqueue_times(a, row)
         self.tables["appointment_reminder_prefs"].remove(row)  # post() appends it again
+        self.cal_prefs(a)
 
     def upd_appointment_reminder_prefs(self, new, old):
         if not isinstance(new["day_before"], bool) or (new["hours_before"] is not None and not 1 <= new["hours_before"] <= 23):
             raise Err(400, "23514")
+        if (new["day_before"], new["hours_before"]) != (old["day_before"], old["hours_before"]):
+            self.cal_prefs(self.by_id("appointments", new["appointment_id"]))
+
+    def cal_prefs(self, a):
+        if a["status"] not in ("cancelled", "declined"):
+            self.cal_enqueue(a, "upsert")
 
     def _add_reminder(self, a, audience, channel, kind, send_at):
         key = (a["id"], a["version"], audience, channel, kind)
@@ -882,4 +899,158 @@ class FakeSupabase:
             r.update(status={"sent": "sent", "unknown": "unknown"}.get(b["p_result"], "failed"), finished_at=now(),
                      provider_message_id=b["p_provider_id"] if sent else None, error_code=None if sent else b["p_code"],
                      simulated=bool(b["p_simulated"]))
+        return True
+
+    # ---- calendar (round 4): a port of the migration's functions; one connection, so no locks ----
+    def cal_conn(self, owner):
+        return next((c for c in self.tables["calendar_connections"] if c["owner_id"] == owner), None)
+
+    def cal_enqueue(self, a, action):
+        c = self.cal_conn(a["owner_id"])
+        if not c:
+            return  # any connection counts: the claim skips a broken one
+        for j in self.tables["calendar_jobs"]:
+            if j["appointment_id"] == a["id"] and j["status"] == "pending":
+                j.update(status="superseded", finished_at=now(), error_code="stale")
+        self.tables["calendar_jobs"].append({
+            "id": str(uuid.uuid4()), "owner_id": a["owner_id"], "work_order_id": a["work_order_id"], "appointment_id": a["id"],
+            "appointment_version": a["version"], "action": action, "status": "pending", "attempts": 0, "next_attempt_at": now(),
+            "claimed_at": None, "finished_at": None, "error_code": None, "created_at": now()})
+
+    def cal_backfill(self, owner):
+        rows = sorted((a for a in self.tables["appointments"] if a["owner_id"] == owner and _dt(a["starts_at"]) > datetime.now(timezone.utc)
+                       and a["status"] in ("proposed", "confirmed", "change_requested")), key=lambda a: (a["starts_at"], a["id"]))[:500]
+        for a in rows:
+            self.cal_enqueue(a, "upsert")
+        for a in self.tables["appointments"]:
+            last = [j for j in self.tables["calendar_jobs"] if j["appointment_id"] == a["id"]][-1:]
+            if (a["owner_id"] == owner and _dt(a["starts_at"]) > datetime.now(timezone.utc) and a["status"] in ("cancelled", "declined")
+                    and last and (last[0]["status"], last[0]["error_code"]) == ("skipped", "reconnect")):
+                self.cal_enqueue(a, "delete")
+
+    def rpc_create_calendar_state(self, b):
+        st = self.tables["calendar_oauth_states"]
+        t = datetime.now(timezone.utc)
+        mine = [x for x in st if x["owner_id"] == b["p_owner"] and not x["used_at"] and _dt(x["expires_at"]) > t]
+        st[:] = [x for x in st if x["owner_id"] != b["p_owner"] or x in mine]
+        for x in sorted(mine, key=lambda x: x["created_at"], reverse=True)[3:]:
+            st.remove(x)
+        if not re.fullmatch("[0-9a-f]{64}", b["p_hash"]):
+            raise Err(400, "23514")
+        st.append({"state_hash": b["p_hash"], "owner_id": b["p_owner"], "verifier_encrypted": b["p_verifier"], "created_at": now(),
+                   "expires_at": _iso(t + timedelta(minutes=10)), "used_at": None})
+        return True
+
+    def rpc_consume_calendar_state(self, b):
+        t = datetime.now(timezone.utc)
+        for x in self.tables["calendar_oauth_states"]:
+            if x["state_hash"] == b["p_hash"] and x["owner_id"] == b["p_owner"] and not x["used_at"] and _dt(x["expires_at"]) > t:
+                x["used_at"] = now()
+                return [{"verifier_encrypted": x["verifier_encrypted"]}]
+        return []
+
+    def rpc_save_calendar_connection(self, b):
+        if not any(p["id"] == b["p_owner"] for p in self.tables["profiles"]):
+            raise Err(409, "23503")
+        if len(b["p_token"]) < 20:
+            raise Err(400, "23514")
+        c = self.cal_conn(b["p_owner"])
+        if c is None:
+            c = {"owner_id": b["p_owner"]}
+            self.tables["calendar_connections"].append(c)
+        c.update(status="active", token_encrypted=b["p_token"], calendar_id=b["p_calendar_id"], connected_at=now(), updated_at=now(), last_error=None)
+        self.cal_backfill(b["p_owner"])
+        return True
+
+    def rpc_get_calendar_connection(self, b):
+        c = self.cal_conn(b["p_owner"])
+        return [{k: c[k] for k in ("status", "token_encrypted", "calendar_id")}] if c else []
+
+    def rpc_set_calendar_state(self, b):
+        c = self.cal_conn(b["p_owner"])
+        if b["p_status"] not in (None, "active", "needs_reconnect"):
+            raise Err(400, "22023")
+        if c is None:
+            return False
+        old = c["calendar_id"]
+        c["calendar_id"] = b["p_calendar_id"] or c["calendar_id"]
+        c["status"] = b["p_status"] or c["status"]
+        c["token_encrypted"] = b["p_token"] or c["token_encrypted"]
+        c["last_error"] = None if b["p_status"] == "active" else b["p_code"] or c["last_error"]
+        c["updated_at"] = now()
+        if c["status"] == "needs_reconnect":
+            for j in self.tables["calendar_jobs"]:
+                if j["owner_id"] == b["p_owner"] and j["status"] == "pending":
+                    j.update(status="skipped", finished_at=now(), error_code="reconnect")
+        elif b["p_calendar_id"] and b["p_calendar_id"] != old:
+            self.cal_backfill(b["p_owner"])
+        return True
+
+    def rpc_disconnect_calendar(self, b):
+        c = self.cal_conn(b["p_owner"])
+        if c:
+            self.tables["calendar_connections"].remove(c)
+        for j in self.tables["calendar_jobs"]:
+            if j["owner_id"] == b["p_owner"] and j["status"] == "pending":
+                j.update(status="skipped", finished_at=now(), error_code="disconnected")
+        self.tables["calendar_oauth_states"][:] = [x for x in self.tables["calendar_oauth_states"] if x["owner_id"] != b["p_owner"]]
+        return c is not None
+
+    def rpc_claim_calendar_jobs(self, b):
+        limit = min(max(b["p_limit"] if isinstance(b["p_limit"], int) else 1, 1), 100)
+        t = datetime.now(timezone.utc)
+        jobs = self.tables["calendar_jobs"]
+        for j in jobs:
+            if j["status"] == "running" and _dt(j["claimed_at"]) < t - timedelta(minutes=15):
+                a = self.by_id("appointments", j["appointment_id"])
+                if j["appointment_version"] != a["version"] or any(y["appointment_id"] == j["appointment_id"] and y["status"] == "pending" for y in jobs):
+                    j.update(status="superseded", finished_at=now(), error_code="stale")
+                elif j["attempts"] >= 5:
+                    j.update(status="failed", finished_at=now(), error_code="lost")
+                else:
+                    j.update(status="pending", claimed_at=None, next_attempt_at=now(), error_code="lost")
+        out = []
+        for j in sorted((j for j in jobs if j["status"] == "pending" and _dt(j["next_attempt_at"]) <= t), key=lambda j: (j["next_attempt_at"], j["id"]))[:200]:
+            if any(y["appointment_id"] == j["appointment_id"] and y["status"] == "running" for y in jobs):
+                continue
+            a = self.by_id("appointments", j["appointment_id"])
+            wo = self.by_id("work_orders", a["work_order_id"])
+            cu = self.by_id("customers", wo["customer_id"])
+            cc = self.cal_conn(j["owner_id"])
+            prefs = next((p for p in self.tables["appointment_reminder_prefs"] if p["appointment_id"] == a["id"]), None)
+            code = ("stale" if j["appointment_version"] != a["version"] else "no_connection" if cc is None else "reconnect" if cc["status"] != "active"
+                    else "no_calendar" if not cc["calendar_id"] else None)
+            if code:
+                j.update(status="superseded" if code == "stale" else "skipped", error_code=code, finished_at=now())
+                continue
+            j.update(status="running", attempts=j["attempts"] + 1, claimed_at=now())
+            out.append({"id": j["id"], "action": j["action"], "attempts": j["attempts"], "owner_id": j["owner_id"], "appointment_id": a["id"],
+                        "appointment_version": j["appointment_version"], "appointment_kind": a["kind"], "appointment_status": a["status"],
+                        "starts_at": a["starts_at"], "duration_minutes": a["duration_minutes"], "location": a["location"],
+                        "customer_name": cu["full_name"], "customer_phone": cu["phone"],
+                        "day_before": prefs["day_before"] if prefs else True, "hours_before": prefs["hours_before"] if prefs else 3,
+                        "calendar_id": cc["calendar_id"], "token_encrypted": cc["token_encrypted"]})
+            if len(out) >= limit:
+                break
+        return out
+
+    def rpc_finish_calendar_job(self, b):
+        if b["p_result"] not in ("done", "retry", "failed", "skipped"):
+            raise Err(400, "22023")
+        if b["p_code"] is not None and not re.fullmatch("[a-z0-9_]{1,40}", b["p_code"]):
+            raise Err(400, "23514")
+        jobs = self.tables["calendar_jobs"]
+        j = self.by_id("calendar_jobs", b["p_id"])
+        if not j or j["status"] != "running":
+            return False
+        a = self.by_id("appointments", j["appointment_id"])
+        old = a["version"] != j["appointment_version"] or any(y["appointment_id"] == j["appointment_id"] and y["status"] == "pending" for y in jobs)
+        if b["p_result"] == "retry" and old:
+            j.update(status="superseded", finished_at=now(), error_code="stale")
+        elif b["p_result"] == "retry" and j["attempts"] < 5:
+            j.update(status="pending", claimed_at=None, error_code=b["p_code"],
+                     next_attempt_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=2 ** j["attempts"])))
+        else:
+            j.update(status={"done": "done", "skipped": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
+                     error_code=None if b["p_result"] == "done" else b["p_code"])
         return True

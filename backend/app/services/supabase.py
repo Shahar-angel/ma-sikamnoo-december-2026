@@ -169,7 +169,7 @@ class SupabaseFactory:
         return Supabase(self.http, self.s.supabase_url, self.s.publishable_key, jwt)
 
     def service(self) -> Supabase:
-        """Only services/portal, permissions, audit and reminders may call this. Never falls back to the publishable key."""
+        """Only services/portal, permissions, audit, reminders and calendar_sync may call this. Never falls back to the publishable key."""
         if not self.s.secret_key:
             raise UNAVAILABLE
         return Supabase(self.http, self.s.supabase_url, self.s.secret_key)

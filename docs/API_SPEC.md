@@ -97,11 +97,16 @@
 - `PUT /appointments/{id}/reminders` `{day_before, hours_before: 1..23|null}`.
 - אין נתיב ששולח. `backend/run_reminders.py` הוא משימה מתוזמנת. `MESSAGING=simulated` בלבד.
 
+## Google Calendar (P4b סבב 4)
+
+- `POST /calendar/google/start` ← `{auth_url}`; `POST /calendar/google/callback` `{code, state}` (דף ההפניה בפרונטאנד: `Referrer-Policy: no-referrer`, ומוחק `code` ו-`state` מהכתובת מיד).
+- `GET /calendar/google` ← `{configured, connected, status, connected_at}`; `DELETE /calendar/google`: ניתוק, עובד גם כשהתכונה כבויה.
+- בלי הגדרות: 503 `calendar_unavailable`. הסנכרון ב-`backend/run_calendar.py`, משימה מתוזמנת; אין נתיב שכותב ליומן.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |
 |---|---|---|
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
-| POST / DELETE | `/calendar/google` | חיבור וניתוק Google Calendar |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
