@@ -254,3 +254,8 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-02 12:29] feature/home-wording
+- עודכן: ` docs/UX.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
