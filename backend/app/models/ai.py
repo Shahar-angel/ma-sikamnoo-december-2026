@@ -20,3 +20,8 @@ class AiTask(StrEnum):
     approval_request = "approval_request"
     completion_summary = "completion_summary"
     transcribe = "transcribe"
+    estimate = "estimate"  # voice (round 5): proposals only
+    change = "change"
+    reschedule = "reschedule"
+    completion = "completion"
+    lookup = "lookup"

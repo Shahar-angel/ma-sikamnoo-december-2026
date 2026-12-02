@@ -33,14 +33,17 @@ def app_client():
         yield c
 
 
-@pytest.fixture(scope="module")
-def users():
+@pytest.fixture  # fresh users per test: the stories search by name ("דנה"), so earlier tests' customers must not be visible
+def users(app_client):
     url = os.environ["SUPABASE_URL"].rstrip("/")
     if urlparse(url).hostname != f"{DEV_REF}.supabase.co":  # these tests write rows that cannot be deleted
         pytest.fail("refused: SUPABASE_URL is not the DEV project", pytrace=False)
     key, secret = os.environ["SUPABASE_PUBLISHABLE_KEY"], os.environ["SUPABASE_SECRET_KEY"]
     with httpx.Client(timeout=15) as c:
-        return create_user(c, url, key, secret), create_user(c, url, key, secret)
+        pair = create_user(c, url, key, secret), create_user(c, url, key, secret)
+    for headers, name in zip(pair, ("Live Test A", "Live Test B")):  # every story needs a profile before its first customer
+        ok(app_client.put(f"{API}/profile", json={"full_name": name}, headers=headers), 200, "profile")
+    return pair
 
 
 def ok(r, status, step):
@@ -142,3 +145,11 @@ def test_customer_round_flow(app_client, users):
     from tests.customer_flow import customer_story
     a, b = users
     customer_story(app_client, a, b, ok, secrets.token_hex(4))
+
+
+def test_voice_round_flow(app_client, users):
+    """Round 5 (voice, simulated, the mock engine) by the same two users: the demo's sentences become proposals, every confirm returns
+    a prefill, and the normal routes accept it unchanged. Needs VAT 18.00 on DEV. Creates its own customers named דנה."""
+    from tests.voice_flow import voice_story
+    a, b = users
+    voice_story(app_client, a, b, ok)

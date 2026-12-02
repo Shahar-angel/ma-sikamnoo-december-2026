@@ -2048,9 +2048,15 @@ test('search_customers: runs under RLS as the caller, another owner\'s identical
 test('search_customers: active work first, then the most recent activity, at most 10, the newest unfinished job is the active one', async () => {
   const ids = []
   for (let i = 0; i < 12; i++) ids.push(await cust(A, `סדר ORDERX ${String(i).padStart(2, '0')}`))
-  const mk = async (c, status, title) => (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,$3,$4) returning id`, [A, c, title, status]))[0].id
+  // the customers can share a millisecond with the jobs below: make them clearly older (the trigger would reset updated_at)
+  await db.exec(`set session_replication_role = replica`)
+  try { await db.query(`update customers set updated_at = updated_at - interval '1 hour' where id = any($1::uuid[])`, [ids]) }
+  finally { await db.exec(`set session_replication_role = default`) }
+  const mk =async (c, status, title) => (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,$3,$4) returning id`, [A, c, title, status]))[0].id
   await mk(ids[3], 'completed', 'גמור'); await mk(ids[3], 'closed', 'סגור')
-  await mk(ids[7], 'open', 'ישן'); const newer = await mk(ids[7], 'in_progress', 'חדש')
+  const older = await mk(ids[7], 'open', 'ישן'); const newer = await mk(ids[7], 'in_progress', 'חדש')
+  // both can land in the same millisecond: make "older" really older, or the tie is broken by the random id
+  await db.query(`update work_orders set created_at = created_at - interval '1 minute' where id = $1`, [older])
   await mk(ids[9], 'draft', 'טיוטה') // a draft is neither completed nor closed
   const rows = await pro(A, `select * from search_customers('ORDERX')`)
   assert.equal(rows.length, 10)

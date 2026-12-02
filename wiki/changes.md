@@ -289,3 +289,67 @@
 - עודכן: ` docs/PHASES.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:01] feature/p4b-voice
+- נוסף: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/models/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai.py `
+- נוסף: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_hebrew.py `
+- נוסף: ` backend/tests/test_voice.py `
+- נוסף: ` backend/tests/voice_flow.py `
+- עודכן: ` supabase/tests/db.test.mjs `
+
+## [2026-12-02 14:01] feature/p4b-voice
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-02 14:17] feature/robust-timing-test
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:34] feature/live-fresh-users
+- עודכן: ` backend/run_live_tests.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:37] feature/live-fresh-users
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:42] feature/live-fresh-users
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:51] feature/readme
+- עודכן: ` .githooks/pre-commit `
+- נוסף: ` .githooks/update-readme.mjs `
+- נוסף: ` .githooks/update-readme.test.mjs `
+- עודכן: ` README.md `
+- עודכן: ` docs/PHASES.md `
+- נוסף: ` docs/images/1-yossi-agent.png `
+- נוסף: ` docs/images/2-dana-estimate.png `
+- נוסף: ` docs/images/3-dana-overrun-update.png `
+- נוסף: ` docs/images/4-final-bill.png `
+- נוסף: ` docs/images/5-yossi-home.png `
+- נוסף: ` docs/images/6-customer-card.png `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 17:12] feature/readme
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` README.md `
+
+## [2026-12-02 17:14] feature/log-readme-fix
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

@@ -42,7 +42,7 @@ def main() -> int:
     os.environ["LIVE_SUPABASE"] = "1"
     import pytest
     os.chdir(here)
-    return pytest.main(["tests/live", "-q", "-rs", "--tb=line", "--assert=plain", "-p", "no:cacheprovider"])
+    return pytest.main(["tests/live", "-q", "-rsf", "--tb=line", "--assert=plain", "-p", "no:cacheprovider"])
 
 
 if __name__ == "__main__":

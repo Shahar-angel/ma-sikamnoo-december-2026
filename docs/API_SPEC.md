@@ -34,7 +34,7 @@
 
 ## AI – כותב ל-`ai_tasks` בלבד
 
-מנוע אחד מאחורי ממשק (`app/agents`): `AI_ENGINE=mock` (ברירת מחדל), כל פלט מסומן `"engine": "mock"`; ערך אחר מפיל את ההפעלה ("לא זמין עד שלב 6"). ה-mock לא ממציא מחיר: סכום מופיע רק אם הוא כתוב בטקסט הקלט. כל פלט עובר סכימה (Pydantic); פלט לא תקין ← `status: failed`, בלי תוצאה. ביטחון מתחת ל-0.5 ← `needs_clarification` עם `result.question` ובלי נתונים (לא מנחשים). כל פריט מסומן `source`: `original` / `ai_extracted` / `ai_inference`. טקסט קלט עד 5000 תווים, הערות עד 2000. הטקסט עצמו לא נשמר ב-`ai_tasks`. תשובה: `{id, task_type, work_order_id, status, confidence, result: {engine, question, data}, created_at}`.
+מנוע אחד מאחורי ממשק (`app/agents`): `AI_ENGINE=mock` (ברירת מחדל), כל פלט מסומן `"engine": "mock"`; ערך אחר מפיל את ההפעלה ("לא זמין עד שלב 6"). ה-mock לא ממציא מחיר: סכום מופיע רק אם הוא כתוב בטקסט הקלט. כל פלט עובר סכימה (Pydantic); פלט לא תקין ← `status: failed`, בלי תוצאה. ביטחון מתחת ל-0.5 ← `needs_clarification` עם `result.question` ובלי נתונים (לא מנחשים). כל פריט מסומן `source`: `original` / `ai_extracted` / `ai_inference`. טקסט קלט עד 5000 תווים, הערות עד 2000. הטקסט המלא לא נשמר ב-`ai_tasks`; נשמרים רק השדות שההצעה צריכה (למשל תיאור תוספת), והתאמות לקוח רק כ-`{id, full_name, address}` בלי טלפון. תשובה: `{id, task_type, work_order_id, status, confidence, result: {engine, question, data}, created_at}`.
 
 | שיטה | נתיב | |
 |---|---|---|
@@ -108,6 +108,17 @@
 - `GET /customers?q=`: חיפוש בשם, טלפון (כל צורת כתיבה) או כתובת, 2 עד 60 תווים, עד 10, פעילים קודם. דרך הפונקציה `search_customers` (invoker, תחת RLS), בלי מסנן מטקסט חופשי. בלי `q`: הרשימה הרגילה.
 - `GET /customers/{id}/summary` ← `{customer, current_work{id,title,status,next_appointment,pending[],agreed_total}|null, previous_count}`. בלי סכומים של עבודות קודמות.
 - `GET /work-orders/{id}/bill` ובפורטל `bill`: `{lines, vat, estimate_total, changes[{description,amount,basis,decided_at}], total, visit_fee, summary_text, partial}`. `total` = `agreed_total`; תוספות שנדחו או ממתינות מופיעות בלי סיכום; הביקור בנפרד.
+
+## הסוכן הקולי (P4b סבב 5, הדמיה)
+
+כל אחד מחזיר הצעה ב-`ai_tasks`; `confirm` מחזיר `prefill` שהוא בדיוק גוף הבקשה של הנתיב הרגיל, ולא כותב דבר מחייב. ההכרעות (התאמת לקוח, כלל 30 הדקות, בתוך החריגה) נעשות בשרת ולא במנוע. טקסט עד 2000.
+
+- `/ai/propose-work-order` (מורחב): לקוח, בעיה, ביקור אבחון, `customer_matches` עד 3 ושאלה.
+- `/work-orders/{id}/ai/estimate`: פריטים, מע"מ, חריגה, `when`.
+- `/work-orders/{id}/ai/change`: תוספת ו-`within_overrun` / `needs_approval`.
+- `/appointments/{id}/ai/reschedule`: מועד חדש ו-`stays_confirmed` / `needs_customer_approval`; ה-`prefill` כולל `appointment_id` שהפרונטאנד מסיר לפני השליחה.
+- `/work-orders/{id}/ai/completion`: טיוטת סיכום.
+- `/ai/lookup`: מועמדים ושאלה; `confirm` מקבל `{customer_id}` מתוך המועמדים בלבד.
 
 ## P4b – מתוכנן, טרם מומש
 
