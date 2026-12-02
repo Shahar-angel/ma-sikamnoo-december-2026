@@ -1,0 +1,55 @@
+"""The itemised bill, built on the server only. One builder for the professional (RLS) and the portal (token scope):
+both pass rows already limited to what they may see, so the same figures reach both."""
+from uuid import UUID
+
+from app.models.records import AppointmentKind, AppointmentStatus, EventType, Status
+from app.services import ics
+from app.services.summary import CENT, d, summarize
+from app.services.supabase import Supabase, any_of, eq
+
+BASIS = {Status.pre_approved: "within_overrun", Status.approved: "approved", Status.rejected: "rejected", Status.pending: "pending"}
+BILLED = set(BASIS)  # the change statuses a bill lists; drafts and cancelled ones are not
+
+
+def money(v) -> str:
+    return str(d(v).quantize(CENT))
+
+
+def opt(v) -> str | None:
+    return None if v is None else money(v)
+
+
+def build(agreements: list[dict], changes: list[dict], appointments: list[dict], events: list[dict]) -> dict:
+    agr = next((a for a in agreements if a["status"] == Status.approved), None)
+    changes = [c for c in changes if c["status"] in BILLED]
+    lines, vat = [], None
+    if agr:
+        if agr.get("items") is not None:
+            lines = [{"kind": i["kind"], "description": i["description"], "amount": opt(i["amount"])} for i in agr["items"]]
+        else:  # legacy or net-only: one line (legacy rows carry subtotal = total and no VAT)
+            lines = [{"kind": "other", "description": agr["terms"], "amount": money(agr["subtotal"] if agr.get("subtotal") is not None else agr["total_amount"])}]
+        if agr.get("add_vat"):
+            vat = {"rate": money(agr["vat_rate"]), "amount": money(agr["vat_amount"])}
+    fees = [a for a in appointments if a["kind"] == AppointmentKind.diagnosis and a["status"] == AppointmentStatus.confirmed and a.get("fee_total") is not None]
+    fee = max(fees, key=lambda a: (ics.ts(a["starts_at"]), a["id"]), default=None)
+    done = max((e for e in events if e["event_type"] == EventType.completion_summary), key=lambda e: (e["created_at"], e["id"]), default=None)
+    return {
+        "lines": lines, "vat": vat, "estimate_total": opt(agr["total_amount"]) if agr else None,
+        "changes": [{"description": c["description"], "amount": money(c["additional_amount"]), "basis": BASIS[c["status"]],
+                     "decided_at": None if c["status"] == Status.pending else c["updated_at"]} for c in changes],
+        "total": money(summarize(agr, changes, [])["agreed_total"]),  # the same function as the work order summary
+        "visit_fee": None if fee is None else {"amount": money(fee["fee_total"]), "vat_included": bool(fee.get("add_vat")), "note": "separate"},
+        "summary_text": done["description"] if done else None,
+        "partial": bool(agr and agr.get("has_unknown")),
+    }
+
+
+async def load(sb: Supabase, work_order_id: UUID) -> dict:
+    """The professional's bill: only the columns and statuses it needs, paged until exhausted."""
+    s = {"work_order_id": eq(work_order_id), "order": "created_at.asc,id.asc"}
+    agreements = await sb.select("work_agreements", {**s, "status": eq(Status.approved), "limit": "1"})
+    changes = await sb.select_all("change_requests", {**s, "status": any_of(BILLED)})
+    appts = await sb.select_all("appointments", {**s, "kind": eq(AppointmentKind.diagnosis), "status": eq(AppointmentStatus.confirmed)})
+    events = await sb.select("work_events", {"work_order_id": eq(work_order_id), "event_type": eq(EventType.completion_summary),
+                                             "order": "created_at.desc,id.desc", "limit": "1"})
+    return build(agreements, changes, appts, events)

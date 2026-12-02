@@ -14,7 +14,8 @@ from app.models.records import AppointmentStatus as AS, EventType, Kind, Status,
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import check_future
 from app.services import audit, ics
-from app.services.summary import CENT, d, summarize
+from app.services.bill import build as build_bill, money as _money, opt as _opt
+from app.services.summary import summarize
 from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
 
 log = logging.getLogger("app")
@@ -104,14 +105,6 @@ async def _load(sv: Supabase, t: dict) -> dict:
     v["attachments"] = await sv.select_all("attachments", {**s, "order": "created_at.asc,id.asc"})
     v["events"] = await sv.select_all("work_events", {**s, "visibility": eq(Visibility.customer), "order": "created_at.asc,id.asc"})
     return v
-
-
-def _money(v) -> str:
-    return str(d(v).quantize(CENT))
-
-
-def _opt(v) -> str | None:
-    return None if v is None else _money(v)
 
 
 def _breakdown(r: dict) -> dict:
@@ -247,6 +240,7 @@ async def portal_view(request) -> dict:
     prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
     return {**shown(v), "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone")},
             "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
+            "bill": build_bill(v["agreements"], v["changes"], appts, v["events"]),
             "agreements": _items(Kind.agreement, v["agreements"], v),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),

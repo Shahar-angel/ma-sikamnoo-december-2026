@@ -391,12 +391,12 @@ test('positive path: every normal professional action still works', async () => 
   await pro(A, `update notifications set status='sent', sent_at=now() where id=$1`, [nt])
 })
 
-test('anon and authenticated can execute no public function; service_role only the three backend functions', async () => {
+test('anon can execute no public function; authenticated only search_customers; service_role only the backend functions', async () => {
   const q = role => db.query(
     `select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)
   assert.ok((await db.query(`select 1 from pg_proc where pronamespace = 'public'::regnamespace`)).rows.length > 5)
   assert.deepEqual((await q('anon')).rows, [])
-  assert.deepEqual((await q('authenticated')).rows, [])
+  assert.deepEqual((await q('authenticated')).rows.map(r => r.proname), CLIENT_FNS) // round 4b: the one client-executable function
   assert.deepEqual((await q('service_role')).rows.map(r => r.proname), SERVICE_FNS)
   await assert.rejects(pro(A, 'select public.set_updated_at()'), /permission denied/)
 })
@@ -409,6 +409,7 @@ const ins = async (table, obj) => {
 const J = JSON.stringify
 const SERVICE_FNS = ['apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
   'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state'] // round 3: two reminder functions; round 4: eight calendar functions
+const CLIENT_FNS = ['search_customers'] // round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
 const mkCh = (wo, extra = {}) => ins('change_requests', { owner_id: A, work_order_id: wo, description: 'תוספת', status: 'pending', ...extra })
@@ -677,10 +678,10 @@ test('customer updates: written once, never an approval, isolated, no client wri
   assert.equal(after[0].c, 'pre_approved')
 })
 
-test('no client-executable function after round 1', async () => {
+test('no client-executable function after round 1, except search_customers for authenticated', async () => {
   assert.deepEqual((await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
-    and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')
-      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname <> all ($1::text[])))`, [SERVICE_FNS])).rows, [])
+    and ((has_function_privilege('authenticated', p.oid, 'EXECUTE') and p.proname <> all ($2::text[])) or has_function_privilege('anon', p.oid, 'EXECUTE')
+      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname <> all ($1::text[])))`, [SERVICE_FNS, CLIENT_FNS])).rows, [])
   await denied(pro(A, 'select public.money_rules()'), /permission denied/)
 })
 
@@ -688,7 +689,7 @@ test('default privileges: no client function, service_role only the RPC, no dele
   const fn = async role => (await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
     and has_function_privilege('${role}', p.oid, 'EXECUTE') order by 1`)).rows.map(r => r.proname)
   assert.deepEqual(await fn('anon'), [])
-  assert.deepEqual(await fn('authenticated'), [])
+  assert.deepEqual(await fn('authenticated'), CLIENT_FNS)
   assert.deepEqual(await fn('service_role'), SERVICE_FNS)
   const tables = (await db.query(`select oid, relname from pg_class where relnamespace='public'::regnamespace and relkind='r'`)).rows
   assert.ok(tables.length >= 16)
@@ -1987,4 +1988,76 @@ test('calendar: changing the reminder settings queues an upsert, a no-op does no
   await cdrain()
   await pro(A, 'update appointment_reminder_prefs set hours_before=7 where appointment_id=$1', [a.id]).catch(() => {})
   assert.equal((await cpending(a.id)).length, 0)
+})
+
+// ---- P4b round 4b: search_customers ----
+test('search_customers: security invoker, fixed search path, executable by authenticated only', async () => {
+  const [f] = (await db.query(`select prosecdef, provolatile, proconfig, pg_get_function_identity_arguments(oid) a from pg_proc where proname='search_customers'`)).rows
+  assert.equal(f.prosecdef, false) // invoker: RLS applies as the caller
+  assert.equal(f.provolatile, 's')
+  assert.deepEqual(f.proconfig, ['search_path=""'])
+  assert.equal(f.a, 'p_q text')
+  for (const role of ['anon', 'service_role', 'public']) assert.equal((await db.query(`select has_function_privilege('${role}', 'public.search_customers(text)', 'EXECUTE') ok`)).rows[0].ok, false, role)
+  assert.equal((await db.query(`select has_function_privilege('authenticated', 'public.search_customers(text)', 'EXECUTE') ok`)).rows[0].ok, true)
+  await denied(as('anon', null, `select * from search_customers('דנה')`), /permission denied/)
+  await denied(svc(`select * from search_customers('דנה')`), /permission denied/)
+})
+
+const cust = (owner, name, phone = '050-111-2222', address = 'רחוב 1') =>
+  pro(owner, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,$3,$4) returning id`, [owner, name, phone, address]).then(r => r[0].id)
+const find = async (owner, q) => (await pro(owner, 'select * from search_customers($1)', [q])).map(r => r.full_name)
+
+test('search_customers: matches name, address and phone in any format, ignores case, and is exact about literals', async () => {
+  await cust(A, 'דנה כהן SEARCHX', '050-123-4567', 'הרצל 12 SEARCHX')
+  await cust(A, '100% SEARCHX', '03-555-1234')
+  await cust(A, 'a_b SEARCHX', '03-555-1235'); await cust(A, 'axb SEARCHX', '03-555-1236')
+  await cust(A, 'p\\q SEARCHX', '03-555-1237'); await cust(A, 'pxq SEARCHX', '03-555-1238')
+  assert.deepEqual(await find(A, 'דנה כהן S'), ['דנה כהן SEARCHX'])
+  assert.deepEqual(await find(A, 'searchx דנה'), []) // not a token search
+  assert.deepEqual(await find(A, 'הרצל 12'), ['דנה כהן SEARCHX'])
+  assert.equal((await find(A, 'SeArChX')).length, 6) // case-insensitive
+  for (const q of ['0501234', '050-123', '050 123 45', '(050)1234567', '+050-123-4567', '50-123-45']) assert.ok((await find(A, q)).includes('דנה כהן SEARCHX'), q)
+  assert.deepEqual(await find(A, '0%'), ['100% SEARCHX']) // % is a literal
+  assert.deepEqual(await find(A, '%%'), [])
+  assert.deepEqual(await find(A, 'a_'), ['a_b SEARCHX']) // _ is a literal
+  assert.deepEqual(await find(A, '__'), [])
+  assert.deepEqual(await find(A, 'p\\'), ['p\\q SEARCHX']) // so is a backslash
+  assert.deepEqual(await find(A, '\\\\'), [])
+  assert.deepEqual(await find(A, '\\%'), [])
+  for (const q of ['a,b', 'or=(id.eq.1)', '))', '**', "x'; drop table customers;--", '<b>דנה</b>', 'id=eq.1&select=*']) assert.deepEqual(await find(A, q), [], q)
+})
+
+test('search_customers: the length rule is in the function too (2..60 after trimming) and null finds nothing', async () => {
+  for (const q of ['', ' ', 'd', ' d ', 'x'.repeat(61)]) assert.deepEqual(await find(A, q), [], JSON.stringify(q))
+  assert.deepEqual(await pro(A, 'select * from search_customers(null)'), [])
+  assert.equal((await find(A, ' SEARCHX ')).length, 6) // trimmed
+})
+
+test('search_customers: runs under RLS as the caller, another owner\'s identical names are never seen', async () => {
+  const mine = await cust(A, 'כפול ISOLATE', '050-777-0000'), theirs = await cust(B, 'כפול ISOLATE', '050-777-0000')
+  assert.equal((await db.query(`select count(*)::int n from customers where full_name like '%ISOLATE%'`)).rows[0].n, 2) // both exist
+  assert.deepEqual((await pro(A, `select id from search_customers('ISOLATE')`)).map(r => r.id), [mine])
+  assert.deepEqual((await pro(B, `select id from search_customers('ISOLATE')`)).map(r => r.id), [theirs])
+  assert.deepEqual((await pro(B, `select id from search_customers('050-777')`)).map(r => r.id), [theirs])
+  assert.deepEqual(await pro('00000000-0000-4000-8000-0000000000ff', `select id from search_customers('ISOLATE')`), []) // a stranger
+  const w = (await pro(B, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'עבודה של ב','open') returning id`, [B, theirs]))[0].id
+  assert.equal((await pro(A, `select * from search_customers('ISOLATE')`))[0].wo_id, null) // B's job is not A's
+  assert.equal((await pro(B, `select * from search_customers('ISOLATE')`))[0].wo_id, w)
+})
+
+test('search_customers: active work first, then the most recent activity, at most 10, the newest unfinished job is the active one', async () => {
+  const ids = []
+  for (let i = 0; i < 12; i++) ids.push(await cust(A, `סדר ORDERX ${String(i).padStart(2, '0')}`))
+  const mk = async (c, status, title) => (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,$3,$4) returning id`, [A, c, title, status]))[0].id
+  await mk(ids[3], 'completed', 'גמור'); await mk(ids[3], 'closed', 'סגור')
+  await mk(ids[7], 'open', 'ישן'); const newer = await mk(ids[7], 'in_progress', 'חדש')
+  await mk(ids[9], 'draft', 'טיוטה') // a draft is neither completed nor closed
+  const rows = await pro(A, `select * from search_customers('ORDERX')`)
+  assert.equal(rows.length, 10)
+  assert.deepEqual(rows.slice(0, 2).map(r => r.id).sort(), [ids[7], ids[9]].sort()) // active first
+  const seven = rows.find(r => r.id === ids[7])
+  assert.deepEqual([seven.wo_id, seven.wo_status], [newer, 'in_progress'])
+  assert.equal(rows[2].id, ids[3]) // then the latest activity: a finished job
+  assert.equal(rows[2].wo_id, null)
+  assert.ok(rows.slice(3).every(r => r.wo_id === null))
 })
