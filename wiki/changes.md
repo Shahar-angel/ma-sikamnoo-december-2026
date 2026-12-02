@@ -204,3 +204,7 @@
 - עודכן: ` frontend/SPEC.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 11:41] feature/focused-voice-ux
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
