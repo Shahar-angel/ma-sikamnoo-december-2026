@@ -269,3 +269,7 @@
 - עודכן: ` backend/tests/test_portal.py `
 - נוסף: ` supabase/migrations/20261202120000_customer_search.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+## [2026-12-02 12:29] feature/home-wording
+- עודכן: ` docs/UX.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
