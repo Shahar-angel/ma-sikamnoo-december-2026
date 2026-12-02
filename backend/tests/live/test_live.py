@@ -33,7 +33,7 @@ def app_client():
         yield c
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture  # fresh users per test: the stories search by name ("דנה"), so earlier tests' customers must not be visible
 def users():
     url = os.environ["SUPABASE_URL"].rstrip("/")
     if urlparse(url).hostname != f"{DEV_REF}.supabase.co":  # these tests write rows that cannot be deleted

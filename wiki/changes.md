@@ -317,3 +317,8 @@
 ## [2026-12-02 14:17] feature/robust-timing-test
 - עודכן: ` backend/tests/test_voice.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 14:34] feature/live-fresh-users
+- עודכן: ` backend/run_live_tests.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
