@@ -40,7 +40,7 @@ export function progress(phases) {
     '',
     '| שלב | משימות | התקדמות |', '|---|---|---|', ...rows,
     '',
-    '```mermaid', 'pie showData title "משימות בכל השלבים"', `    "בוצעו" : ${done}`, `    "פתוחות" : ${total - done}`, '```',
+    '```mermaid', 'pie showData', '    title משימות בכל השלבים', `    "בוצעו" : ${done}`, `    "פתוחות" : ${total - done}`, '```',
   ].join('\n');
 }
 

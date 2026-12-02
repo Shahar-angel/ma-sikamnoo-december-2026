@@ -345,3 +345,7 @@
 - נוסף: ` docs/images/5-yossi-home.png `
 - נוסף: ` docs/images/6-customer-card.png `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 17:12] feature/readme
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` README.md `
