@@ -284,3 +284,8 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-02 13:03] feature/live-4b
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
