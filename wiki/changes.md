@@ -255,7 +255,37 @@
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
 
+## [2026-12-02 12:55] feature/p4b-customers
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/schemas/customer.py `
+- נוסף: ` backend/app/services/bill.py `
+- עודכן: ` backend/app/services/portal.py `
+- נוסף: ` backend/tests/customer_flow.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_bill.py `
+- נוסף: ` backend/tests/test_customers.py `
+- עודכן: ` backend/tests/test_portal.py `
+- נוסף: ` supabase/migrations/20261202120000_customer_search.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
 ## [2026-12-02 12:29] feature/home-wording
 - עודכן: ` docs/UX.md `
 - עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:55] feature/p4b-customers
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-02 13:03] feature/live-4b
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `

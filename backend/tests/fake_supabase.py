@@ -174,7 +174,7 @@ class FakeSupabase:
             if self.fail and self.fail != "jwks" and self.fail_table in (None, name):
                 return self.failure(req)
             if name.startswith("rpc/"):
-                return self.rpc(name[4:], role, body)
+                return self.rpc(name[4:], role, body, sub)
             if name not in self.tables:
                 return self.err(404, "PGRST205")
             return self.rest(req.method, name, params, body, role, sub)
@@ -232,7 +232,9 @@ class FakeSupabase:
         return self.ok(200, {"Key": f"work-files/{name}"})
 
     # ---- rpc ----
-    def rpc(self, fn, role, body):
+    def rpc(self, fn, role, body, sub=None):
+        if role == "user" and fn == "search_customers":
+            return self.ok(200, self.search_customers(sub, body["p_q"]))
         if role == "service" and fn == "claim_reminders":
             return self.ok(200, self.claim_reminders(body["p_limit"]))
         if role == "service" and fn == "finish_reminder":
@@ -1054,3 +1056,31 @@ class FakeSupabase:
             j.update(status={"done": "done", "skipped": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
                      error_code=None if b["p_result"] == "done" else b["p_code"])
         return True
+
+
+def _search_customers(self, sub, q):
+    """Mirror of public.search_customers (SECURITY INVOKER: only the caller's rows). The pattern is a literal, case-insensitive
+    substring, as the escaped ILIKE is; a phone-like query also matches the digits of the stored phone."""
+    q = q.strip()
+    if not 2 <= len(q) <= 60:
+        return []
+    digits = "".join(ch for ch in q if ch.isdigit()) if re.fullmatch(r"[0-9+()./\s-]+", q) else ""
+    lit = q.casefold()
+    hits = []
+    for c in self.tables["customers"]:
+        if c["owner_id"] != sub:
+            continue
+        if not (any(lit in c[k].casefold() for k in ("full_name", "phone", "address"))
+                or (digits and digits in "".join(ch for ch in c["phone"] if ch.isdigit()))):
+            continue
+        wos = [w for w in self.tables["work_orders"] if w["customer_id"] == c["id"] and w["owner_id"] == sub]
+        act = max((w for w in wos if w["status"] not in ("completed", "closed")), key=lambda w: (w["created_at"], w["id"]), default=None)
+        last = max([c["updated_at"]] + [w["updated_at"] for w in wos])
+        hits.append((act is None, last, c, act))
+    hits.sort(key=lambda h: h[1], reverse=True)  # most recent activity first, then (stable) active ones first
+    hits.sort(key=lambda h: h[0])
+    return [{"id": c["id"], "full_name": c["full_name"], "phone": c["phone"], "address": c["address"],
+             "wo_id": a and a["id"], "wo_title": a and a["title"], "wo_status": a and a["status"]} for _, _, c, a in hits[:10]]
+
+
+FakeSupabase.search_customers = _search_customers

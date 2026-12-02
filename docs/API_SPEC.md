@@ -103,6 +103,12 @@
 - `GET /calendar/google` ← `{configured, connected, status, connected_at}`; `DELETE /calendar/google`: ניתוק, עובד גם כשהתכונה כבויה.
 - בלי הגדרות: 503 `calendar_unavailable`. הסנכרון ב-`backend/run_calendar.py`, משימה מתוזמנת; אין נתיב שכותב ליומן.
 
+## לקוחות וחשבון (P4b סבב 4ב)
+
+- `GET /customers?q=`: חיפוש בשם, טלפון (כל צורת כתיבה) או כתובת, 2 עד 60 תווים, עד 10, פעילים קודם. דרך הפונקציה `search_customers` (invoker, תחת RLS), בלי מסנן מטקסט חופשי. בלי `q`: הרשימה הרגילה.
+- `GET /customers/{id}/summary` ← `{customer, current_work{id,title,status,next_appointment,pending[],agreed_total}|null, previous_count}`. בלי סכומים של עבודות קודמות.
+- `GET /work-orders/{id}/bill` ובפורטל `bill`: `{lines, vat, estimate_total, changes[{description,amount,basis,decided_at}], total, visit_fee, summary_text, partial}`. `total` = `agreed_total`; תוספות שנדחו או ממתינות מופיעות בלי סיכום; הביקור בנפרד.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |

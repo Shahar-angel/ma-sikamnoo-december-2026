@@ -12,7 +12,7 @@ from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, raw_a
 from tests.test_auth import err
 from tests.test_records import EV, up
 
-TOP = {"work_order", "customer", "agreed_total", "appointments", "professional", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates"}
+TOP = {"work_order", "customer", "agreed_total", "appointments", "professional", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates", "bill"}
 MONEY = {"items", "net_amount", "add_vat", "subtotal", "vat_rate", "vat_amount"}
 ITEM = {"id", "status", "awaiting_decision", "version", "view_hash"}
 

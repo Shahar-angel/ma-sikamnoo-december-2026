@@ -1,3 +1,7 @@
+from uuid import UUID
+
+from pydantic import BaseModel
+
 from app.schemas.base import Email, In, Line, Patch, Phone, Stamped
 
 
@@ -21,3 +25,17 @@ class CustomerOut(Stamped):
     phone: str
     email: str | None
     address: str
+
+
+class ActiveWork(BaseModel):
+    id: UUID
+    title: str
+    status: str
+
+
+class CustomerHit(BaseModel):
+    id: UUID
+    full_name: str
+    phone: str
+    address: str
+    active_work_order: ActiveWork | None

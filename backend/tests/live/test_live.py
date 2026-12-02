@@ -134,3 +134,11 @@ def test_reminder_round_flow(app_client, users):
         return asyncio.run(go())
 
     reminder_story(c, a, b, w, ok, send)
+
+
+def test_customer_round_flow(app_client, users):
+    """Round 4b (customer search, the card, the itemised bill) by the same two users. Needs VAT 18.00 on DEV and the
+    20261202120000 migration applied (the search function). Run only after that migration is applied."""
+    from tests.customer_flow import customer_story
+    a, b = users
+    customer_story(app_client, a, b, ok, secrets.token_hex(4))
