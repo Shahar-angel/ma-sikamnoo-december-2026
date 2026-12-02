@@ -154,3 +154,6 @@ README בעברית: תרשים תהליך, מצבי פגישה ובקשת שי�
 
 ## [2026-12-02] docs | תיקון תרשים העוגה ב-README
 ב-GitHub הוצג "Unable to render rich display": `pie showData title ...` בשורה אחת. תוקן ב-README וב-`.githooks/update-readme.mjs` (כותרת בשורה נפרדת, בלי מירכאות). נבדק בדף GitHub: אין הודעת שגיאה. 21 בדיקות hooks עברו.
+
+## [2026-12-02] build | נגישות לפי חוק: יעד WCAG 2.1 AA, כלים, hook והצהרה
+נוספו `docs/ACCESSIBILITY.md` (חוק, רשימת בדיקה, תהליך, שער), `tools/a11y` (axe + puppeteer-core, 3 רוחבות, 3 בדיקות), `.githooks/a11y-lint.mjs` עם בדיקות ושילוב ב-pre-commit (נכשל סגור), `frontend/pages/accessibility.html` (טיוטה, placeholder לפרטי קשר). עודכנו PRD, UX, SPEC של פרונטאנד ובקאנד, API_SPEC (`field` מתוכנן), PHASES, DEPLOYMENT, README, CLAUDE.md (סעיף 8 וסדר סיום), `docs/status.html`. מחוץ לריפו: ההדגמה (מלכודת מקלדת בשכבה, גבולות פקדים, דילוג במקלדת, יעדי מגע, קישור הצהרה). axe: 0 הפרות בדפים ובכל מסכי ההדגמה. פתוח: קורא מסך, בדיקה מקצועית, פרטי רכז נגישות.

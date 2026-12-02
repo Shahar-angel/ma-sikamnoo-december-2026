@@ -11,11 +11,13 @@
 - [[decisions]] – החלטות בעל המוצר והנחות פתוחות
 - [[database]] – מה המסד אוכף ומה לא נבדק
 - [[security]] – ממצאי אבטחה ומצבם
+- [[accessibility]] – נגישות (ת"י 5568, WCAG 2.1 AA): יעד, כלים ופתוח
 - [[log]] – יומן כל הפעולות
 - [[changes]] – רשימת קבצים אוטומטית לכל commit
 
 ## מקורות
 
+- `docs/ACCESSIBILITY.md` – נגישות: חוק, רשימת בדיקה, תהליך
 - `docs/PRD.md`, `docs/PHASES.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_SPEC.md`, `docs/DEPLOYMENT.md`, `docs/UX.md`, `docs/P4B_PLAN.md`
 - `backend/SPEC.md`, `frontend/SPEC.md`
 - `docs/status.html` – דף מצב לבעל המוצר
