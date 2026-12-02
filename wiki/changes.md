@@ -303,3 +303,13 @@
 - נוסף: ` backend/tests/test_voice.py `
 - נוסף: ` backend/tests/voice_flow.py `
 - עודכן: ` supabase/tests/db.test.mjs `
+
+## [2026-12-02 14:01] feature/p4b-voice
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
