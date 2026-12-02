@@ -6,31 +6,39 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import get_engine
-from app.api import app_settings, appointments, ai, attachments, bindings, customers, events, notifications, portal, profile, reminders, work_orders
+from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, notifications, portal, profile, reminders, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
 from app.core.middleware import Guard
 from app.core.ratelimit import RateLimiter
+from app.services.calendar_sync import Calendar
+from app.services.google_calendar import Google, Vault
 from app.services.messaging import get_sender
 from app.services.supabase import SupabaseFactory
 
 
-def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None,
+               google_transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry full request URLs
     http = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(settings.request_timeout, connect=5.0))
+
+    ghttp = httpx.AsyncClient(transport=google_transport, trust_env=False)  # its own client: Google never sees a Supabase header
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         yield
         await http.aclose()
+        await ghttp.aclose()
 
     app = FastAPI(title="ma-sikamnoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.engine = get_engine(settings.ai_engine)  # unknown engine: startup error
     get_sender(settings.messaging)  # same for the message sender: nothing but the simulation exists yet
     app.state.sb = SupabaseFactory(http, settings)
+    app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),
+                                  Vault(settings.token_encryption_key)) if settings.calendar_enabled else None  # a bad key stops the start
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
     app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
@@ -47,7 +55,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
     for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
-              bindings.router, appointments.router, reminders.router, portal.router, notifications.router, app_settings.router, ai.router):
+              bindings.router, appointments.router, reminders.router, calendar_api.router, portal.router, notifications.router, app_settings.router, ai.router):
         v1.include_router(r)
     app.include_router(v1)
     return app

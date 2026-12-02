@@ -204,3 +204,20 @@
 - עודכן: ` frontend/SPEC.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:20] feature/p4b-google
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/api/calendar.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/audit.py `
+- נוסף: ` backend/app/services/calendar_sync.py `
+- נוסף: ` backend/app/services/google_calendar.py `
+- עודכן: ` backend/app/services/supabase.py `
+- נוסף: ` backend/run_calendar.py `
+- נוסף: ` backend/tests/fake_google.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_calendar.py `
+- עודכן: ` backend/tests/test_permissions.py `
+- נוסף: ` supabase/migrations/20261201090000_google_calendar.sql `
+- עודכן: ` supabase/tests/db.test.mjs `

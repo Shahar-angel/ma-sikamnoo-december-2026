@@ -3,7 +3,7 @@
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 
 const A = '00000000-0000-4000-8000-00000000000a'
@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 20)
+  assert.equal(n.rows[0].n, 23) // round 4: calendar_connections, calendar_oauth_states, calendar_jobs
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -407,7 +407,8 @@ const ins = async (table, obj) => {
   return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
 }
 const J = JSON.stringify
-const SERVICE_FNS = ['apply_preapproved_change', 'claim_reminders', 'finish_reminder'] // round 3 added the two reminder functions
+const SERVICE_FNS = ['apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state'] // round 3: two reminder functions; round 4: eight calendar functions
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
 const mkCh = (wo, extra = {}) => ins('change_requests', { owner_id: A, work_order_id: wo, description: 'תוספת', status: 'pending', ...extra })
@@ -679,7 +680,7 @@ test('customer updates: written once, never an approval, isolated, no client wri
 test('no client-executable function after round 1', async () => {
   assert.deepEqual((await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
     and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')
-      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname not in ('apply_preapproved_change', 'claim_reminders', 'finish_reminder')))`)).rows, [])
+      or (has_function_privilege('service_role', p.oid, 'EXECUTE') and p.proname <> all ($1::text[])))`, [SERVICE_FNS])).rows, [])
   await denied(pro(A, 'select public.money_rules()'), /permission denied/)
 })
 
@@ -1052,7 +1053,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['appointment_log', 'appointment_reminders', 'claim_reminders', 'finish_reminder', 'reminder_prefs_apply', 'reminders_enqueue_times'])
+  assert.deepEqual(defs.sort(), ['appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1461,7 +1462,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 6)
+  assert.equal(defs.length, 18) // round 4 added 12 definer functions
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -1609,4 +1610,381 @@ test('reminders review: a retry for a version that moved on is cancelled, never 
   assert.deepEqual([r.status, r.error_code], ['cancelled', 'timeout'])
   assert.equal((await q('select finished_at from reminders where id=$1', [got.id]))[0].finished_at !== null, true)
   await drain()
+})
+
+// ---- P4b round 4: Google Calendar ----
+// shortcut: PGlite is one connection; two workers claiming at once (skip locked, the unique pending index under a race) need the DEV project.
+const TOK = 'gAAAAA' + 'x'.repeat(60) // shaped like Fernet ciphertext; the database never sees a real token
+const sha = s => createHash('sha256').update(s).digest('hex')
+const connect = (owner = A, cal = 'cal-1') => svc('select save_calendar_connection($1,$2,$3) ok', [owner, TOK, cal])
+const disconnectCal = o => svc('select disconnect_calendar($1) ok', [o]).then(r => r[0].ok)
+const cjobs = id => q('select id, action, status, appointment_version v, attempts, error_code from calendar_jobs where appointment_id=$1 order by created_at, id', [id])
+const cpending = async id => (await cjobs(id)).filter(j => j.status === 'pending')
+const cclaim = n => svc('select * from claim_calendar_jobs($1)', [n])
+const cfinish = (id, r, c = null) => svc('select finish_calendar_job($1,$2,$3) ok', [id, r, c]).then(x => x[0].ok)
+const dueAll = () => q(`update calendar_jobs set next_attempt_at = now() - interval '1 second' where status = 'pending'`)
+const cdrain = async () => { await dueAll(); for (;;) { const r = await cclaim(100); if (!r.length) return; for (const x of r) await cfinish(x.id, 'done') } }
+const newState = (c, owner = A) => svc('select create_calendar_state($1,$2,$3) ok', [sha(c), owner, TOK])
+const useState = (c, owner = A) => svc('select * from consume_calendar_state($1,$2)', [sha(c), owner])
+const ccols = (role, priv, t) => q(`select column_name c from information_schema.column_privileges where grantee='${role}' and table_name='${t}' and privilege_type='${priv}' order by 1`).then(r => r.map(x => x.c))
+
+test('calendar: no connection means no jobs, whatever happens to an appointment', async () => {
+  await disconnectCal(A)
+  const wo = await newWO('open')
+  const a = await confirmedAp(wo)
+  await move(a.id, plus(a.starts_at, DAY))
+  await cancelAp(a.id)
+  assert.deepEqual(await cjobs(a.id), [])
+  assert.deepEqual(await cclaim(10), [])
+})
+
+test('calendar: privileges. The token column is readable by nobody, the tables are written by definer functions only', async () => {
+  await connect(A)
+  await denied(as('anon', null, 'select 1 from calendar_connections'), /permission denied/)
+  await denied(pro(A, 'select token_encrypted from calendar_connections'), /permission denied/)
+  await denied(pro(A, 'select * from calendar_connections'), /permission denied/)
+  await denied(pro(A, 'select owner_id, token_encrypted from calendar_connections'), /permission denied/)
+  assert.equal((await pro(A, 'select owner_id, status, connected_at, last_error from calendar_connections')).length, 1)
+  assert.equal((await pro(B, 'select owner_id, status, connected_at, last_error from calendar_connections')).length, 0)
+  assert.deepEqual(await ccols('authenticated', 'SELECT', 'calendar_connections'), ['connected_at', 'last_error', 'owner_id', 'status'])
+  for (const t of ['calendar_connections', 'calendar_oauth_states', 'calendar_jobs']) {
+    for (const priv of ['INSERT', 'UPDATE']) {
+      assert.deepEqual(await ccols('authenticated', priv, t), [], `authenticated ${priv} ${t}`)
+      assert.deepEqual(await ccols('service_role', priv, t), [], `service_role ${priv} ${t}`)
+    }
+    assert.deepEqual(await ccols('anon', 'SELECT', t), [])
+    assert.deepEqual(await ccols('service_role', 'SELECT', t), [], `service_role SELECT ${t}`)
+    for (const [role, uid] of [['authenticated', A], ['service_role', null], ['anon', null]]) {
+      await denied(as(role, uid, `delete from ${t}`), /permission denied/)
+      await denied(as(role, uid, `truncate ${t}`), /permission denied/)
+      await denied(as(role, uid, `update ${t} set owner_id = owner_id`), /permission denied/)
+    }
+  }
+  await denied(pro(A, 'select * from calendar_oauth_states'), /permission denied/)
+  await denied(svc('select * from calendar_connections'), /permission denied/)
+  await denied(pro(A, `select save_calendar_connection($1,$2,'x')`, [A, TOK]), /permission denied/)
+  await denied(pro(A, 'select * from claim_calendar_jobs(5)'), /permission denied/)
+  await denied(as('anon', null, `select disconnect_calendar($1)`, [A]), /permission denied/)
+  await assert.rejects(svc('select save_calendar_connection($1,$2,$3)', [A, 'short', 'c']), code('23514'))
+  await assert.rejects(svc('select set_calendar_state($1,null,null,$2,null)', [A, 'Bad Code!']), code('23514'))
+  await assert.rejects(svc(`select set_calendar_state($1,null,'weird',null,null)`, [A]), code('22023'))
+  assert.equal((await q(`select count(*)::int n from pg_class where relname like 'calendar_%' and relkind='r' and relrowsecurity`))[0].n, 3)
+})
+
+test('calendar: a state works once, only for its owner, only before it expires, and at most 4 live ones are kept', async () => {
+  await newState('s-one')
+  assert.deepEqual(await useState('s-one', B), []) // another user's session
+  assert.deepEqual(await useState('s-unknown'), [])
+  assert.equal((await useState('s-one')).length, 1) // the foreign attempt did not burn it
+  assert.deepEqual(await useState('s-one'), []) // replay
+  await newState('s-old')
+  const [{ s }] = await q(`select (expires_at - created_at) between interval '9 minutes' and interval '10 minutes 1 second' s from calendar_oauth_states where state_hash = $1`, [sha('s-old')])
+  assert.equal(s, true) // ten minutes
+  await q(`update calendar_oauth_states set expires_at = now() - interval '1 second' where state_hash = $1`, [sha('s-old')])
+  assert.deepEqual(await useState('s-old'), []) // expired
+  for (let i = 0; i < 7; i++) await newState('s-n' + i)
+  assert.equal((await q('select count(*)::int n from calendar_oauth_states where owner_id=$1 and used_at is null and expires_at > now()', [A]))[0].n, 4)
+  assert.equal((await useState('s-n0')).length, 0) // the oldest were dropped
+  assert.equal((await useState('s-n6')).length, 1)
+  await newState('s-last')
+  assert.equal((await q(`select count(*)::int n from calendar_oauth_states where owner_id=$1 and (used_at is not null or expires_at <= now())`, [A]))[0].n, 0) // cleaned on insert
+  assert.equal((await q(`select count(*)::int n from calendar_oauth_states where state_hash = 's-last'`))[0].n, 0) // only hashes are stored
+  await assert.rejects(svc('select create_calendar_state($1,$2,$3)', ['not-a-hash', A, TOK]), code('23514'))
+  assert.deepEqual(await useState('s-last', B), [])
+})
+
+test('calendar: every appointment transition queues exactly one live job and replaces the pending one', async () => {
+  await connect(A)
+  await cdrain()
+  const wo = await newWO('open')
+  const a = await mkAp(wo)
+  assert.deepEqual((await cjobs(a.id)).map(j => [j.action, j.status, j.v]), [['upsert', 'pending', 1]])
+  await respond(a.id, 'confirmed')
+  assert.deepEqual((await cjobs(a.id)).map(j => [j.action, j.status, j.v, j.error_code]), [['upsert', 'superseded', 1, 'stale'], ['upsert', 'pending', 2, null]])
+  await move(a.id, plus(a.starts_at, 10 * MIN)) // a delay inside the window stays confirmed: still a new version
+  await move(a.id, plus(a.starts_at, DAY)) // a real move: back to proposed
+  assert.deepEqual((await cpending(a.id)).map(j => [j.action, j.v]), [['upsert', 4]])
+  await respond(a.id, 'change_requested', { note: 'x' })
+  assert.deepEqual((await cpending(a.id)).map(j => [j.action, j.v]), [['upsert', 5]])
+  await pro(A, `update appointments set starts_at=starts_at where id=$1`, [a.id]) // no change: no version, no job
+  assert.equal((await cjobs(a.id)).length, 5)
+  await cancelAp(a.id)
+  assert.deepEqual((await cpending(a.id)).map(j => [j.action, j.v]), [['delete', 6]])
+  const d = await mkAp(wo)
+  await respond(d.id, 'declined')
+  assert.deepEqual((await cpending(d.id)).map(j => [j.action, j.v]), [['delete', 2]])
+  assert.equal((await pro(B, 'select * from calendar_jobs where appointment_id=$1', [a.id])).length, 0)
+  assert.ok((await pro(A, 'select * from calendar_jobs where appointment_id=$1', [a.id])).length > 0)
+  assert.deepEqual((await q(`select column_name c from information_schema.columns where table_name='calendar_jobs' order by 1`)).map(r => r.c),
+    ['action', 'appointment_id', 'appointment_version', 'attempts', 'claimed_at', 'created_at', 'error_code', 'finished_at', 'id', 'next_attempt_at',
+     'owner_id', 'status', 'work_order_id']) // no personal data
+  await cdrain()
+})
+
+test('calendar: claim returns what the event needs, once; one job per appointment runs at a time', async () => {
+  await cdrain()
+  const wo = await newWO('open')
+  const start = T(6 * DAY)
+  const a = await confirmedAp(wo, start)
+  const [cu] = await q('select full_name, phone from customers where id=$1', [custA])
+  const mine = (await cclaim(100)).filter(r => r.appointment_id === a.id)
+  assert.equal(mine.length, 1)
+  const m = mine[0]
+  assert.deepEqual([m.action, m.attempts, m.owner_id, m.appointment_version, m.appointment_kind, m.appointment_status, m.duration_minutes, m.customer_name,
+    m.customer_phone, m.day_before, m.hours_before, m.calendar_id, m.token_encrypted],
+    ['upsert', 1, A, 2, 'work', 'confirmed', 60, cu.full_name, cu.phone, true, 3, 'cal-1', TOK])
+  assert.equal(ms(m.starts_at), ms(start))
+  assert.deepEqual(await cclaim(100), []) // handed out once
+  await move(a.id, plus(start, DAY)) // a change while it runs: queued, but not started before the first one finished
+  assert.deepEqual((await cjobs(a.id)).map(j => j.status), ['superseded', 'running', 'pending'])
+  assert.deepEqual((await cclaim(100)).filter(r => r.appointment_id === a.id), [])
+  assert.equal(await cfinish(m.id, 'retry', 'timeout'), true) // a retry of an old version is never pending again
+  assert.deepEqual((await cjobs(a.id)).map(j => j.status), ['superseded', 'superseded', 'pending'])
+  assert.equal(await cfinish(m.id, 'done'), false) // not running any more
+  const next = (await cclaim(100)).filter(r => r.appointment_id === a.id)
+  assert.equal(next.length, 1)
+  assert.equal(next[0].appointment_version, 3)
+  await cfinish(next[0].id, 'done')
+  await setPrefs(a.id, wo, false, null) // prefs are carried; null hours stay null
+  await move(a.id, plus(start, 2 * DAY))
+  const withPrefs = (await cclaim(100)).find(r => r.appointment_id === a.id)
+  assert.deepEqual([withPrefs.day_before, withPrefs.hours_before], [false, null])
+  await cfinish(withPrefs.id, 'done')
+  await cdrain()
+})
+
+test('calendar: finish only from running, retry with growing delay, five attempts, forged calls do nothing', async () => {
+  await cdrain()
+  const wo = await newWO('open')
+  const a = await mkAp(wo)
+  const [pend] = await cpending(a.id)
+  assert.equal(await cfinish(pend.id, 'done'), false) // pending is not running
+  assert.equal(await cfinish(randomUUID(), 'done'), false)
+  await assert.rejects(cfinish(pend.id, 'sent'), code('22023'))
+  await assert.rejects(cfinish(pend.id, null), code('22023'))
+  const delays = []
+  for (let i = 1; i <= 5; i++) {
+    const r = (await cclaim(100)).filter(x => x.appointment_id === a.id)
+    assert.equal(r.length, 1, `attempt ${i}`)
+    assert.equal(r[0].attempts, i)
+    await assert.rejects(cfinish(r[0].id, 'retry', 'Bad Code'), code('23514'))
+    assert.equal(await cfinish(r[0].id, 'retry', 'server'), true)
+    const [j] = await q(`select status, error_code, round(extract(epoch from next_attempt_at - now()) / 60)::int m from calendar_jobs where id=$1`, [r[0].id])
+    if (i < 5) { assert.equal(j.status, 'pending'); delays.push(j.m); assert.deepEqual(await cclaim(100), []); await dueAll() }
+    else assert.deepEqual([j.status, j.error_code], ['failed', 'server']) // the fifth attempt is the last
+  }
+  assert.deepEqual(delays, [2, 4, 8, 16])
+  assert.equal((await cpending(a.id)).length, 0)
+  const b = await mkAp(wo)
+  const [r1] = (await cclaim(100)).filter(x => x.appointment_id === b.id)
+  await cfinish(r1.id, 'failed', 'rejected')
+  assert.deepEqual((await q('select status, error_code from calendar_jobs where id=$1', [r1.id]))[0], { status: 'failed', error_code: 'rejected' })
+  await cdrain()
+})
+
+test('calendar: a lost running job returns to pending, fails after five attempts, or is superseded; a stale job never runs', async () => {
+  await cdrain()
+  const wo = await newWO('open')
+  const a = await mkAp(wo)
+  const [r1] = (await cclaim(100)).filter(x => x.appointment_id === a.id)
+  await q(`update calendar_jobs set claimed_at = now() - interval '16 minutes' where id=$1`, [r1.id])
+  const [r2] = (await cclaim(100)).filter(x => x.appointment_id === a.id)
+  assert.equal(r2.id, r1.id) // pending again and claimed again
+  assert.equal(r2.attempts, 2)
+  await q(`update calendar_jobs set claimed_at = now() - interval '14 minutes' where id=$1`, [r1.id])
+  assert.deepEqual((await cclaim(100)).filter(x => x.appointment_id === a.id), []) // not lost yet
+  assert.equal((await cjobs(a.id))[0].status, 'running')
+  await q(`update calendar_jobs set claimed_at = now() - interval '16 minutes', attempts = 5 where id=$1`, [r1.id])
+  await cclaim(100)
+  assert.deepEqual((await q('select status, error_code from calendar_jobs where id=$1', [r1.id]))[0], { status: 'failed', error_code: 'lost' })
+  const b = await mkAp(wo) // lost while a newer job waits: superseded
+  const [s1] = (await cclaim(100)).filter(x => x.appointment_id === b.id)
+  await respond(b.id, 'confirmed')
+  await q(`update calendar_jobs set claimed_at = now() - interval '16 minutes' where id=$1`, [s1.id])
+  await cclaim(100)
+  assert.deepEqual((await q('select status, error_code from calendar_jobs where id=$1', [s1.id]))[0], { status: 'superseded', error_code: 'stale' })
+  const c = await mkAp(wo) // a pending job of an old version (forged past the trigger) is superseded at claim, never handed out
+  await raw(`update calendar_jobs set appointment_version = 99 where appointment_id = '${c.id}'`)
+  assert.deepEqual((await cclaim(100)).filter(x => x.appointment_id === c.id), [])
+  assert.deepEqual((await cjobs(c.id)).map(j => [j.status, j.error_code]), [['superseded', 'stale']])
+  await cdrain()
+})
+
+test('calendar: needs_reconnect stops the queue; reconnecting and a new calendar queue the future ones again', async () => {
+  await cdrain()
+  const wo = await newWO('open')
+  const live = await mkAp(wo, { starts_at: T(20 * DAY) })
+  const conf = await confirmedAp(wo, T(21 * DAY))
+  const gone = await mkAp(wo, { starts_at: T(22 * DAY) })
+  await cancelAp(gone.id)
+  await pro(B, `update work_orders set status='open' where id=$1`, [woB])
+  const foreign = (await pro(B, `insert into appointments (owner_id, work_order_id, kind, starts_at) values ($1,$2,'work',$3) returning id`, [B, woB, T(23 * DAY)]))[0]
+  assert.deepEqual(await cjobs(foreign.id), []) // B is not connected
+  const gone2 = await mkAp(wo, { starts_at: T(24 * DAY) })
+  assert.equal(await svc(`select set_calendar_state($1,null,'needs_reconnect','invalid_grant',null) ok`, [A]).then(r => r[0].ok), true)
+  assert.deepEqual((await cjobs(live.id)).map(j => [j.status, j.error_code]).at(-1), ['skipped', 'reconnect'])
+  assert.equal((await cpending(conf.id)).length, 0)
+  assert.deepEqual((await pro(A, 'select status, last_error from calendar_connections'))[0], { status: 'needs_reconnect', last_error: 'invalid_grant' })
+  await move(live.id, plus(live.starts_at, DAY)) // broken: queued, but claim skips it as 'reconnect'
+  assert.deepEqual((await cclaim(100)).filter(x => x.appointment_id === live.id), [])
+  assert.deepEqual((await cjobs(live.id)).map(j => [j.status, j.error_code]).at(-1), ['skipped', 'reconnect'])
+  await cancelAp(gone2.id) // cancelled while the grant is broken: its delete is skipped too, and found again on reconnect
+  await cclaim(100)
+  assert.deepEqual((await cjobs(gone2.id)).map(j => [j.status, j.error_code]).at(-1), ['skipped', 'reconnect'])
+  assert.equal(await svc(`select set_calendar_state($1,null,'needs_reconnect','x',null) ok`, [randomUUID()]).then(r => r[0].ok), false) // unknown owner
+  await connect(A, 'cal-2') // reconnect: only future, own, alive appointments
+  assert.deepEqual((await pro(A, 'select status, last_error from calendar_connections'))[0], { status: 'active', last_error: null })
+  assert.deepEqual((await cpending(live.id)).map(j => j.action), ['upsert'])
+  assert.deepEqual((await cpending(conf.id)).map(j => j.action), ['upsert'])
+  assert.deepEqual((await cpending(gone.id)).map(j => j.action), ['delete']) // its delete was pending when the grant broke: skipped, found again
+  assert.deepEqual((await cpending(gone2.id)).map(j => j.action), ['delete']) // missed while broken: deleted now
+  assert.equal((await cjobs(foreign.id)).length, 0) // someone else's
+  let got // the backfill queued every future appointment of the owner: walk the queue until ours comes
+  for (;;) {
+    const rows = await cclaim(100)
+    if (!rows.length) break
+    for (const x of rows) { if (x.appointment_id === live.id) got = x; else await cfinish(x.id, 'done') }
+  }
+  assert.equal(got.calendar_id, 'cal-2')
+  await cfinish(got.id, 'done')
+  await q(`update calendar_jobs set status='done', finished_at=now() where status in ('pending','running') and appointment_id=$1`, [conf.id])
+  assert.equal(await svc(`select set_calendar_state($1,'cal-3','active',null,$2) ok`, [A, TOK + 'new']).then(r => r[0].ok), true) // the calendar was recreated
+  assert.deepEqual((await cpending(conf.id)).map(j => j.action), ['upsert'])
+  assert.equal((await q('select token_encrypted t from calendar_connections where owner_id=$1', [A]))[0].t, TOK + 'new')
+  await svc(`select set_calendar_state($1,null,null,null,null)`, [A]) // nulls keep everything
+  assert.equal((await q('select calendar_id c from calendar_connections where owner_id=$1', [A]))[0].c, 'cal-3')
+  await cdrain()
+  const past = await mkAp(wo) // a past appointment is never queued on connect
+  await raw(`update appointments set starts_at = now() - interval '1 hour' where id = '${past.id}'`)
+  await q(`update calendar_jobs set status='done' where appointment_id=$1 and status='pending'`, [past.id])
+  await connect(A, 'cal-3')
+  assert.equal((await cpending(past.id)).length, 0)
+  await cdrain()
+})
+
+test('calendar: disconnect removes the token and what was waiting, and later changes queue nothing', async () => {
+  await connect(A)
+  const wo = await newWO('open')
+  const a = await mkAp(wo)
+  await newState('s-disc')
+  assert.equal((await cpending(a.id)).length, 1)
+  assert.equal(await disconnectCal(A), true)
+  assert.equal((await q('select count(*)::int n from calendar_connections where owner_id=$1', [A]))[0].n, 0)
+  assert.equal((await q('select count(*)::int n from calendar_oauth_states where owner_id=$1', [A]))[0].n, 0)
+  assert.deepEqual((await cjobs(a.id)).map(j => [j.status, j.error_code]), [['skipped', 'disconnected']])
+  assert.deepEqual(await svc('select * from get_calendar_connection($1)', [A]), [])
+  await respond(a.id, 'confirmed')
+  assert.equal((await cjobs(a.id)).length, 1)
+  assert.equal(await disconnectCal(A), false)
+  await connect(A)
+  assert.equal((await svc('select * from get_calendar_connection($1)', [A]))[0].token_encrypted, TOK)
+  await cdrain()
+})
+
+test('calendar: a pg_temp type cannot hijack the trigger or the queue; the trigger fires after the reminders', async () => {
+  await connect(A)
+  const wo = await newWO('open')
+  await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('upsert','delete','active','pending','running') $$`)
+  await pro(A, `create domain pg_temp.text as pg_catalog.text check (pg_temp.f(value))`)
+  try {
+    const a = await mkAp(wo)
+    await respond(a.id, 'confirmed')
+    await cancelAp(a.id)
+    assert.equal((await cjobs(a.id)).length, 3)
+    await cdrain()
+  } finally {
+    await pro(A, 'drop domain pg_temp.text')
+    await pro(A, 'drop function pg_temp.f(pg_catalog.text)')
+  }
+  const names = (await q(`select tgname from pg_trigger where tgrelid='public.appointments'::regclass and not tgisinternal and tgtype & 2 = 0 order by tgname`)).map(r => r.tgname)
+  assert.ok(names.indexOf('appointment_sync_calendar') > names.indexOf('appointment_reminders'), names.join())
+})
+
+test('calendar fuzz: never two pending or two running jobs for an appointment, and a finished latest job is for the last version', async () => {
+  await cdrain()
+  let s = 20261201
+  const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  const pick = xs => xs[Math.floor(rnd() * xs.length)]
+  const wo = await newWO('open')
+  const ids = []
+  for (let i = 0; i < 4; i++) ids.push((await mkAp(wo, { starts_at: plus(T(10 * DAY), i * HOUR) })).id)
+  const check = async step => {
+    assert.deepEqual(await q(`select appointment_id, status, count(*) from calendar_jobs where appointment_id = any($1) and status in ('pending','running') group by 1,2 having count(*) > 1`, [ids]), [], `step ${step}`)
+    assert.deepEqual(await q(`select j.id from calendar_jobs j join appointments a on a.id = j.appointment_id where j.status = 'pending' and j.appointment_version < a.version and a.id = any($1)`, [ids]), [], `step ${step}`)
+  }
+  let acted = 0
+  for (let step = 0; step < 100; step++) {
+    const id = pick(ids)
+    try {
+      const a = await apRow(id)
+      switch (Math.floor(rnd() * 8)) {
+        case 0: await move(id, T((3 + Math.floor(rnd() * 40)) * DAY + Math.floor(rnd() * 24) * HOUR)); break
+        case 1: if (a.confirmed_starts_at) await move(id, plus(a.confirmed_starts_at, Math.floor(rnd() * 31) * MIN)); break
+        case 2: if (rnd() < 0.15) await cancelAp(id); break
+        case 3: case 4: await respond(id, pick(['confirmed', 'confirmed', 'declined', 'change_requested']), { note: 'x' }); break
+        case 5: await dueAll(); break
+        case 6: await q(`update calendar_jobs set claimed_at = now() - interval '16 minutes' where status = 'running' and appointment_id = $1`, [id]); break
+        default: for (const x of await cclaim(pick([1, 3, 10]))) if (rnd() < 0.8) await cfinish(x.id, pick(['done', 'retry', 'failed', 'skipped']), 'c')
+      }
+      acted++
+    } catch (e) { if (!e.code && !/permission|row-level/.test(String(e))) throw e }
+    await check(step)
+  }
+  assert.ok(acted > 40)
+  await q(`update calendar_jobs set claimed_at = now() - interval '16 minutes' where status = 'running' and appointment_id = any($1)`, [ids])
+  await cdrain()
+  for (const id of ids) {
+    const a = await apRow(id)
+    const last = (await cjobs(id)).at(-1)
+    assert.ok(last, 'every appointment has a job')
+    assert.notEqual(last.status, 'pending')
+    if (['done', 'skipped'].includes(last.status)) assert.equal(last.v, a.version, `appointment ${id}`)
+  }
+})
+
+test('calendar: a race on the pending job never fails the appointment change; the existing row is updated in place', async () => {
+  await connect(A)
+  await cdrain()
+  const wo = await newWO('open')
+  const a = await mkAp(wo)
+  // a concurrent writer's pending row that the supersede statement cannot see: simulated by a trigger that swallows the supersede
+  await db.exec(`create function pg_temp_hold() returns trigger language plpgsql as $$ begin return null; end $$;
+    create trigger hold_supersede before update on calendar_jobs for each row when (new.status = 'superseded') execute function pg_temp_hold()`)
+  try {
+    await respond(a.id, 'confirmed') // must not raise a unique violation
+    const pend = (await cjobs(a.id)).filter(j => j.status === 'pending')
+    assert.deepEqual(pend.map(j => [j.action, j.v]), [['upsert', 2]])
+    await cancelAp(a.id)
+    assert.deepEqual((await cpending(a.id)).map(j => [j.action, j.v]), [['delete', 3]])
+  } finally {
+    await db.exec('drop trigger hold_supersede on calendar_jobs; drop function pg_temp_hold()')
+  }
+  // a retry that comes back while a newer job waits is superseded, never a second pending row
+  const b = await mkAp(wo)
+  const [r] = (await cclaim(100)).filter(x => x.appointment_id === b.id)
+  await move(b.id, plus(b.starts_at, DAY))
+  assert.equal(await cfinish(r.id, 'retry', 'server'), true)
+  assert.deepEqual((await cjobs(b.id)).map(j => j.status), ['superseded', 'pending'])
+  assert.equal((await cpending(b.id)).length, 1)
+  await cdrain()
+})
+
+test('calendar: changing the reminder settings queues an upsert, a no-op does not, a cancelled appointment is left alone', async () => {
+  await connect(A)
+  await cdrain()
+  const wo = await newWO('open')
+  const a = await confirmedAp(wo)
+  await cdrain()
+  await setPrefs(a.id, wo, true, 5)
+  assert.deepEqual((await cpending(a.id)).map(j => [j.action, j.v]), [['upsert', 2]])
+  await cdrain()
+  await pro(A, 'update appointment_reminder_prefs set hours_before=5 where appointment_id=$1', [a.id])
+  assert.equal((await cpending(a.id)).length, 0)
+  await pro(A, 'update appointment_reminder_prefs set hours_before=6 where appointment_id=$1', [a.id])
+  assert.equal((await cpending(a.id)).length, 1)
+  await cdrain()
+  await cancelAp(a.id)
+  await cdrain()
+  await pro(A, 'update appointment_reminder_prefs set hours_before=7 where appointment_id=$1', [a.id]).catch(() => {})
+  assert.equal((await cpending(a.id)).length, 0)
 })
