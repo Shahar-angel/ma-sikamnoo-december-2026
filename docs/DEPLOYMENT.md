@@ -17,7 +17,7 @@
 | `ma-sikamnoo-dev` | `pajomwwlmijtmqqgpjzk` | `dev` |
 | `ma-sikamnoo-main` | `aychxsyqkeqfldkhqngc` | `main` |
 
-חיבור GitHub פעיל בשניהם (Working directory `.`, Deploy to production, בלי Automatic branching): מיזוג לענף אמור להחיל migrations חדשים. Auth ו-seed לא נפרסים. **עוד לא הוכח בפועל**; ייבדק במיזוג הבא שכולל migration. אין להחיל ידנית לפני הבדיקה.
+חיבור GitHub פעיל בשניהם (Working directory `.`, Deploy to production, בלי Automatic branching): מיזוג לענף מחיל migrations חדשים (הוכח ב-30.11.2026 עם `20261130220000` בשני הפרויקטים). Auth ו-seed לא נפרסים. לא מחילים ידנית.
 
  ב-CLI v3 פקודות רצות מקומית אלא אם מוסיפים `--remote`.
 
@@ -67,4 +67,4 @@
 
 ### P4b – מתוכנן
 
-משימה מתוזמנת לתזכורות (כל כמה דקות, מופע אחד), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `TOKEN_ENCRYPTION_KEY` (סודי), ומפתחות ספקי ה-SMS והאימייל שייבחרו (סודיים). מסך ההסכמה של Google עשוי לדרוש אימות לפני שימוש ציבורי; ייבדק לפני המימוש.
+משימה מתוזמנת לתזכורות (כל כמה דקות, מופע אחד), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `TOKEN_ENCRYPTION_KEY` (סודי), ומפתחות TextMe ו-Resend (סודיים). TextMe: חבילה מראש, `external_id` לכל הודעה, מצב בדיקה ב-API. Resend: דורש דומיין מאומת. מסך ההסכמה של Google עשוי לדרוש אימות לפני שימוש ציבורי; ייבדק לפני המימוש.

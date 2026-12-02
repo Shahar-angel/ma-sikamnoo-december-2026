@@ -191,3 +191,37 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-11-30 22:53] feature/p4b-reminders
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-11-30 22:54] feature/focused-voice-ux
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 11:41] feature/focused-voice-ux
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:00] feature/focused-voice-ux
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 12:05] feature/focused-voice-ux
+- עודכן: ` docs/P4B_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
