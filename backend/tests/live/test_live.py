@@ -153,3 +153,11 @@ def test_voice_round_flow(app_client, users):
     from tests.voice_flow import voice_story
     a, b = users
     voice_story(app_client, a, b, ok)
+
+
+def test_history_round_flow(app_client, users):
+    """Round 4c (history and summaries on request) by the same two users: a spoken request, confirm, the prefilled GET. Needs VAT 18.00 on DEV.
+    Writes one audit row per history view, as designed."""
+    from tests.customer_flow import history_story
+    a, b = users
+    history_story(app_client, a, b, ok, secrets.token_hex(4))

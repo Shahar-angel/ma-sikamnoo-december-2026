@@ -43,3 +43,45 @@ def customer_story(c, a, b, ok, tag):
     assert [x["amount"] for x in bill["lines"]] == ["100.00", "200.00"] and bill["changes"] == [] and bill["visit_fee"] is None, "bill lines"
     assert ok(c.get(f"{API}/portal", headers=pt), 200, "portal bill")["bill"] == bill, "portal bill equals the professional's"
     ok(c.get(f"{API}/work-orders/{w}/bill", headers=b), 404, "bill isolation")
+
+
+def history_story(c, a, b, ok, tag):
+    """Round 4c: a spoken request becomes a proposal, confirm gives the prefill, and the matching GET answers (what the frontend does).
+    a, b: two professionals. Needs VAT 18.00. The customer is found by a phone made from `tag`, so repeated live runs never meet."""
+    phone = "052-" + f"{int(tag, 16) % 10_000_000:07d}"
+    cust = ok(c.post(f"{API}/customers", json={"full_name": f"דנה {tag}", "phone": phone, "address": f"הרצל 1 {tag}"}, headers=a), 201, "customer")
+    ids = []
+    for n in range(2):
+        w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": f"עבודה {n} {tag}"}, headers=a), 201, "work order")["id"]
+        ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "open")
+        ids.append(w)
+    ag = ok(c.post(f"{API}/work-orders/{ids[0]}/agreements", json={"items": ITEMS, "add_vat": True, "is_estimate": True, "terms": "הערכה"}, headers=a), 201, "agreement")
+    ok(c.post(f"{API}/agreements/{ag['id']}/submit", json={"version": ag["version"]}, headers=a), 200, "submit")
+    pt = {"X-Portal-Token": ok(c.post(f"{API}/work-orders/{ids[0]}/portal-link", headers=a), 201, "link")["url"].split("#", 1)[1]}
+    item = ok(c.get(f"{API}/portal", headers=pt), 200, "portal")["agreements"][0]
+    ok(c.post(f"{API}/portal/decisions", json={"type": "agreement", "id": item["id"], "version": item["version"], "decision": "approved",
+                                               "view_hash": item["view_hash"]}, headers=pt), 200, "approve")
+
+    def ask(text, who=a):
+        t = ok(c.post(f"{API}/ai/lookup", json={"text": text}, headers=who), 201, "lookup")
+        if t["status"] != "completed":
+            return t, None
+        assert [x["id"] for x in t["result"]["data"]["candidates"]] == [cust["id"]], "the stored customer, found by phone"
+        return t, ok(c.post(f"{API}/ai/tasks/{t['id']}/confirm", headers=who), 200, "confirm")["prefill"]
+
+    def get(pre, **extra):
+        params = {k: pre[k] for k in ("from", "to") if k in pre}
+        return ok(c.get(f"{API}/customers/{pre['customer_id']}/history", params={**params, **extra}, headers=a), 200, "history")
+
+    t, pre = ask(f"כמה גביתי מלקוח {phone} השנה")
+    assert t["result"]["data"]["intent"] == "period_sum" and pre["view"] == "history" and {"from", "to"} <= set(pre), "sum prefill"
+    h = get(pre)
+    assert h["totals"] == {"jobs": 2, "agreed_total_sum": "354.00", "visit_fees_sum": "0.00"}, "sum totals equal the engine"
+    assert sorted(i["agreed_total"] for i in h["items"]) == ["0.00", "354.00"], "per job totals"
+    t, pre = ask(f"תראה לי את ההיסטוריה של {phone}")
+    assert pre["view"] == "history" and "from" not in pre and get(pre)["totals"]["jobs"] == 2, "history, no period"
+    t, pre = ask(f"מה עשיתי בפעם הקודמת אצל {phone}")
+    assert pre["view"] == "last_job" and get(pre, limit=1)["items"][0]["work_order_id"] == ids[1], "the last job is the newest one"
+    assert ask(f"כמה גביתי מלקוח {phone}")[0]["status"] == "needs_clarification", "a sum without a period is a question"
+    ok(c.get(f"{API}/customers/{cust['id']}/history", headers=b), 404, "history isolation")
+    assert ask(f"כמה גביתי מלקוח {phone} השנה", b)[0]["status"] == "needs_clarification", "another owner finds nobody"

@@ -394,6 +394,17 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 
+## [2026-12-02 18:40] feature/p4c-history
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- נוסף: ` backend/app/services/history.py `
+- עודכן: ` backend/tests/customer_flow.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_history.py `
 ## [2026-12-02 18:16] feature/accessibility
 - נוסף: ` docs/P5_PLAN.md `
 - עודכן: ` docs/PHASES.md `
@@ -433,3 +444,35 @@
 - נוסף: ` frontend/tests/fixtures/components.html `
 - נוסף: ` frontend/tests/fixtures/components.js `
 - נוסף: ` frontend/tests/package.json `
+## [2026-12-02 18:40] feature/p4c-history
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-02 18:49] feature/live-4c
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 19:01] feature/p5-r1-base
+- עודכן: ` README.md `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- נוסף: ` backend/app/services/history.py `
+- עודכן: ` backend/tests/customer_flow.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_history.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

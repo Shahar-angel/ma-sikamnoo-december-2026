@@ -122,6 +122,11 @@
 - `/work-orders/{id}/ai/completion`: טיוטת סיכום.
 - `/ai/lookup`: מועמדים ושאלה; `confirm` מקבל `{customer_id}` מתוך המועמדים בלבד.
 
+## היסטוריה וסיכומים (סבב 4ג)
+
+- `GET /customers/{id}/history?from=&to=&limit=&offset=`: עבודות מהחדשה, לכל אחת סכום מוסכם, ביקור בנפרד, שורת סיכום ומספר תוספות שאושרו; `totals {jobs, agreed_total_sum, visit_fees_sum}` לכל התקופה. `from` כולל, `to` לא כולל, עם אזור זמן, עד 10 שנים; עד 2,000 עבודות ללקוח (אחרת 422 `range_too_large`). רישום ב-audit בלי סכומים.
+- `ai/lookup`: גם `intent` (status / history / period_sum / last_job) ו-`period {from, to}`. `confirm` מחזיר `{customer_id, view, from?, to?}`.
+
 ## P4b – מתוכנן, טרם מומש
 
 | שיטה | נתיב | |

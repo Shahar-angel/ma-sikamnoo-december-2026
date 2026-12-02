@@ -135,10 +135,11 @@ def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
         return {"appointment_id": d["appointment_id"], "version": d["version"], "starts_at": d["starts_at"]}
     if task_type == AiTask.completion:  # POST /work-orders/{id}/completion-summary
         return {"text": d["text"]}
-    if task_type == AiTask.lookup:  # GET /customers/{id}/summary
+    if task_type == AiTask.lookup:  # GET /customers/{id}/summary, or /history (a period sum and the last job read it too)
         ids = [c["id"] for c in d["candidates"]]
         pick = str(customer_id) if customer_id else ids[0] if len(ids) == 1 else None
         if pick not in ids:
             raise AppError(422, "choose_customer", "בחרו את אחד הלקוחות שהוצעו")
-        return {"customer_id": pick}
+        intent = d.get("intent", "status")
+        return {"customer_id": pick, "view": {"status": "summary", "last_job": "last_job"}.get(intent, "history"), **{k: v for k, v in (d.get("period") or {}).items() if k in ("from", "to")}}
     return None
