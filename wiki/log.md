@@ -151,3 +151,6 @@ migration `20261202120000_customer_search`, חיפוש, כרטיס לקוח, ח�
 
 ## [2026-12-02] docs | README חדש עם תרשימים, צילומים וחלקים מתעדכנים
 README בעברית: תרשים תהליך, מצבי פגישה ובקשת שינוי, ארכיטקטורה, Supabase ו-Railway (Railway מתוכנן), אבטחה, 6 צילומים מההדגמה (נתונים בדיוניים). hook חדש `.githooks/update-readme.mjs` מעדכן התקדמות, מספרים, פעולות אחרונות ותאריך בכל commit. Sonnet כתב, אימות ידני של תמונות ותוכן.
+
+## [2026-12-02] docs | תיקון תרשים העוגה ב-README
+ב-GitHub הוצג "Unable to render rich display": `pie showData title ...` בשורה אחת. תוקן ב-README וב-`.githooks/update-readme.mjs` (כותרת בשורה נפרדת, בלי מירכאות). נבדק בדף GitHub: אין הודעת שגיאה. 21 בדיקות hooks עברו.

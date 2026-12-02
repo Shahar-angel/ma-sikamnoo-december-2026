@@ -349,3 +349,7 @@
 ## [2026-12-02 17:12] feature/readme
 - עודכן: ` .githooks/update-readme.mjs `
 - עודכן: ` README.md `
+
+## [2026-12-02 17:14] feature/log-readme-fix
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
