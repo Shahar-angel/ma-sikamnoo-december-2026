@@ -65,6 +65,10 @@
 
 מכסה לפגישה, לנמען ולבעל מקצוע; טלפון מאומת של בעל המקצוע; אימות אימייל פעיל ב-Supabase; רשימת הסרה; רשימת נמענים מותרת בבדיקות; ייעוץ משפטי. הערה ב-`messaging.get_sender`.
 
+### Google Calendar
+
+הגדרות: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `GOOGLE_REDIRECT_URI` (דף בפרונטאנד, https; http רק ל-localhost), `TOKEN_ENCRYPTION_KEY` (סודי, מפתח Fernet; כמה מופרדים בפסיק לסבב). כולן ריקות: התכונה כבויה. חלקיות: ההפעלה נעצרת. ב-Google Cloud: להפעיל Calendar API, לקוח מסוג Web application, הרשאה אחת `https://www.googleapis.com/auth/calendar.app.created`, מצב Testing עם משתמשי ניסיון (אסימון פג אחרי 7 ימים) עד אימות. `run_calendar.py` כמשימה מתוזמנת; ריצה עד 4 דקות.
+
 ### P4b – מתוכנן
 
 משימה מתוזמנת לתזכורות (כל כמה דקות, מופע אחד), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `TOKEN_ENCRYPTION_KEY` (סודי), ומפתחות TextMe ו-Resend (סודיים). TextMe: חבילה מראש, `external_id` לכל הודעה, מצב בדיקה ב-API. Resend: דורש דומיין מאומת. מסך ההסכמה של Google עשוי לדרוש אימות לפני שימוש ציבורי; ייבדק לפני המימוש.
