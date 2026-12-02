@@ -413,3 +413,11 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-02 18:40] feature/p4c-history
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
