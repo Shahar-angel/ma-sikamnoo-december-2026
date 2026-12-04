@@ -499,3 +499,8 @@
 ## [2026-12-04 14:19] feature/email-return
 - עודכן: ` docs/P5_PLAN.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:31] feature/voice-profile-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
