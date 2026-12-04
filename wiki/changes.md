@@ -543,3 +543,7 @@
 - נוסף: ` frontend/pages/open.html `
 - עודכן: ` frontend/pages/profile.html `
 - עודכן: ` frontend/tests/e2e.mjs `
+## [2026-12-04 14:33] feature/status-r2
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
