@@ -492,3 +492,6 @@
 
 ## [2026-12-04 14:12] feature/launcher-log
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:17] feature/live-7-again
+- עודכן: ` wiki/log.md `
