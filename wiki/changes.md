@@ -495,3 +495,7 @@
 
 ## [2026-12-04 14:17] feature/live-7-again
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:19] feature/email-return
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/log.md `
