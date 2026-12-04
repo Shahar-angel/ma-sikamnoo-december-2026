@@ -394,6 +394,17 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 
+## [2026-12-02 18:40] feature/p4c-history
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- נוסף: ` backend/app/services/history.py `
+- עודכן: ` backend/tests/customer_flow.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_history.py `
 ## [2026-12-02 18:16] feature/accessibility
 - נוסף: ` docs/P5_PLAN.md `
 - עודכן: ` docs/PHASES.md `
@@ -401,4 +412,95 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 19:00] feature/p5-r1-base
+- עודכן: ` README.md `
+- נוסף: ` backend/run_local.py `
+- נוסף: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_fake_auth.py `
+- נוסף: ` backend/tests/test_run_local.py `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` frontend/SPEC.md `
+- נמחק: ` frontend/css/.gitkeep `
+- נוסף: ` frontend/css/base.css `
+- נמחק: ` frontend/js/.gitkeep `
+- נוסף: ` frontend/js/api.js `
+- נוסף: ` frontend/js/auth-page.js `
+- נוסף: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/dom.js `
+- נוסף: ` frontend/js/home.js `
+- נוסף: ` frontend/js/profile.js `
+- נמחק: ` frontend/pages/.gitkeep `
+- עודכן: ` frontend/pages/accessibility.html `
+- נוסף: ` frontend/pages/forgot.html `
+- נוסף: ` frontend/pages/home.html `
+- נוסף: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/profile.html `
+- נוסף: ` frontend/pages/signup.html `
+- נוסף: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/fixtures/components.html `
+- נוסף: ` frontend/tests/fixtures/components.js `
+- נוסף: ` frontend/tests/package.json `
+## [2026-12-02 18:40] feature/p4c-history
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-02 18:49] feature/live-4c
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-02 19:01] feature/p5-r1-base
+- עודכן: ` README.md `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- נוסף: ` backend/app/services/history.py `
+- עודכן: ` backend/tests/customer_flow.py `
+- עודכן: ` backend/tests/live/test_live.py `
+- נוסף: ` backend/tests/test_history.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-04 14:01] feature/review-cadence
+- עודכן: ` CLAUDE.md `
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:06] feature/live-rate-limit
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:12] feature/launcher-log
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:17] feature/live-7-again
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:19] feature/email-return
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:31] feature/voice-profile-plan
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `

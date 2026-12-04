@@ -1,0 +1,99 @@
+/* מה סיכמנו: tokens and shared components. Contrast pairs verified in docs/ACCESSIBILITY.md. No external fonts, no external requests. */
+:root{
+  --bg:#f7f5ef;--sf:#fff;--ink:#1d2730;--mut:#55606a;--pri:#0a6652;--wait:#9a4a00;--waitbg:#fff1de;
+  --ai:#5b3fa0;--aibg:#f5f1fc;--err:#a3201a;--errbg:#fdecea;--line:#d8d2c0;/* --line: decoration only */ --ctl:#756f5c;/* control border, 4.60:1 */
+  --ring:3px solid var(--ink);
+  font-family:Assistant,"Segoe UI",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;overflow-wrap:anywhere}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:var(--ring);outline-offset:2px}
+bdi,.ltr{unicode-bidi:isolate}
+.nowrap{white-space:nowrap}
+
+/* page shell */
+.skip{position:absolute;inset-inline-start:8px;top:-80px;z-index:20;background:var(--sf);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:0 14px;min-height:48px;display:inline-flex;align-items:center;font-weight:700}
+.skip:focus{top:8px}
+.site-header{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:640px;width:100%;margin:0 auto;padding:4px 16px;min-height:56px}
+.brand{font-size:19px;font-weight:800;color:var(--pri)}
+main{flex:1;width:100%;max-width:640px;margin:0 auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
+main:focus{outline:none}/* only the programmatic target of the skip link: not a control */
+h1{font-size:26px;line-height:1.25;margin:0}
+h2{font-size:20px;line-height:1.3;margin:0}
+p{margin:0}
+.mut{color:var(--mut)}
+.site-footer{max-width:640px;width:100%;margin:0 auto;padding:0 16px 8px;text-align:center}
+
+/* links and buttons: 48px targets */
+a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
+.link,.site-footer a,.site-header a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;min-width:48px;padding:0 8px}
+.link{background:none;border:0;color:var(--pri);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;min-width:48px;padding:6px 16px;border-radius:14px;border:2px solid var(--pri);font-size:18px;font-weight:800;line-height:1.2;cursor:pointer;text-decoration:none;text-align:center}
+.btn.primary{background:var(--pri);color:#fff}
+.btn.secondary{background:var(--sf);color:var(--pri)}
+.btn[disabled],.btn[aria-disabled=true]{opacity:.6;cursor:default}
+.btn.block{width:100%}
+/* approve and reject are the same component: equal size, weight and colour (UX.md) */
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice .btn{background:var(--sf);color:var(--pri)}
+
+/* card and receipt rows */
+.card{background:var(--sf);border:2px solid var(--ctl);border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:6px}
+.card.ai{border:2px dashed var(--ai);background:var(--aibg)}
+.card.ai .tag{color:var(--ai)}
+.card.wait{background:var(--waitbg);border-color:var(--wait)}
+.card.wait .tag{color:var(--wait)}
+.tag{font-size:15px;font-weight:800}
+.receipt{margin:0;padding:0;list-style:none;border-top:2px solid var(--ink)}
+.rrow{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:2px dotted #b9b29b;font-size:18px}
+.rrow>:first-child{color:var(--mut)}
+.rrow>:last-child{font-weight:700;white-space:nowrap}
+.rrow.total{font-size:28px;font-weight:800;border-bottom:0;border-top:2px solid var(--ink);margin-top:4px}
+.rrow.total>:first-child{color:var(--ink)}
+
+/* form field */
+.form{display:flex;flex-direction:column;gap:10px}
+.field{display:flex;flex-direction:column;gap:3px}
+.field label{font-weight:700}
+.field .hint{font-size:15px;color:var(--mut)}
+.field input,.field select,.field textarea{min-height:48px;width:100%;border:2px solid var(--ink);border-radius:10px;background:var(--sf);padding:4px 10px;font-size:18px}
+.field input[aria-invalid=true]{border-color:var(--err);border-width:3px}
+.field .error{color:var(--err);font-weight:700;font-size:16px}
+.field .error:empty{display:none}/* aria-describedby on an empty id is simply skipped */
+.field .error::before{content:"שגיאה: "}
+
+/* status messages: live regions exist in the DOM before text enters; a prefix so colour is never the only cue */
+.msg{border-radius:12px;padding:0;font-weight:700}
+.msg:not(:empty){padding:8px 12px;border:2px solid var(--ink);background:var(--sf)}
+.msg.error:not(:empty){border-color:var(--err);background:var(--errbg);color:var(--err)}
+.msg.error:not(:empty)::before{content:"שגיאה: "}
+
+/* states: loading, empty, error, offline */
+.state{text-align:center;padding:16px;border:2px dashed var(--ctl);border-radius:16px;display:flex;flex-direction:column;gap:8px;align-items:center}
+.state.error,.state.offline{border-style:solid;border-color:var(--err);background:var(--errbg)}
+.state.error .state-t,.state.offline .state-t{color:var(--err);font-weight:700}
+.spinner{width:28px;height:28px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--pri);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* mic button: component only in this round */
+.mic{width:112px;height:112px;border-radius:50%;background:var(--pri);border:0;color:#fff;display:grid;place-items:center;margin:0 auto;box-shadow:0 0 0 10px rgba(10,102,82,.16);cursor:pointer}
+.mic[aria-pressed=true]{background:var(--ink);box-shadow:0 0 0 10px rgba(29,39,48,.2)}
+.mic svg{width:48px;height:48px;fill:currentColor}
+.mic-label{text-align:center;font-weight:800;font-size:19px}
+
+/* bottom sheet: native dialog (modal: focus trap, Esc, background inert); focus returns to the opener in dom.js */
+dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:80vh;overflow:auto;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
+dialog.sheet::backdrop{background:rgba(29,39,48,.55)}
+dialog.sheet .sheet-body{display:flex;flex-direction:column;gap:10px}
+dialog.sheet .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+ul{padding-inline-start:24px;margin:0}
+.todo{background:var(--sf);border:2px solid var(--ctl);border-radius:10px;padding:2px 8px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.spinner{border-top-color:var(--line);border-inline-end-color:var(--pri)}}
+@media (forced-colors:active){.btn,.card,.field input{border-color:CanvasText}}
+@media print{.skip,.site-header nav,.site-footer{display:none}}

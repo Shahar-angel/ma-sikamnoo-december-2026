@@ -46,6 +46,12 @@
 
 שיטת ההגשה הסטטית ופקודת ה-build של frontend ייקבעו וייבדקו ב-P7. סדר: Supabase, backend, frontend, ואז עדכון `ALLOWED_ORIGINS`.
 
+### הרצה מקומית (סבב מסכים 1)
+
+`backend/run_local.py`, מתיקיית `backend` עם python של ה-venv: API ודפים באותו מקור על `127.0.0.1:8080`. מסרב לכל פרויקט שאינו DEV. `/config.js` נבנה בשרת מ-`SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` בלבד, בלי המפתח הסודי. ב-P7 (הגשה בענן) `config.js` ייווצר בבנייה מאותם משתנים (`API_BASE_URL` במקום `/api/v1`), והכותרות שב-`mount_frontend` יעברו לשרת הסטטי. כדי שקישור איפוס סיסמה מהמייל יעבוד, צריך להוסיף את כתובת האפליקציה ל-Redirect URLs ב-Supabase Auth (טרם הוגדר).
+
+כותרות הדפים (CSP, `nosniff`, `Referrer-Policy`) ו-`TrustedHostMiddleware` (רק `127.0.0.1`/`localhost`) הם של `run_local.py` בלבד; גם ל-API נוספות שם `nosniff`, `X-Frame-Options: DENY` ו-`frame-ancestors 'none'`. ה-API בייצור מוגדר בנפרד: יש להגדיר אותן (ו-allowed hosts) בשכבת ההגשה ב-P7.
+
 ### משתני סביבה
 
 | משתנה | שירות | סודי |

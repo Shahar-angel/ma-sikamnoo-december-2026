@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-458-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-501-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -199,6 +199,10 @@ python -m venv .venv
 # בדיקות ה-hooks, ו-hooks בכל clone חדש (פעם אחת)
 node --test .claude/hooks/*.test.mjs .githooks/*.test.mjs
 
+# אפליקציה מקומית (API + דפים באותו מקור, 127.0.0.1:8080, DEV בלבד): .venv/Scripts/python run_local.py <local-settings-file>
+# E2E בדפדפן ובדיקת נגישות לכל דף ומצב, בלי רשת (דורש tools/a11y מותקן, PYTHON = python של ה-venv):
+cd frontend/tests && npm test
+
 # נגישות: בדיקות הכלי, ובדיקת דף
 cd tools/a11y && npm ci && npm test && npm run a11y -- ../../docs/status.html
 git config core.hooksPath .githooks
@@ -215,7 +219,7 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### התקדמות לפי שלבים
 
 <!-- AUTO:progress -->
-**סה"כ: 52 מתוך 78 משימות (67%)** `▓▓▓▓▓▓▓▓░░░░`
+**סה"כ: 55 מתוך 79 משימות (70%)** `▓▓▓▓▓▓▓▓░░░░`
 
 | שלב | משימות | התקדמות |
 |---|---|---|
@@ -224,15 +228,15 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
-| P5 – פרונטאנד | 0/14 | `░░░░░░░░░░░░` 0% |
+| P5 – פרונטאנד | 3/15 | `▓▓░░░░░░░░░░` 20% |
 | P6 – AI ואינטגרציה | 0/5 | `░░░░░░░░░░░░` 0% |
 | P7 – Railway וקבלה | 1/5 | `▓▓░░░░░░░░░░` 20% |
 
 ```mermaid
 pie showData
     title משימות בכל השלבים
-    "בוצעו" : 52
-    "פתוחות" : 26
+    "בוצעו" : 55
+    "פתוחות" : 24
 ```
 <!-- /AUTO:progress -->
 
@@ -243,24 +247,24 @@ pie showData
 |---|---|
 | קבצי migration | 11 |
 | טבלאות במסד | 23 |
-| נקודות קצה ב-API | 70 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 366 |
+| נקודות קצה ב-API | 71 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 409 |
 | בדיקות מסד נתונים | 92 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
-- `2026-12-02` נגישות לפי חוק: יעד WCAG 2.1 AA, כלים, hook והצהרה
-- `2026-12-02` תוכנית P5 אושרה
-- `2026-12-02` תוכנית P5 מפורטת
-- `2026-12-02` תוכנית P5 (המסכים)
-- `2026-12-02` תיקון תרשים העוגה ב-README
-- `2026-12-02` README חדש עם תרשימים, צילומים וחלקים מתעדכנים
+- `2026-12-04` פרופיל בקול, מיזוג ל-main
+- `2026-12-04` בעל המוצר ניסה את סבב מסכים 1
+- `2026-12-04` ניסיון ראשון של בעל המוצר: קישור האישור במייל
+- `2026-12-04` בדיקה חיה: 7 passed
+- `2026-12-04` קובץ ההפעלה המקומי: הדפדפן נפתח רק כשהשרת מוכן
+- `2026-12-04` בדיקה חיה: 429 ממגבלת הקצב שלנו
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-02
+2026-12-04
 <!-- /AUTO:updated -->
 
 ## ענפים

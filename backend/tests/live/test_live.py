@@ -7,6 +7,7 @@ status is a test FAILURE, never a skip. The test also refuses unless SUPABASE_UR
 The rows it creates stay (history is append-only by design).
 Nothing here prints keys, tokens, passwords, emails or response bodies: failures report a step, a status and an error_code."""
 import os
+from dataclasses import replace
 import secrets
 from urllib.parse import urlparse
 
@@ -29,7 +30,10 @@ API = "/api/v1"
 
 @pytest.fixture(scope="module")
 def app_client():
-    with TestClient(create_app(Settings.from_env()), raise_server_exceptions=False) as c:
+    # every story shares one client IP ("testclient"), so the per-IP limits (120 and 60 a minute) would trip on the suite itself;
+    # the limiters are covered offline (test_auth, test_portal), so here they are only raised
+    settings = replace(Settings.from_env(), rate_limit_per_minute=100_000, portal_rate_limit_per_minute=100_000)
+    with TestClient(create_app(settings), raise_server_exceptions=False) as c:
         yield c
 
 
@@ -153,3 +157,11 @@ def test_voice_round_flow(app_client, users):
     from tests.voice_flow import voice_story
     a, b = users
     voice_story(app_client, a, b, ok)
+
+
+def test_history_round_flow(app_client, users):
+    """Round 4c (history and summaries on request) by the same two users: a spoken request, confirm, the prefilled GET. Needs VAT 18.00 on DEV.
+    Writes one audit row per history view, as designed."""
+    from tests.customer_flow import history_story
+    a, b = users
+    history_story(app_client, a, b, ok, secrets.token_hex(4))

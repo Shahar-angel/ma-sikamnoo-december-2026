@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>רכיבים (בדיקות בלבד) – מה סיכמנו</title>
+<link rel="stylesheet" href="/css/base.css">
+<script type="module" src="/fixtures/components.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">דלג לתוכן</a>
+<header class="site-header"><span class="brand">מה סיכמנו</span></header>
+<main id="main" tabindex="-1">
+<h1 id="h1">רכיבים משותפים</h1>
+<p id="alert" class="msg error" role="alert"></p>
+<p id="status" class="msg" role="status"></p>
+<section aria-labelledby="h-mic"><h2 id="h-mic">מיקרופון</h2>
+<button type="button" class="mic" id="mic" aria-pressed="false" aria-label="הקלטה"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></button>
+<p class="mic-label" id="mic-label">לחצו כדי לדבר</p>
+<button type="button" class="link" id="typing">להקליד במקום</button></section>
+<section aria-labelledby="h-card"><h2 id="h-card">כרטיס וקבלה</h2>
+<div class="card ai"><span class="tag">הצעת AI, לא אושר</span>
+<ul class="receipt"><li class="rrow"><span>חלק</span><bdi>₪100.00</bdi></li><li class="rrow"><span>עבודה</span><bdi>₪200.00</bdi></li><li class="rrow total"><span>סך הכול</span><bdi>₪354.00</bdi></li></ul>
+<div class="choice"><button type="button" class="btn">אישור</button><button type="button" class="btn">דחייה</button></div></div></section>
+<section aria-labelledby="h-form"><h2 id="h-form">שדה עם שגיאה</h2>
+<form method="post" class="form" id="form" novalidate><div class="field"><label for="demo">שם</label><span class="hint" id="demo-hint">למשל דנה</span><input id="demo" type="text" aria-describedby="demo-hint"><span class="error" id="demo-err"></span></div>
+<button type="submit" class="btn primary" id="bad">בדיקה</button></form></section>
+<section aria-labelledby="h-st"><h2 id="h-st">מצבים</h2><div id="states"></div>
+<button type="button" class="btn secondary" id="sheet-open">פתיחת שכבה</button></section>
+</main>
+<footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a></footer>
+</body>
+</html>

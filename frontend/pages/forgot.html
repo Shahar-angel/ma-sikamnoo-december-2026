@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>שכחתי סיסמה – מה סיכמנו</title>
+<link rel="stylesheet" href="/css/base.css">
+<script src="/config.js"></script>
+<script type="module" src="/js/auth-page.js"></script>
+</head>
+<body data-page="forgot">
+<a class="skip" href="#main">דלג לתוכן</a>
+<header class="site-header">
+<span class="brand">מה סיכמנו</span>
+</header>
+<main id="main" tabindex="-1">
+<h1 id="h1">שכחתי סיסמה</h1>
+<p id="alert" class="msg error" role="alert"></p>
+<p id="status" class="msg" role="status"></p>
+<p class="mut">נשלח קישור לאיפוס הסיסמה לאימייל שלכם.</p>
+<form method="post" class="form" id="form" novalidate>
+<div class="field"><label for="email">אימייל</label><input id="email" name="email" type="email" dir="ltr" autocomplete="email" inputmode="email" required aria-required="true"><span class="error" id="email-err"></span></div>
+<button type="submit" class="btn primary block" id="submit">שליחת קישור</button>
+</form>
+<div class="links"><a class="link" href="/pages/login.html">חזרה לכניסה</a></div>
+</main>
+<footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a></footer>
+</body>
+</html>

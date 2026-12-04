@@ -37,6 +37,10 @@ VAT_ASK = 'הסכומים כוללים מע"מ. מה הסכומים לפני מ�
 CLAUSE = re.compile(r"[,;\n…]|\.(?!\d)")
 HE = re.compile(r"^[֐-׿'\" ]+$")
 ASKING = {"מה", "מי", "איפה", "כמה", "תראה", "תראי", "הראה"}
+INTENTS = {k: re.compile(p) for k, p in (
+    ("history", r"היסטוריה|היסטוריית|כל העבודות|מה עשיתי אצל"),
+    ("period_sum", r"כמה גביתי|כמה (?:שילם|שילמה)|סכום"),
+    ("last_job", r"בפעם הקודמת|העבודה האחרונה"))}
 STOP = {"סיימתי", "סיימנו", "גמרתי", "הסתיימה", "העבודה הסתיימה", "סיימתי את העבודה"}
 
 
@@ -187,13 +191,32 @@ class MockEngine:
 
     def _lookup(self, d):
         text = d["text"].strip()
+        intent, ask = self._intent(text)
+        if ask:
+            return 0.3, ask, {}
+        span, ask, text = H.period(text, d["now"]) if d.get("now") else (None, None, text)
+        text = text.strip()
+        if ask or (intent == "period_sum" and span is None):
+            return 0.3, ask or H.PERIOD_ASK, {}
         phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
-        m = re.search(r"(?:אצל|עם|של|על)\s+([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
+        m = re.search(r"(?<![֐-׿])(?:אצל|עם|של|על)\s+([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
+        m = m or intent == "period_sum" and re.search(r"(?:גביתי\s+מ|(?:שילם|שילמה)\s+(?:לי\s+)?)([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
         name = re.sub(r"^(?:הלקוחה|הלקוח|לקוחה|לקוח)\s+", "", m.group(1)) if m else text.rstrip("?.! ") if len(text.split()) <= 3 and HE.match(text.rstrip("?.! ")) and text.split()[0] not in ASKING else None
         query = phone or name
         if not query or len(query) < 2:
             return 0.3, "אצל איזה לקוח?", {}
-        return 0.9, None, {"query": query[:60], "source": "ai_extracted"}
+        out = {"query": query[:60], "source": "ai_extracted", "intent": intent}
+        if span and intent != "status":
+            out["period"] = {"from": iso(span[0]), "to": iso(span[1])}
+        return 0.9, None, out
+
+    @staticmethod
+    def _intent(text):
+        """(intent, a question | None). Exactly one kind of request per sentence; a status check is the default."""
+        found = {k for k, rx in INTENTS.items() if rx.search(text)}
+        if len(found) > 1:
+            return None, "מה לראות: מצב, היסטוריה, סכום לתקופה או העבודה האחרונה?"
+        return (found.pop() if found else "status"), None
 
     def _analyze(self, d):
         events = d["events"]

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הפרופיל שלי – מה סיכמנו</title>
+<link rel="stylesheet" href="/css/base.css">
+<script src="/config.js"></script>
+<script type="module" src="/js/profile.js"></script>
+</head>
+<body data-page="profile">
+<a class="skip" href="#main">דלג לתוכן</a>
+<header class="site-header">
+<span class="brand">מה סיכמנו</span><nav aria-label="ראשי"><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
+</header>
+<main id="main" tabindex="-1">
+<h1 id="h1">הפרופיל שלי</h1>
+<p id="alert" class="msg error" role="alert"></p>
+<p id="status" class="msg" role="status"></p>
+<div id="content"></div>
+<form method="post" class="form" id="form" novalidate hidden>
+<div class="field"><label for="full_name">שם מלא</label><input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="120" required aria-required="true"><span class="error" id="full_name-err"></span></div>
+<div class="field"><label for="business_name">שם העסק</label><span class="hint" id="business_name-hint">לא חובה</span><input id="business_name" name="business_name" type="text" autocomplete="organization" maxlength="120" aria-describedby="business_name-hint"><span class="error" id="business_name-err"></span></div>
+<div class="field"><label for="phone">טלפון</label><span class="hint" id="phone-hint">לא חובה. למשל 050-1234567</span><input id="phone" name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" aria-describedby="phone-hint"><span class="error" id="phone-err"></span></div>
+<button type="submit" class="btn primary block" id="submit">שמירה</button>
+<button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
+</form>
+</main>
+<footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a></footer>
+</body>
+</html>

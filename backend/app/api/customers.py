@@ -1,8 +1,8 @@
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.deps import db, page
 from app.core.auth import AuthUser, current_user
@@ -10,7 +10,8 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import CustomerHit, CustomerIn, CustomerOut, CustomerPatch
-from app.services import ics
+from app.services import audit, ics
+from app.services.history import history
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
 from app.services.supabase import IS_NULL, Supabase, any_of, eq
@@ -82,6 +83,32 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
         "next_appointment": None if nxt is None else {k: nxt[k] for k in ("starts_at", "kind", "status")},
         "agreed_total": money(summarize(*await load_rows(sb, wo_id))["agreed_total"]),
     }
+    return out
+
+
+@router.get("/{customer_id}/history")
+async def customer_history(customer_id: UUID, request: Request, start: datetime | None = Query(None, alias="from"), end: datetime | None = Query(None, alias="to"),
+                           limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0, le=100_000),
+                           user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    """The customer's jobs, newest first (by completed, else opened, else created date). Period: from inclusive, to exclusive, both timezone-aware,
+    from < to, at most 10 years. Amounts are the engine's; viewing them is written to the audit log (ids and dates only)."""
+    for v in (start, end):
+        if v is not None and v.tzinfo is None:
+            raise AppError(422, "validation_error", "התאריכים חייבים לכלול אזור זמן")
+    try:
+        bad = bool(start and end and not (start < end and end - start <= timedelta(days=3660)))  # a subtraction: no overflow near year 9999
+        bad = bad or any(v.astimezone(timezone.utc).year < 1900 for v in (start, end) if v)  # the conversion to UTC can overflow near year 1
+    except OverflowError:
+        bad = True
+    if bad:
+        raise AppError(422, "validation_error", "הטווח חייב להיות מההתחלה אל הסוף, עד עשר שנים")
+    cust = await sb.select("customers", {"id": eq(customer_id)})
+    if not cust:
+        raise NOT_FOUND
+    out = {"customer": {k: cust[0][k] for k in ("full_name", "phone", "address")}, **await history(sb, customer_id, start, end, limit, offset)}
+    # audit.record never raises (project convention): if its write fails, the view is returned and the failure is logged without details
+    await audit.record(request.app.state.sb, user.id, None, "professional", "customer_history_viewed",
+                       {"customer_id": str(customer_id), "from": start and start.isoformat(), "to": end and end.isoformat()})
     return out
 
 
