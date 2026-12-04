@@ -485,3 +485,7 @@
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:06] feature/live-rate-limit
+- עודכן: ` backend/tests/live/test_live.py `
+- עודכן: ` wiki/log.md `
