@@ -504,3 +504,8 @@
 - עודכן: ` docs/P5_PLAN.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 14:33] feature/status-r2
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
