@@ -23,6 +23,13 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
                              lambda d: voice.enrich_propose(sb, d))
 
 
+@router.post("/ai/propose-profile", response_model=TaskOut, status_code=201)
+async def propose_profile(body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    """"קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567" -> a proposal; confirm returns the said fields for PUT /profile. The owner's own profile row must exist
+    (ai_tasks.owner_id references it), so this is for editing a profile, not for the very first save."""
+    return await ai.run_task(request, sb, user, AiTask.profile, None, f"text:{len(body.text)}", {"text": body.text})
+
+
 @router.post(WO + "/analyze", response_model=TaskOut, status_code=201)
 async def analyze(work_order_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     await get_work_order(sb, work_order_id)

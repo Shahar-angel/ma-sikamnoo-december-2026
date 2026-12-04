@@ -1,0 +1,56 @@
+// Shared page helpers: guard, formatting (display only: every amount arrives from the server as a string and is shown as it is), Israel-time days.
+import { goLogin, requireSession, signOut } from "./auth.js";
+import { $, el, focusHeading, stateBox } from "./dom.js";
+
+export function boot(name) {
+  if (!requireSession(name)) return false;
+  $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
+  return true;
+}
+
+// Loading state, then fn() fills the box. A failure shows the error state with a retry; 401 is already redirecting.
+export async function guard(box, fn) {
+  const had = box.contains(document.activeElement); // a retry button was just pressed
+  box.replaceChildren(stateBox("loading", "טוענים…"));
+  try { await fn(); } catch (e) {
+    if (e.status === 401) return;
+    box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message || "משהו השתבש. נסו שוב.", () => guard(box, fn)));
+  }
+  if (had) focusHeading();
+}
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const bdi = (s) => el("bdi", {}, s);
+export const money = (v) => bdi(`₪${v}`);
+export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
+
+// ---- Israel time ----
+export const TZ = "Asia/Jerusalem";
+const dtf = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const df = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" });
+const tf = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const fmtDT = (iso) => dtf.format(new Date(iso)).replace(",", "");
+export const fmtD = (iso) => df.format(new Date(iso));
+export const fmtT = (iso) => tf.format(new Date(iso));
+
+const part = (d, type, opts) => new Intl.DateTimeFormat("en-US", { timeZone: TZ, ...opts }).formatToParts(d).find((p) => p.type === type).value;
+// The Israeli calendar date of an instant.
+export function ilDate(d = new Date()) { return { y: +part(d, "year", { year: "numeric" }), m: +part(d, "month", { month: "numeric" }), d: +part(d, "day", { day: "numeric" }) }; }
+// 00:00 of a calendar day in Israel, as an ISO string with its offset (day arithmetic through UTC noon, so a clock change cannot shift the date).
+export function dayStart(y, m, d) {
+  const noon = new Date(Date.UTC(y, m - 1, d, 12));
+  const off = part(noon, "timeZoneName", { timeZoneName: "longOffset" }).replace("GMT", "") || "+00:00";
+  const c = new Date(Date.UTC(y, m - 1, d));
+  return `${c.getUTCFullYear()}-${String(c.getUTCMonth() + 1).padStart(2, "0")}-${String(c.getUTCDate()).padStart(2, "0")}T00:00:00${off}`;
+}
+export const q = (params) => new URLSearchParams(params).toString();
+
+export const WO_STATUS = { draft: "טיוטה", open: "פתוחה", awaiting_customer_approval: "ממתינה לאישור הלקוח", awaiting_action: "ממתינה לפעולה", in_progress: "בביצוע", completed: "הושלמה", closed: "נסגרה" };
+export const APPT_STATUS = { proposed: "ממתינה לאישור הלקוח", confirmed: "מאושרת", declined: "הלקוח דחה", change_requested: "הלקוח ביקש מועד אחר", cancelled: "בוטלה" };
+export const APPT_KIND = { diagnosis: "פגישת אבחון", work: "פגישת עבודה" };
+
+// A wall-clock time in Israel (as typed into a datetime-local box, which the browser would read in ITS zone) -> a UTC ISO string. The offset is the one at noon of that day.
+export function ilInstant(y, m, d, h, mi) {
+  const off = dayStart(y, m, d).slice(-6);
+  return new Date(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}:00${off}`).toISOString();
+}

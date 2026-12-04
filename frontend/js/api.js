@@ -48,3 +48,17 @@ export async function api(path, { method = "GET", body, timeout } = {}) {
     throw new ApiError(res.status, (e && e.code) || "http_error", (e && typeof e.message === "string" && e.message) || MSG.generic);
   }
 }
+
+// A file (the calendar .ics) needs the Authorization header, so a plain link cannot fetch it: fetch, then save the bytes through a temporary link.
+export async function download(path, filename, accept) {
+  const token = await accessToken();
+  if (!token) { goLogin(); throw new ApiError(401, "unauthorized", "נדרשת התחברות מחדש"); }
+  const res = await send(window.MS_CONFIG.apiBase + path, { headers: { Authorization: `Bearer ${token}`, Accept: accept } });
+  if (res.status === 401) { goLogin(); throw new ApiError(401, "unauthorized", "נדרשת התחברות מחדש"); }
+  if (!res.ok) throw new ApiError(res.status, "http_error", MSG.generic);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.hidden = true;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

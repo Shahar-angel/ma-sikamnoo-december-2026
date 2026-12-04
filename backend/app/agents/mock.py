@@ -11,6 +11,7 @@ AMOUNT = re.compile(r"(?:₪\s*" + NUM + r"|" + NUM + r"\s*(?:₪|ש\"ח|ש״ח|
 ADDRESS = re.compile(r"(?:כתובת|ברחוב)[: ]\s*([^\n,.]{3,100})")
 CUSTOMER = re.compile(r"לקוח(?:ה)?[: ]\s*([^\n,.]{2,60})")
 PHONE = re.compile(r"\b0\d{1,2}-?\d{7}\b")
+NAME_SAID = re.compile(r"(?<![֐-׿])(?:קוראים לי|שמי|השם שלי הוא|השם שלי)\s+([^\n,.]{2,60})")
 DISCLAIMER = "הצעה בלבד. בעל המקצוע מחליט ומאשר."
 
 
@@ -194,6 +195,8 @@ class MockEngine:
         intent, ask = self._intent(text)
         if ask:
             return 0.3, ask, {}
+        if intent == "last_job":
+            text = re.sub(r"בפעם הקודמת", " ", text)  # "מה עשיתי אצל משה בפעם הקודמת?": the name is what follows "אצל"
         span, ask, text = H.period(text, d["now"]) if d.get("now") else (None, None, text)
         text = text.strip()
         if ask or (intent == "period_sum" and span is None):
@@ -210,10 +213,31 @@ class MockEngine:
             out["period"] = {"from": iso(span[0]), "to": iso(span[1])}
         return 0.9, None, out
 
+    def _profile(self, d):
+        """"קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567": the name, the business (a clause that is neither the name nor the phone) and the phone.
+        What was not said stays null; nothing is invented."""
+        text = d["text"].strip()
+        parts = clauses(text)
+        m = NAME_SAID.search(text)
+        name = m.group(1).strip() if m else None
+        phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
+        digits = lambda c: any(t in H.DIGIT_WORDS or t.isdigit() for t in H.tokens(c))
+        rest = [c for c in parts if not NAME_SAID.search(c) and not digits(c)]
+        if not name and len(parts) > 1 and rest and len(rest[0].split()) <= 3 and HE.match(rest[0]):
+            name, rest = rest[0], rest[1:]  # "יוסי כהן, אינסטלציה כהן, 050..." without an introduction
+        biz = re.sub(r"^(?:שם )?העסק(?: שלי)?(?: הוא| נקרא)?\s+|^אני (?:מ|ב)", "", rest[0]).strip() if rest else None
+        if not name:
+            return 0.3, "איך קוראים לך?", {}
+        say = lambda v: lab(v[:120] if v else None, "ai_extracted" if v else "original")
+        q = "מה מספר הטלפון?" if re.search(r"טלפון|נייד|0[0-9]", text) and not phone else None
+        return 0.9, None, {"full_name": say(name), "business_name": say(biz), "phone": say(phone), "question": q}
+
     @staticmethod
     def _intent(text):
         """(intent, a question | None). Exactly one kind of request per sentence; a status check is the default."""
         found = {k for k, rx in INTENTS.items() if rx.search(text)}
+        if found == {"history", "last_job"} and not re.search(r"היסטוריה|היסטוריית|כל העבודות", text):
+            found = {"last_job"}  # "מה עשיתי אצל משה בפעם הקודמת?": "what I did at X" is only the history's phrase when "last time" is absent
         if len(found) > 1:
             return None, "מה לראות: מצב, היסטוריה, סכום לתקופה או העבודה האחרונה?"
         return (found.pop() if found else "status"), None

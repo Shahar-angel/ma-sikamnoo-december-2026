@@ -9,6 +9,7 @@ from uuid import UUID
 from app.agents.hebrew import to_local  # a pure helper; services may use the agents, never the reverse
 from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiTask
+from app.schemas.profile import ProfileIn
 from app.services.ics import ts
 from app.services.summary import CENT, d as dec, load_rows, summarize
 from app.services.supabase import Supabase
@@ -142,4 +143,8 @@ def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
             raise AppError(422, "choose_customer", "בחרו את אחד הלקוחות שהוצעו")
         intent = d.get("intent", "status")
         return {"customer_id": pick, "view": {"status": "summary", "last_job": "last_job"}.get(intent, "history"), **{k: v for k, v in (d.get("period") or {}).items() if k in ("from", "to")}}
+    if task_type == AiTask.profile:  # PUT /profile replaces the whole row, so only the said fields are here: the frontend merges them into the saved profile
+        said = {k: d[k]["value"] for k in ("full_name", "business_name", "phone") if d[k]["value"]}
+        ProfileIn.model_validate({"full_name": "x", **said})  # the route's own rules, so a bad phone is refused at confirm (422), before anything is marked
+        return said
     return None

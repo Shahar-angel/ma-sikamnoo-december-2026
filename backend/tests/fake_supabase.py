@@ -241,6 +241,16 @@ class FakeSupabase:
                 sub = jwt.decode(req.headers.get("authorization", "")[7:], self.public_key, algorithms=["ES256"], audience="authenticated")
             except jwt.PyJWTError:
                 return bad(401, "bad_jwt")
+            if req.method == "PUT":  # the recovery link's session sets a new password
+                u = next((v for v in self.users.values() if v["id"] == sub["sub"]), None)
+                pw = body.get("password", "")
+                if u is None:
+                    return bad(401, "bad_jwt")
+                if len(pw) < 6:
+                    return bad(422, "weak_password")
+                if pw == u["password"]:
+                    return bad(422, "same_password")
+                u["password"] = pw
             return httpx.Response(200, json={"id": sub["sub"], "email": sub.get("email")})
         return bad(404, "not_found")
 

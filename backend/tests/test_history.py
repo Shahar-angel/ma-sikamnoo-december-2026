@@ -240,6 +240,7 @@ def dana(client):
     ("כמה גביתי מדנה בשנת 2024", "period_sum", ("2023-12-31T22:00:00Z", "2024-12-31T22:00:00Z")),
     ("מה עשיתי בפעם הקודמת אצל דנה", "last_job", None),
     ("העבודה האחרונה של דנה", "last_job", None),
+    ("מה עשיתי אצל דנה בפעם הקודמת?", "last_job", None),  # the demo sentence: "what I did at X" + "last time" is the last job, not the history
 ])
 def test_intents_and_periods(client, fixed, dana, text, intent, period):
     t = lookup(client, text)

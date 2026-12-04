@@ -2,6 +2,7 @@
 import { goLogin, requireSession, signOut } from "./auth.js";
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
+import { micIcon, NOTE, profileFlow, talk } from "./agent.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone"].map((id) => $("#" + id)), [name, biz, phone] = fields;
@@ -20,13 +21,21 @@ function validate(v) {
 if (requireSession("profile")) {
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   $("#why").addEventListener("click", (ev) => openSheet("למה מבקשים את הפרטים", el("p", {}, "השם והטלפון מופיעים ללקוחות שלכם כשהם מקבלים הצעה או חשבון. את שם העסק אפשר להשאיר ריק."), ev.currentTarget));
+  const voice = $("#voice");
+  voice.prepend(micIcon());
+  voice.addEventListener("click", () => {
+    const show = () => { $("#talk").replaceChildren(); form.hidden = false; voice.hidden = false; voice.focus(); };
+    form.hidden = true; voice.hidden = true;
+    const back = () => { const b = el("button", { type: "button", class: "link", id: "back" }, "חזרה להקלדה"); b.addEventListener("click", show); return b; };
+    talk($("#talk"), profileFlow({ back, saved: async () => { await load(); announce("✓ הפרטים נשמרו"); } }), { note: NOTE });
+  });
   load();
 }
 
 async function load() {
   const box = $("#content"), hadFocus = box.contains(document.activeElement); // a retry button was just pressed
   clearAnnounce();
-  form.hidden = true;
+  form.hidden = true; $("#voice").hidden = true; $("#talk").replaceChildren();
   box.replaceChildren(stateBox("loading", "טוענים…"));
   try {
     const p = await api("/profile");
@@ -39,6 +48,7 @@ async function load() {
   box.replaceChildren();
   form.hidden = false;
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");
+  else $("#voice").hidden = false; // by voice only once a profile exists: the proposal is stored for this user, and the first save creates the row
   if (hadFocus) focusHeading();
 }
 

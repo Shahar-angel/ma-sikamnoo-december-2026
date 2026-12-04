@@ -22,7 +22,12 @@
 <div class="field"><label for="password">סיסמה</label><input id="password" name="password" type="password" dir="ltr" autocomplete="current-password" required aria-required="true"><span class="error" id="password-err"></span></div>
 <button type="submit" class="btn primary block" id="submit">כניסה</button>
 </form>
-<div class="links"><a class="link" href="/pages/signup.html">הרשמה</a><a class="link" href="/pages/forgot.html">שכחתי סיסמה</a></div>
+<form method="post" class="form" id="reset" novalidate hidden>
+<div class="field"><label for="newpw">סיסמה חדשה</label><span class="hint" id="newpw-hint">לפחות 8 תווים</span><input id="newpw" name="newpw" type="password" dir="ltr" autocomplete="new-password" required aria-required="true" aria-describedby="newpw-hint"><span class="error" id="newpw-err"></span></div>
+<div class="field"><label for="newpw2">אותה סיסמה שוב</label><input id="newpw2" name="newpw2" type="password" dir="ltr" autocomplete="new-password" required aria-required="true"><span class="error" id="newpw2-err"></span></div>
+<button type="submit" class="btn primary block" id="reset-go">שמירת הסיסמה</button>
+</form>
+<div class="links" id="links"><a class="link" href="/pages/signup.html">הרשמה</a><a class="link" href="/pages/forgot.html">שכחתי סיסמה</a></div>
 </main>
 <footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a></footer>
 </body>

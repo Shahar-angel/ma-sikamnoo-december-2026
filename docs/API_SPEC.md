@@ -121,6 +121,7 @@
 - `/appointments/{id}/ai/reschedule`: מועד חדש ו-`stays_confirmed` / `needs_customer_approval`; ה-`prefill` כולל `appointment_id` שהפרונטאנד מסיר לפני השליחה.
 - `/work-orders/{id}/ai/completion`: טיוטת סיכום.
 - `/ai/lookup`: מועמדים ושאלה; `confirm` מקבל `{customer_id}` מתוך המועמדים בלבד.
+- `/ai/propose-profile` (P5 סבב 2): `{text}` ← `profile`: `{full_name, business_name, phone}` (כל אחד `{value, source}`, `null` למה שלא נאמר) ושאלה אחת. `confirm` מחזיר `prefill` עם **השדות שנאמרו בלבד**, בגוף של `PUT /profile` (שהוא מחליף את כל השורה, ולכן הפרונטאנד ממזג לפרופיל השמור לפני השליחה). `task_type` = `profile` (טקסט חופשי במסד: בלי מיגרציה). דורש פרופיל קיים (`ai_tasks.owner_id` מפנה אליו): לשמירה הראשונה משתמשים בטופס.
 
 ## היסטוריה וסיכומים (סבב 4ג)
 

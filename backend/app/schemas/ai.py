@@ -162,11 +162,19 @@ class LookupData(Strict):
         return v
 
 
+class ProfileData(Strict):
+    """What was said about the professional. A field that was not said is null: the prefill carries only the said ones."""
+    full_name: Labeled
+    business_name: Labeled
+    phone: Labeled
+    question: str | None = Field(default=None, max_length=300)
+
+
 DATA: dict[AiTask, type[Strict]] = {
     AiTask.propose_work_order: ProposeData, AiTask.analyze: AnalyzeData, AiTask.check_permission: PermissionData,
     AiTask.message: DraftData, AiTask.approval_request: DraftData, AiTask.completion_summary: DraftData,
     AiTask.transcribe: TranscribeData, AiTask.estimate: EstimateData, AiTask.change: ChangeData, AiTask.reschedule: RescheduleData,
-    AiTask.completion: CompletionData, AiTask.lookup: LookupData}
+    AiTask.completion: CompletionData, AiTask.lookup: LookupData, AiTask.profile: ProfileData}
 
 
 class Envelope(Strict):

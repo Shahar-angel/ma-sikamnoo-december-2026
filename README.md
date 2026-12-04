@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-501-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-511-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -219,7 +219,7 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### התקדמות לפי שלבים
 
 <!-- AUTO:progress -->
-**סה"כ: 55 מתוך 79 משימות (70%)** `▓▓▓▓▓▓▓▓░░░░`
+**סה"כ: 60 מתוך 80 משימות (75%)** `▓▓▓▓▓▓▓▓▓░░░`
 
 | שלב | משימות | התקדמות |
 |---|---|---|
@@ -228,15 +228,15 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
-| P5 – פרונטאנד | 3/15 | `▓▓░░░░░░░░░░` 20% |
+| P5 – פרונטאנד | 8/16 | `▓▓▓▓▓▓░░░░░░` 50% |
 | P6 – AI ואינטגרציה | 0/5 | `░░░░░░░░░░░░` 0% |
 | P7 – Railway וקבלה | 1/5 | `▓▓░░░░░░░░░░` 20% |
 
 ```mermaid
 pie showData
     title משימות בכל השלבים
-    "בוצעו" : 55
-    "פתוחות" : 24
+    "בוצעו" : 60
+    "פתוחות" : 20
 ```
 <!-- /AUTO:progress -->
 
@@ -247,8 +247,8 @@ pie showData
 |---|---|
 | קבצי migration | 11 |
 | טבלאות במסד | 23 |
-| נקודות קצה ב-API | 71 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 409 |
+| נקודות קצה ב-API | 72 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 419 |
 | בדיקות מסד נתונים | 92 |
 <!-- /AUTO:numbers -->
 
