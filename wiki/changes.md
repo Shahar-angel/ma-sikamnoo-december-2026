@@ -476,3 +476,12 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-04 14:01] feature/review-cadence
+- עודכן: ` CLAUDE.md `
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
