@@ -1,6 +1,8 @@
 // customer.html?id=: the card (current job only), the history (only when asked: period presets, totals from the engine, print), or the last job.
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { voiceOn } from "./agent.js";
+import { det, jobParts } from "./jobview.js";
 import { boot, WO_STATUS, APPT_KIND, UUID, bdi, dayStart, fmtD, fmtDT, guard, ilDate, money, q, row } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
@@ -19,14 +21,16 @@ async function card() {
   const w = s.current_work, nodes = [el("p", {}, el("a", { href: `tel:${s.customer.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, s.customer.phone), " · ", s.customer.address)];
   if (w) {
     const a = w.next_appointment;
+    const { parts } = await jobParts(await api(`/work-orders/${w.id}`)); // the whole current job: nothing the owner needs is hidden, only closed
     nodes.push(el("div", { class: "card", role: "group", "aria-labelledby": "cur-h" }, el("h2", { id: "cur-h" }, "העבודה הנוכחית"),
       el("ul", { class: "receipt" }, row("עבודה", w.title), row("מצב", WO_STATUS[w.status] || w.status),
         a ? row("הפגישה הבאה", bdi(`${APPT_KIND[a.kind] || ""} ${fmtDT(a.starts_at)}`)) : row("הפגישה הבאה", "אין"),
         row("סכום מוסכם", money(w.agreed_total))),
       w.pending.length ? el("p", { class: "tag" }, "ממתין: " + w.pending.map((p) => PENDING[p] || p).join(", ")) : null),
-    el("a", { class: "btn primary block", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה"));
+    ...parts,
+    el("a", { class: "btn primary block", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"));
   } else nodes.push(stateBox("empty", "אין עבודה פעילה ללקוח הזה."));
-  nodes.push(el("a", { class: "btn secondary block", href: here("history") }, s.previous_count ? `היסטוריה (${s.previous_count} עבודות קודמות)` : "היסטוריה"));
+  nodes.push(el("a", { class: "btn secondary block", href: here("history") }, s.previous_count ? `פעמים קודמות (${s.previous_count})` : "פעמים קודמות"));
   content.replaceChildren(...nodes);
 }
 
@@ -57,7 +61,7 @@ async function history(state = { key: urlRange().from ? "range" : "all", ...urlR
   const get = (o) => api(`/customers/${id}/history?${q({ ...(range.from ? range : {}), limit: PAGE, offset: o })}`);
   const first = await get(0);
   c = first.customer;
-  $("#h1").textContent = `היסטוריה: ${c.full_name}`;
+  $("#h1").textContent = `פעמים קודמות אצל ${c.full_name}`;
   document.title = `היסטוריית ${c.full_name} – ${label()} – מה סיכמנו`;
 
   const chips = el("div", { class: "chips", role: "group", "aria-label": "תקופה" }, ...Object.entries(PERIODS).map(([k, t]) =>
@@ -81,14 +85,14 @@ async function history(state = { key: urlRange().from ? "range" : "all", ...urlR
       list.replaceChildren(); empty.replaceChildren();
     }
     list.append(...out.items.map((j) => el("li", {}, el("a", { class: "item", href: `/pages/job.html?${q({ id: j.work_order_id })}` },
-      el("span", { class: "name" }, j.title),
-      el("span", { class: "sub" }, `${fmtD(j.completed_at || j.opened_at || new Date().toISOString())} · ${WO_STATUS[j.status] || j.status} · `, money(j.agreed_total)),
+      el("span", { class: "name" }, `${fmtD(j.completed_at || j.opened_at || new Date().toISOString())} · ${j.title}`),
+      el("span", { class: "sub" }, "סכום סופי: ", money(j.agreed_total), ` · ${WO_STATUS[j.status] || j.status}`),
       j.visit_fee ? el("span", { class: "sub" }, "ביקור אבחון, בנפרד: ", money(j.visit_fee)) : null,
       j.changes_count ? el("span", { class: "sub" }, `תוספות שאושרו: ${j.changes_count}`) : null,
       j.summary_text ? el("span", { class: "sub" }, j.summary_text) : null))));
     offset += out.items.length;
     more.hidden = offset >= t.jobs;
-    if (!t.jobs) empty.replaceChildren(stateBox("empty", "אין עבודות בתקופה הזו."));
+    if (!t.jobs) empty.replaceChildren(stateBox("empty", range.from ? "אין עבודות בתקופה הזו." : "עוד אין פעמים קודמות."));
   }
   fill(first, false);
   document.title = `היסטוריית ${c.full_name} – ${label()} – מה סיכמנו`;
@@ -123,13 +127,14 @@ async function history(state = { key: urlRange().from ? "range" : "all", ...urlR
     list.children[before]?.querySelector("a").focus();
   });
   printBtn.addEventListener("click", () => window.print());
-  content.replaceChildren(head, el("a", { class: "link noprint", href: here() }, "חזרה לכרטיס"), chips, rangeForm, totals, list, empty, more, printBtn);
+  content.replaceChildren(head, el("a", { class: "link noprint", href: here() }, "חזרה לכרטיס"), list, empty, more,
+    det("סכומים לפי תקופה", [chips, rangeForm, totals, printBtn], state.key === "range")); // closed unless a period came with the address (voice: "כמה גביתי מדנה השנה?")
 }
 
 // started last: every const above is initialised before the first screen runs
 if (boot("customer")) {
   if (!UUID.test(id)) content.replaceChildren(stateBox("error", "הלקוח לא נמצא. חזרו לחיפוש.")); // nothing is requested with a malformed id
-  else if (params.get("view") === "history") guard(content, () => history());
+  else if (params.get("view") === "history") guard(content, () => history()); // no voice here: the history is read, not talked to
   else if (params.get("view") === "last_job") guard(content, lastJob);
-  else guard(content, card);
+  else { voiceOn("customer"); guard(content, card); }
 }

@@ -2,8 +2,9 @@
 // text -> the existing ai route -> "הסוכן הבין – עוד לא אושר" card -> "נכון" (confirm, then the returned prefill goes to the normal route) / "לתקן".
 // Nothing is saved before "נכון": a proposal is an ai_tasks row; the real routes run only inside `done`.
 import { api } from "./api.js";
-import { announce, clearAnnounce, el, put, showErrors } from "./dom.js";
+import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
 import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
+import { routeText } from "./route.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export function micIcon() {
@@ -43,7 +44,12 @@ export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = 
     busy = true; submit.setAttribute("aria-disabled", "true"); announce("מבינים…");
     try {
       const task = await cfg.ask(said);
-      if (task.status === "needs_clarification") { talk(box, cfg, { text: said + " ", question: task.result.question }); return; } // one question; the answer is added to the same text
+      if (task.status === "nav") { // pure navigation: nothing is saved, so no "נכון"; it says where it goes, and the next page puts focus on its heading
+        try { sessionStorage.setItem("ms.nav", "1"); } catch { /* ignore */ }
+        put(box, el("p", { class: "tag", role: "group", "aria-label": "מעבר" }, `עוברים אל: ${task.label}`)); announce(`עוברים אל ${task.label}`);
+        location.assign(task.url); return;
+      }
+      if (task.status === "needs_clarification") { talk(box, cfg, { text: task.result.keep === false ? "" : said + " ", question: task.result.question }); return; } // one question; the answer is added to the same text
       if (task.status !== "completed") { announce("לא הצלחתי להבין. אפשר לנסח אחרת.", { error: true }); return; }
       proposal(box, cfg, task, said);
     } catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } // the text stays in the box
@@ -104,6 +110,7 @@ export function lookupFlow(extra = {}) {
   };
 }
 
+const KIND_LABEL = { part: "חלק", labor: "עבודה", other: "אחר" };
 export function proposeFlow(extra = {}) {
   return {
     kind: "propose", label: "מה לומר על העבודה?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר, מאה ועוד מע\"מ", ...extra,
@@ -112,11 +119,14 @@ export function proposeFlow(extra = {}) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),
         row("כתובת", d.address.value || none), row("בעיה", d.title.value || none)];
       if (d.diagnosis) rows.push(row("ביקור אבחון", bdi(d.diagnosis.local)), row("עלות הביקור", d.diagnosis.net_amount ? bdi(`₪${d.diagnosis.net_amount}${d.diagnosis.add_vat ? " + מע\"מ" : ""}`) : "בלי תשלום"));
+      if (d.work) rows.push(row("ביקור עבודה", bdi(d.work.local)));
+      for (const i of d.items) rows.push(row(`${KIND_LABEL[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
+      if (d.items.length) rows.push(row("מע\"מ", d.add_vat ? (d.add_vat_source === "original" ? "יתווסף" : "יתווסף (לא נאמר, בדקו)") : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
       return rows;
     },
     done(task, out) {
       const d = task.result.data;
-      sessionStorage.setItem("ms.open", JSON.stringify({ prefill: out.prefill, diagnosis: d.diagnosis, matches: d.customer_matches }));
+      sessionStorage.setItem("ms.open", JSON.stringify({ prefill: out.prefill, diagnosis: d.diagnosis, work: d.work, matches: d.customer_matches }));
       location.assign("/pages/open.html");
     },
   };
@@ -156,29 +166,56 @@ export function rescheduleFlow(appt, extra = {}) {
   };
 }
 
-// ---- the home sentence: one box for everything; which route it goes to is decided here until the real agent (round 4) does it ----
-export function routeKind(t) {
-  if (/קוראים לי|שמי |השם שלי/.test(t)) return "profile";
-  if (/מאחר|מאחרת|להזיז|לדחות|לשנות מועד|אאחר/.test(t)) return "reschedule";
-  if (/מה המצב|היסטוריה|היסטוריית|כמה גביתי|כמה שילם|בפעם הקודמת|העבודה האחרונה|מה עשיתי|תראה לי|תראי לי|הראה לי/.test(t)) return "lookup";
-  return "propose";
-}
-
+// ---- the voice box: one box for everything; the routing table is in route.js ----
 export function homeFlow(extra = {}) {
   let cur = null;
   return {
-    kind: "home", label: "מה לומר?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר. או: מה המצב אצל דנה?", ...extra,
+    kind: "home", label: "מה לומר?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר. או: תראה לי את הלקוחות", ...extra,
     async ask(t) {
-      const k = routeKind(t);
-      if (k === "reschedule") {
+      const r = routeText(t, extra.page);
+      if (r.kind === "nav") return { status: "nav", url: r.url, label: r.label };
+      if (r.kind === "ask") return { status: "needs_clarification", result: { question: r.question, keep: r.keep !== false && !!r.keep ? true : false } };
+      if (r.kind === "reschedule") {
         const next = (await api(`/appointments?${q({ from: new Date().toISOString() })}`)).items[0];
         if (!next) throw new Error("אין פגישה קרובה להזיז. אפשר לשנות מועד ב\"הפגישות שלי\".");
         cur = rescheduleFlow(next, extra);
-      } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow }[k](extra);
-      return cur.ask(t);
+      } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow }[r.kind](extra);
+      return cur.ask(r.text || t);
     },
     describe: (task) => cur.describe(task),
     candidates: (task) => cur.candidates?.(task),
     done: (task, out, pick) => cur.done(task, out, pick),
   };
+}
+
+// The mic + "להקליד במקום" + the hint: the same component on home (big) and on the other pages (compact, still a 48px target).
+// slot: where it lives; hide(true|false): hides the rest of the page while the box is open ("one thing per screen").
+export function mountVoice(slot, { page, examples, big = false, hide = () => {} }) {
+  const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר עם הסוכן", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
+  const typing = el("button", { type: "button", class: "link", id: "typing" }, "להקליד במקום");
+  const hint = el("div", { class: "mic-hint", id: "mic-hint" }, el("span", {}, "אפשר לומר:"), el("ul", {}, ...examples.map((x) => el("li", {}, x))));
+  const draw = () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
+  const open = (via) => () => {
+    hide(true);
+    const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
+    back.addEventListener("click", () => { draw(); hide(false); $("#mic").focus(); });
+    talk(slot, { ...homeFlow({ page }), back: () => back }, { note: via === "mic" ? NOTE : "" });
+  };
+  mic.addEventListener("click", open("mic")); typing.addEventListener("click", open("typing"));
+  draw();
+}
+
+export const EXAMPLES = {
+  home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\"", "\"מה המצב אצל דנה?\""],
+  customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה הפגישות שלי?\""],
+  customer: ["\"כמה גביתי מדנה השנה?\"", "\"תראה לי את הלקוחות\""],
+  appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
+  job: ["\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\""],
+};
+
+// The compact voice box above a page's content (customers, a customer card, appointments, a job file).
+export function voiceOn(page) {
+  const content = $("#content"), slot = el("div", { id: "voice", class: "voice-compact" });
+  content.before(slot);
+  mountVoice(slot, { page, examples: EXAMPLES[page], hide: (h) => { content.hidden = h; } });
 }

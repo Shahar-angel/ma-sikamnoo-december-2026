@@ -45,7 +45,7 @@
 | POST | `/work-orders/{id}/ai/check-permission` | `{change_id, permission_id?}` ← הצעה `within_scope`/`outside_scope`/`unclear`; לא מחיל כלום |
 | POST | `/work-orders/{id}/ai/draft` | `{kind: message\|approval_request\|completion_summary, notes?}`; `task_type` = `kind`. טיוטה בלבד, לא נשלחת |
 | POST | `/attachments/{id}/transcribe` | הקלטה בלבד (422 `not_audio`). ב-mock: `needs_clarification` (תמלול אמיתי בשלב 6); לא כותב `transcription_text` |
-| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע. `confirm` רק מ-`completed`, רק מסמן; ל-`propose-work-order` מחזיר גם `prefill {title, description, address, customer_name, customer_phone}` לנתיב היצירה הרגיל (לא יוצר כלום). `dismiss` מ-`completed`/`needs_clarification`/`failed` |
+| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע. `confirm` רק מ-`completed`, רק מסמן; ל-`propose-work-order` מחזיר גם `prefill {title, description, address, customer_name, customer_phone, items[], add_vat}` לנתיב היצירה הרגיל (לא יוצר כלום). `dismiss` מ-`completed`/`needs_clarification`/`failed` |
 
 ## פורטל – `X-Portal-Token`
 
@@ -116,6 +116,7 @@
 כל אחד מחזיר הצעה ב-`ai_tasks`; `confirm` מחזיר `prefill` שהוא בדיוק גוף הבקשה של הנתיב הרגיל, ולא כותב דבר מחייב. ההכרעות (התאמת לקוח, כלל 30 הדקות, בתוך החריגה) נעשות בשרת ולא במנוע. טקסט עד 2000.
 
 - `/ai/propose-work-order` (מורחב): לקוח, בעיה, ביקור אבחון, `customer_matches` עד 3 ושאלה.
+- `/ai/propose-work-order` (תיקוני סבב 2): `data` כולל גם `work` (ביקור עבודה: `starts_at`, `local`, בלי עלות), `items[]` (חלק/עבודה/אחר עם סכום), `add_vat`, `add_vat_source`. מחיר + מועד = `work` + הצעת מחיר בטיוטה (נוצרת בנתיב ההסכמים הקיים, `is_estimate`, לא מוגשת; הלקוח יאשר בפורטל, סבב 3); "אבחון" = `diagnosis`; מועד בלי מחיר ובלי "אבחון": שאלה אחת ("ביקור אבחון או מועד העבודה?", `needs_clarification`). האירוע הראשון בתיק נוצר בנתיב האירועים הקיים (`source_reference: opening`).
 - `/work-orders/{id}/ai/estimate`: פריטים, מע"מ, חריגה, `when`.
 - `/work-orders/{id}/ai/change`: תוספת ו-`within_overrun` / `needs_approval`.
 - `/appointments/{id}/ai/reschedule`: מועד חדש ו-`stays_confirmed` / `needs_customer_approval`; ה-`prefill` כולל `appointment_id` שהפרונטאנד מסיר לפני השליחה.

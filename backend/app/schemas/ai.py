@@ -44,11 +44,25 @@ class Diagnosis(Strict):  # shaped like the body of POST /work-orders/{id}/appoi
     source: Source
 
 
+class Work(Strict):  # the work visit said at opening: shaped like the body of POST /work-orders/{id}/appointments (no fee: the price is the draft estimate)
+    kind: Literal["work"] = "work"
+    starts_at: str = Field(pattern=r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$")
+    local: str = Field(max_length=16)
+    source: Source
+
+
 class Match(Strict):  # one of the professional's own customers; a suggestion, never chosen for them
     id: UUID
     full_name: str = Field(max_length=120)
     address: str = Field(max_length=300)
     source: Literal["ai_inference"] = "ai_inference"
+
+
+class VItem(Strict):  # an estimate or change line, shaped like items on agreements and changes
+    kind: Literal["part", "labor", "other"]
+    description: str = Field(min_length=1, max_length=200)
+    amount: Money2 | None  # null = not known yet (estimates only)
+    source: Source = "ai_extracted"
 
 
 class ProposeData(Strict):
@@ -59,6 +73,10 @@ class ProposeData(Strict):
     customer_phone: Labeled
     amounts_mentioned: list[Amount] = Field(max_length=20)
     diagnosis: Diagnosis | None = None
+    work: Work | None = None
+    items: list[VItem] = Field(default=[], max_length=50)  # said with an amount: parts and labour of the DRAFT estimate (never shown to the customer here)
+    add_vat: bool = False
+    add_vat_source: Source = "ai_inference"
     customer_matches: list[Match] = Field(default=[], max_length=3)
     question: str | None = Field(default=None, max_length=300)
 
@@ -86,13 +104,6 @@ class DraftData(Strict):
 class TranscribeData(Strict):
     text: str | None = Field(max_length=5000)
     source: Source
-
-
-class VItem(Strict):  # an estimate or change line, shaped like items on agreements and changes
-    kind: Literal["part", "labor", "other"]
-    description: str = Field(min_length=1, max_length=200)
-    amount: Money2 | None  # null = not known yet (estimates only)
-    source: Source = "ai_extracted"
 
 
 class When(Strict):

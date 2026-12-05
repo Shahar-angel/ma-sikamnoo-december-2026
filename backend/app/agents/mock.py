@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.agents import hebrew as H
+from app.agents import opening as O
 
 NUM = r"(?<![\d,])(\d{1,10}(?:,\d{3}){0,3}(?:\.\d{1,2})?)(?![\d,])"  # bounded, so a long run of digits cannot make the match slow
 AMOUNT = re.compile(r"(?:₪\s*" + NUM + r"|" + NUM + r"\s*(?:₪|ש\"ח|ש״ח|שקלים|שקל))")
@@ -103,42 +104,41 @@ class MockEngine:
         return {"engine": self.name, "confidence": conf, "question": question, "data": out}
 
     def _propose_work_order(self, d):
-        text, toks = d["text"], H.tokens(d["text"])
+        """The opening sentence -> every field it names (see agents/opening.py). Time + price = the work visit and a draft estimate;
+        "אבחון" = the diagnosis visit; a time with no price and no "אבחון" is ONE question."""
+        text, now = d["text"], d.get("now")
         conf = round(min(0.9, 0.2 + 0.05 * len(text.split())), 2)  # a few words is not enough to propose a job
-        parts = clauses(text)
-        name = first(CUSTOMER, text)
-        lead = parts[0] if len(parts) > 1 and len(parts[0].split()) <= 2 and HE.match(parts[0]) else None
-        name = name or lead  # the demo opens with the name: "דנה כהן, אפס חמש אפס…"
-        phone = first(PHONE, text) or H.phone_from_speech(toks)
-        address = first(ADDRESS, text) or next((c for c in parts if re.fullmatch(r"[֐-׿]+(?: [֐-׿]+)? \d{1,3}[֐-׿]?", c)), None)
-        diagnosis, ask = self._visit(toks, d.get("now"))
-        used = lambda c: (c == lead or c == address or re.search(r"כתובת|ברחוב|לקוח|טלפון|אבחן|אבחון|מע\"מ", c) or "אפס" in c.split()
-                          or any(a["currency"] for a in H.amounts(H.tokens(c))))
-        title = next((c for c in parts if not used(c)), text.strip().splitlines()[0])[:200]
+        o = O.parse(text, now)
+        toks = o["tokens"]
+        diagnosis = work = ask = None
+        items, add, src = o["items"], o["add_vat"], o["vat_source"]
+        if o["vat_included"] and o["money"]:
+            items, ask = [], VAT_ASK
+            o["fee"] = None
+        if o["diag_at"]:
+            if o["when"] is None:
+                ask = ask or o["when_ask"] or "מתי לקבוע את האבחון?"
+            elif not o["vat_included"]:
+                fee = o["fee"]
+                diagnosis = {"kind": "diagnosis", "starts_at": iso(o["when"]), "local": H.to_local(o["when"]).strftime("%d.%m.%Y %H:%M"),
+                             "net_amount": money(fee[2]) if fee else None, "add_vat": bool(fee) and add, "add_vat_source": src if fee else "ai_inference", "source": "ai_extracted"}
+        elif o["when"] is not None:
+            if items or o["work_marker"]:
+                work = {"kind": "work", "starts_at": iso(o["when"]), "local": H.to_local(o["when"]).strftime("%d.%m.%Y %H:%M"), "source": "ai_extracted"}
+            elif not ask:
+                return 0.3, O.KIND_ASK, {}
+        else:
+            ask = ask or o["when_ask"]
+        if not items:
+            add, src = False, "ai_inference"
         spoken = [{"value": money(a["value"]), "quote": " ".join(toks[a["start"]:a["end"] + 1])[:60], "source": "original"}
                   for a in H.amounts(toks) if a["currency"] and a["value"] is not None and not toks[a["start"]][0].isdigit()]
+        ask = ask or (None if o["title"] else "מה הבעיה?")
         return conf, "תארו במשפט או שניים מה הבעיה, באיזו כתובת ומי הלקוח", {
-            "title": lab(title, "ai_extracted"), "description": lab(text, "original"),
-            "address": lab(address, "ai_extracted"), "customer_name": lab(name, "ai_extracted"),
-            "customer_phone": lab(phone, "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
-            "diagnosis": diagnosis, "question": ask}
-
-    @staticmethod
-    def _visit(toks, now):
-        """The diagnosis visit named in the text: (the visit | None, a question | None). No visit when the text says "בלי"."""
-        at = next((i for i, t in enumerate(toks) if "אבחן" in t or "אבחון" in t), None)
-        if at is None or "בלי" in toks[max(0, at - 2):at] or "ללא" in toks[max(0, at - 2):at] or now is None:
-            return None, None
-        when, ask = H.parse_when(" ".join(toks), now)
-        if when is None:
-            return None, ask or "מתי לקבוע את האבחון?"
-        fee = next((a for a in H.amounts(toks) if a["currency"] and a["value"] is not None and a["start"] > at), None)
-        add, src, included = vat_flag(toks)
-        if included:
-            return None, VAT_ASK
-        return {"kind": "diagnosis", "starts_at": iso(when), "local": H.to_local(when).strftime("%d.%m.%Y %H:%M"),
-                "net_amount": money(fee["value"]) if fee else None, "add_vat": bool(fee) and add, "add_vat_source": src if fee else "ai_inference",
-                "source": "ai_extracted"}, None
+            "title": lab(o["title"], "ai_extracted"), "description": lab(text, "original"),
+            "address": lab(o["address"], "ai_extracted"), "customer_name": lab(o["name"], "ai_extracted"),
+            "customer_phone": lab(o["phone"], "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
+            "diagnosis": diagnosis, "work": work, "items": items, "add_vat": add, "add_vat_source": src, "question": ask}
 
     def _estimate(self, d):
         toks = H.tokens(d["text"])

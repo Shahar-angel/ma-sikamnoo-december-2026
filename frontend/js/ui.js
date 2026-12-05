@@ -5,10 +5,14 @@ import { $, el, focusHeading, stateBox } from "./dom.js";
 export function boot(name) {
   if (!requireSession(name)) return false;
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
+  focusIfNavigated();
   return true;
 }
 
 // Loading state, then fn() fills the box. A failure shows the error state with a retry; 401 is already redirecting.
+// arrived by voice navigation (agent.js sets the flag): focus on the heading
+export function focusIfNavigated() { try { if (sessionStorage.getItem("ms.nav")) { sessionStorage.removeItem("ms.nav"); focusHeading(); } } catch { /* ignore */ } }
+
 export async function guard(box, fn) {
   const had = box.contains(document.activeElement); // a retry button was just pressed
   box.replaceChildren(stateBox("loading", "טוענים…"));

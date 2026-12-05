@@ -77,7 +77,7 @@ def build(port: int):
     fake = FakeSupabase(KEY.public_key(), KID)
     fake.jwks_keys = [jwk(KEY, KID)]
     fake.signing_key = KEY
-    s = settings()
+    s = settings(rate_limit_per_minute=100_000)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 

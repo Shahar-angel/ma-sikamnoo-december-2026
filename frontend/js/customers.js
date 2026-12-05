@@ -1,6 +1,7 @@
 // customers.html: search (name, phone or address; up to 10, active first) or the latest customers, 10 at a time.
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, setError, showErrors, stateBox } from "./dom.js";
+import { voiceOn } from "./agent.js";
 import { boot, WO_STATUS, bdi, guard, q } from "./ui.js";
 
 if (boot("customers")) init();
@@ -21,7 +22,10 @@ function init() {
     setError(input, "");
     guard(results, () => show(results, `/customers?${q({ q: v })}`, false, v));
   });
-  guard(results, () => show(results, `/customers?${q({ limit: 10 })}`, true));
+  voiceOn("customers");
+  const term = new URLSearchParams(location.search).get("q"); // "חפש את משה" (voice) lands here with the search filled
+  if (term && term.trim().length >= 2) { input.value = term.trim().slice(0, 60); form.requestSubmit(); }
+  else guard(results, () => show(results, `/customers?${q({ limit: 10 })}`, true));
 }
 
 function item(c) {

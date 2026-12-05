@@ -2,7 +2,7 @@
 // reminders, calendar file, Google Calendar. The 30-minute rule is the database's: the answer's status says what happened.
 import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
-import { rescheduleFlow, talk } from "./agent.js";
+import { rescheduleFlow, talk, voiceOn } from "./agent.js";
 import { boot, APPT_KIND, APPT_STATUS, bdi, dayStart, fmtDT, guard, ilDate, ilInstant, q } from "./ui.js";
 
 const content = $("#content");
@@ -135,4 +135,4 @@ function calendarCard(s) {
 }
 
 // started last: every const above is initialised before the first screen runs
-if (boot("appointments")) guard(content, load);
+if (boot("appointments")) { voiceOn("appointments"); guard(content, load); }

@@ -1,9 +1,10 @@
 // open.html: opening a job. The confirmed proposal arrives in sessionStorage (written after "נכון"); nothing is saved until the button here.
-// Step 1: who is the customer (a match, another one, or new: never chosen automatically). Step 2: the diagnosis visit (paid, free, none). Then: customer, job, visit.
+// Step 1: who is the customer (a match, another one, or new: never chosen automatically). Step 2: the visit (diagnosis: paid / free / none; work: set / none) and the final button.
+// The final button creates, in order and idempotently: customer, job, "what was said" event, visit, DRAFT estimate (never submitted: the customer approves it later).
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
-import { boot, q } from "./ui.js";
+import { boot, q, row, bdi } from "./ui.js";
 
 const content = $("#content");
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
@@ -12,8 +13,25 @@ try { draft = JSON.parse(sessionStorage.getItem("ms.open")); } catch { draft = n
 
 
 
+const fixBtn = () => { // back to the sentence: nothing was saved yet
+  const b = el("button", { type: "button", class: "link", id: "fix-open" }, "לתקן");
+  b.addEventListener("click", () => { $("#h1").textContent = "פתיחת עבודה"; talk(content, proposeFlow(), { text: draft.prefill.description || "" }); });
+  return b;
+};
 const post = (path, body) => api(path, { method: "POST", body });
 const radio = (name, i, value, label, sub) => el("div", { class: "opt" }, el("input", { type: "radio", name, id: `${name}${i}`, value }), el("label", { for: `${name}${i}` }, label, sub ? el("span", { class: "sub" }, " · " + sub) : null));
+
+const KINDS = { part: "חלק", labor: "עבודה", other: "אחר" };
+// everything the sentence said, as rows: problem, address, items with their amounts, VAT, the visit. No sums here: the engine adds them once the estimate is saved.
+function said(p) {
+  const rows = [row("בעיה", p.title || "לא נאמר")];
+  if (p.address) rows.push(row("כתובת", p.address));
+  for (const i of p.items || []) rows.push(row(`${KINDS[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
+  if ((p.items || []).length) rows.push(row("מע\"מ", p.add_vat ? "יתווסף" : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
+  if (draft.work) rows.push(row("ביקור עבודה", bdi(draft.work.local)));
+  if (draft.diagnosis) rows.push(row("ביקור אבחון", bdi(draft.diagnosis.local)));
+  return el("ul", { class: "receipt" }, ...rows);
+}
 
 function step1() {
   const p = draft.prefill, matches = draft.matches || [];
@@ -39,8 +57,7 @@ function step1() {
   const go = el("button", { type: "submit", class: "btn primary block", id: "go1" }, "המשך");
   form.append(fs, fresh, finder, go);
   content.replaceChildren(
-    el("div", { class: "card ai" }, el("span", { class: "tag" }, "אושר: מה לפתוח"), el("ul", { class: "receipt" },
-      el("li", { class: "rrow" }, el("span", {}, "בעיה"), el("span", {}, p.title || "ללא כותרת")), p.address ? el("li", { class: "rrow" }, el("span", {}, "כתובת"), el("span", {}, p.address)) : null)),
+    el("div", { class: "card ai" }, el("span", { class: "tag" }, "אושר: מה לפתוח"), said(p), fixBtn()),
     form);
   $("#h1").textContent = "פתיחת עבודה";
 
@@ -86,45 +103,48 @@ function step1() {
 }
 
 function step2(who) {
-  const d = draft.diagnosis, p = draft.prefill;
-  const fs = el("fieldset", { class: "choices" }, el("legend", {}, d ? `ביקור אבחון: ${d.local}` : "ביקור אבחון"));
+  const d = draft.diagnosis, w = draft.work, p = draft.prefill;
   const opts = [];
   if (d && d.net_amount) opts.push(["paid", `בתשלום: ₪${d.net_amount}${d.add_vat ? " + מע\"מ" : ""}`]);
   if (d) opts.push(["free", "בלי תשלום"]);
-  opts.push(["none", "בלי ביקור אבחון"]);
-  opts.forEach(([v, t], i) => { const r = radio("visit", i, v, t); fs.append(r); });
-  fs.querySelector(`input[value="${d ? (d.net_amount ? "paid" : "free") : "none"}"]`).checked = true; // what the confirmed proposal said
+  if (w) opts.push(["work", `לקבוע את ביקור העבודה`]);
+  if (d || w) opts.push(["none", d ? "בלי ביקור אבחון" : "בלי ביקור"]);
+  const fs = opts.length ? el("fieldset", { class: "choices" }, el("legend", {}, d ? `ביקור אבחון: ${d.local}` : `ביקור עבודה: ${w.local}`)) : null;
+  opts.forEach(([v, t], i) => fs.append(radio("visit", i, v, t)));
+  if (fs) fs.querySelector(`input[value="${d ? (d.net_amount ? "paid" : "free") : "work"}"]`).checked = true; // what the confirmed proposal said
   const go = el("button", { type: "submit", class: "btn primary block", id: "go2" }, "פתיחת העבודה");
   const back = el("button", { type: "button", class: "link" }, "חזרה לבחירת הלקוח");
   back.addEventListener("click", step1);
-  const form = el("form", { class: "form", novalidate: true, method: "post" }, fs, go, back);
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "לקוח"), el("p", {}, who.label)), form);
-  $("#h1").textContent = "ביקור אבחון";
-  fs.querySelector("input:checked").focus();
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, ...(fs ? [fs] : []), go, back);
+  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "לקוח"), el("p", {}, who.label), said(p)), form);
+  $("#h1").textContent = d ? "ביקור אבחון" : "סיכום ופתיחה";
+  (fs ? fs.querySelector("input:checked") : go).focus();
   let busy = false;
   const made = {}; // what already exists, so a retry after a failure never creates it twice
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (busy) return;
     busy = true; go.setAttribute("aria-disabled", "true"); clearAnnounce();
-    const visit = fs.querySelector("input:checked").value;
+    const visit = fs ? fs.querySelector("input:checked").value : "none";
     try {
       made.customer ||= who.id || (await post("/customers", who.fresh)).id;
       made.wo ||= (await post("/work-orders", { customer_id: made.customer, title: p.title || "עבודה חדשה", ...(p.description ? { description: p.description } : {}), ...(p.address || who.fresh?.address ? { address: p.address || who.fresh.address } : {}) })).id;
       if (!made.open) { await api(`/work-orders/${made.wo}`, { method: "PATCH", body: { status: "open" } }); made.open = true; } // a visit needs an open job
-      if (visit !== "none" && !made.appt) made.appt = (await post(`/work-orders/${made.wo}/appointments`, { kind: "diagnosis", starts_at: d.starts_at, ...(visit === "paid" ? { net_amount: d.net_amount, add_vat: d.add_vat } : {}) })).id;
+      if (p.description && !made.said) { await post(`/work-orders/${made.wo}/events`, { event_type: "system", description: p.description, source_type: "original", source_reference: "opening", visibility: "internal" }); made.said = true; } // "מה נאמר בפתיחה": the first line of the timeline
+      if (visit !== "none" && !made.appt) made.appt = (await post(`/work-orders/${made.wo}/appointments`, visit === "work" ? { kind: "work", starts_at: w.starts_at } : { kind: "diagnosis", starts_at: d.starts_at, ...(visit === "paid" ? { net_amount: d.net_amount, add_vat: d.add_vat } : {}) })).id;
+      if ((p.items || []).length && !made.est) made.est = (await post(`/work-orders/${made.wo}/agreements`, { items: p.items, add_vat: p.add_vat, is_estimate: true, terms: "הערכת מחיר שנאמרה בפתיחה. עוד לא אושרה על ידי הלקוח." })).id; // a DRAFT: it is not submitted
       sessionStorage.removeItem("ms.open");
       done(made);
     } catch (e) {
       if (e.status === 401) return;
-      announce(made.wo ? `${e.message} העבודה כבר נפתחה, אפשר לנסות שוב לקבוע את הביקור.` : e.message, { error: true });
+      announce(made.wo ? `${e.message} העבודה כבר נפתחה, אפשר לנסות שוב לשמור את השאר.` : e.message, { error: true });
     } finally { busy = false; go.removeAttribute("aria-disabled"); }
   });
 }
 
 function done(made) {
   $("#h1").textContent = "העבודה נפתחה";
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, made.appt ? "העבודה נפתחה וביקור האבחון נקבע. הלקוח עוד לא רואה כלום." : "העבודה נפתחה.")),
+  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? "הצעת המחיר נשמרה כטיוטה. " : "") + "הלקוח עוד לא רואה כלום.")),
     el("a", { class: "btn primary block", href: `/pages/job.html?${q({ id: made.wo })}` }, "לתיק העבודה"),
     el("a", { class: "btn secondary block", href: `/pages/customer.html?${q({ id: made.customer })}` }, "לכרטיס הלקוח"));
   announce("✓ העבודה נפתחה");

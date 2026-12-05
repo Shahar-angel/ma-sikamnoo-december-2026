@@ -140,3 +140,17 @@ textarea{resize:vertical}
 .site-header nav{display:flex;flex-wrap:wrap;margin-inline:-8px}
 .site-header nav .link{padding:0 3px;font-size:16px}/* five links share one row on a phone */
 .brand{font-size:18px}
+
+/* the hint under the mic: what pressing and speaking does */
+.mic-hint{font-size:15px;color:var(--mut)}
+.mic-hint ul{margin:2px 0 0;padding-inline-start:20px}
+.voice-compact{margin-block:4px 10px}
+@media (max-height:760px){.mic{width:84px;height:84px;box-shadow:0 0 0 6px rgba(10,102,82,.16)}.mic svg{width:36px;height:36px}}
+
+/* disclosures: one thing per screen; the summary is a 48px target with the same focus ring */
+details.disc{border:2px solid var(--ctl);border-radius:16px;padding:0 16px;background:var(--sf)}
+details.disc>summary{min-height:48px;display:flex;align-items:center;font-weight:800;cursor:pointer}
+details.disc>.disc-body{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+details.disc details.disc{border-width:1px}
+.said{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+@media print{details.disc{border:1px solid #000;break-inside:avoid}details.disc>summary{font-size:14pt}}

@@ -124,7 +124,8 @@ def _item(i: dict) -> dict:
 def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
     """The request body of the normal route. Nothing is created here; the route validates it again."""
     if task_type == AiTask.propose_work_order:  # customers and work orders create: the frontend maps the five fields
-        return {k: d[k]["value"] for k in ("title", "description", "address", "customer_name", "customer_phone")}
+        return {**{k: d[k]["value"] for k in ("title", "description", "address", "customer_name", "customer_phone")},
+                "items": [_item(i) for i in d.get("items", [])], "add_vat": d.get("add_vat", False)}  # the visit is in the task data; the frontend creates it through its own route
     if task_type == AiTask.estimate:  # POST /work-orders/{id}/agreements
         cap = d["overrun_cap"]
         return {"items": [_item(i) for i in d["items"]], "add_vat": d["add_vat"], "is_estimate": True, **({"overrun_cap": cap} if cap else {}),

@@ -1,5 +1,6 @@
 // profile.html: full name, business name, phone. GET and PUT /profile. First login = no profile yet (404): empty form, then home.
 import { goLogin, requireSession, signOut } from "./auth.js";
+import { focusIfNavigated } from "./ui.js";
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
 import { micIcon, NOTE, profileFlow, talk } from "./agent.js";
@@ -19,6 +20,7 @@ function validate(v) {
 }
 
 if (requireSession("profile")) {
+  focusIfNavigated();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   $("#why").addEventListener("click", (ev) => openSheet("למה מבקשים את הפרטים", el("p", {}, "השם והטלפון מופיעים ללקוחות שלכם כשהם מקבלים הצעה או חשבון. את שם העסק אפשר להשאיר ריק."), ev.currentTarget));
   const voice = $("#voice");

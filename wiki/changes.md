@@ -552,3 +552,30 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-05 15:17] feature/r2-opening-fixes
+- עודכן: ` backend/app/agents/mock.py `
+- נוסף: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_ai.py `
+- נוסף: ` backend/tests/test_opening.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- נוסף: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/profile.js `
+- נוסף: ` frontend/js/route.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` frontend/tests/route.test.mjs `
