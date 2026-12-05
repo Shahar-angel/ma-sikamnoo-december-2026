@@ -34,13 +34,14 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     app = FastAPI(title="ma-sikamnoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
-    app.state.engine = get_engine(settings.ai_engine)  # unknown engine: startup error
+    app.state.engine = get_engine(settings.ai_engine, settings.openai_api_key, settings.openai_model)  # unknown engine: startup error
     get_sender(settings.messaging)  # same for the message sender: nothing but the simulation exists yet
     app.state.sb = SupabaseFactory(http, settings)
     app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),
                                   Vault(settings.token_encryption_key)) if settings.calendar_enabled else None  # a bad key stops the start
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.ai_limiters = (RateLimiter(10), RateLimiter(200, 86400.0))  # per user: per minute, per day (the AI routes that take free text)
     app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
     install_error_handlers(app)
     app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers

@@ -13,17 +13,30 @@ from app.services import ai_voice as voice, audit, ai
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(tags=["ai"])
+
+
+async def ai_limit(request: Request, user: AuthUser = Depends(current_user)) -> None:
+    for lim in request.app.state.ai_limiters:
+        lim.hit(f"ai:{user.id}")
+
 WO = "/work-orders/{work_order_id}/ai"
 
 
-@router.post("/ai/propose-work-order", response_model=TaskOut, status_code=201)
+@router.post("/ai/propose-work-order", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     # the text itself is never stored as an input; only its length is referenced
     return await ai.run_task(request, sb, user, AiTask.propose_work_order, None, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()},
                              lambda d: voice.enrich_propose(sb, d))
 
 
-@router.post("/ai/propose-profile", response_model=TaskOut, status_code=201)
+@router.post("/ai/propose-visit", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
+async def propose_visit(body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    """"קבע אבחון לאלדד ביום שלישי בעשר" -> customer candidates, kind and time. Confirm returns {customer_id, kind, starts_at} for the normal visit route."""
+    return await ai.run_task(request, sb, user, AiTask.visit, None, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()},
+                             lambda d: voice.enrich_visit(sb, d))
+
+
+@router.post("/ai/propose-profile", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def propose_profile(body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     """"קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567" -> a proposal; confirm returns the said fields for PUT /profile. The owner's own profile row must exist
     (ai_tasks.owner_id references it), so this is for editing a profile, not for the very first save."""

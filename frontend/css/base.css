@@ -154,3 +154,16 @@ details.disc>.disc-body{display:flex;flex-direction:column;gap:6px;padding-botto
 details.disc details.disc{border-width:1px}
 .said{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 @media print{details.disc{border:1px solid #000;break-inside:avoid}details.disc>summary{font-size:14pt}}
+
+/* round 3: warning (not colour alone: it has words), home tab, editable card, portal */
+.warn{background:#fff3bf;color:#3d2e00;border:2px solid #8a6a00;border-radius:12px;padding:8px 12px;font-weight:800}
+.warn-text{color:var(--wait);font-weight:800}
+.site-header nav .nav-home{background:var(--pri);color:#fff;border-radius:12px;font-weight:800;text-decoration:none;min-width:56px}
+.open-form,.visit-fields{display:flex;flex-direction:column;gap:8px}
+.open-form h3{font-size:18px;margin:4px 0 0}
+.item-edit{display:flex;flex-direction:column;gap:6px}
+.wa-option{display:flex;flex-direction:column;gap:2px}
+.portal-visit .row .btn{flex:1 1 120px}
+.today-card{gap:4px}
+.today-card .item{min-height:0;padding:6px 12px}
+.today-card .sub{font-size:15px}

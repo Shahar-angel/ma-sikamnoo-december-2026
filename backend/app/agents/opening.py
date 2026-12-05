@@ -28,6 +28,8 @@ STREET = {"רחוב", "רח", "דרך", "שדרות", "שד", "שדרת", "כי�
 PREFIX = {"בן", "בר", "אבן", "אבא", "הרב", "רבי", "שמואל", "יהודה", "שלמה", "חיים", "דוד", "משה", "יוסף", "אברהם", "שאול", "אליהו", "יצחק", "ד"}
 NOT_NAME = STOP | VERBS | DAYWORDS | LABOUR | FIXTURES | PROBLEM | REPORT | STREET | OTHER | {"הלקוח", "הלקוחה", "טלפון", "נייד", "כתובת", "אבחון", "אבחן"}
 WEEK = set(H.WEEKDAYS)
+MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8, "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
+LABELS = {"כתובת", "טלפון", "נייד", "נדרשת", "נדרש", "פגישת", "פגישה", "אבחון"}  # words about the fields themselves, never part of the problem
 
 _CITIES = ("ירושלים תל אביב חיפה ראשון לציון פתח תקווה אשדוד נתניה באר שבע בני ברק חולון רמת גן אשקלון רחובות בת ים בית שמש כפר סבא הרצליה חדרה מודיעין לוד רמלה רעננה "
            "רמת השרון הוד השרון גבעתיים קריית אונו קרית אונו נס ציונה ראש העין יבנה גדרה נהריה עכו טבריה צפת עפולה אילת כרמיאל נשר טירת כרמל קרית גת קריית גת "
@@ -66,7 +68,7 @@ def has_problem(t: str) -> bool:
 def city_at(toks: list[str], i: int) -> int:
     """Length (in tokens) of a city starting at toks[i] (a leading ב is allowed), else 0."""
     first = nk(toks[i])
-    for cand in (first, first[1:] if first[0] == "ב" and len(first) > 3 else None):
+    for cand in (first, first[1:] if first[0] in "במ" and len(first) > 3 else None):
         for phrase in CITY.get(cand, []) if cand else []:
             ok = len(toks) - i >= len(phrase) and all(nk(toks[i + k]) == phrase[k] or (k == 0 and cand != first and nk(toks[i])[1:] == phrase[0]) for k in range(len(phrase)))
             if ok:
@@ -131,6 +133,14 @@ def parse(text: str, now: datetime | None) -> dict:
                 d, mo, y = int(m[1]), int(m[2]), m[3]
                 if 1 <= d <= 31 and 1 <= mo <= 12 and (y is not None or m[3] is None):
                     dates.append((li, i, (d, mo, None if y is None else int(y) + (2000 if len(y) <= 2 else 0))))
+    for li, ts in enumerate(T):  # "8 בדצמבר", "8 דצמבר 2026"
+        for i, t in enumerate(ts[:-1]):
+            m = ts[i + 1]
+            mo = MONTHS.get(m[1:] if m[0] == "ב" else m) or MONTHS.get(m)
+            if t.isascii() and t.isdigit() and 1 <= int(t) <= 31 and i not in used[li] and mo:
+                y = int(ts[i + 2]) if i + 2 < len(ts) and re.fullmatch(r"20[0-9]{2}", ts[i + 2]) else None
+                dates.append((li, i, (int(t), mo, y)))
+                used[li].update(range(i + 1, i + 3 if y else i + 2))
     for li, ts in enumerate(T):
         for i, t in enumerate(ts):
             if t == 'מע"מ':
@@ -254,13 +264,13 @@ def parse(text: str, now: datetime | None) -> dict:
         if name:
             break
         for i, t in enumerate(ts):
-            if t in ("לקוח", "לקוחה") and i + 1 < len(ts) and i + 1 not in used[li]:
+            if t in ("לקוח", "לקוחה", "הלקוח", "הלקוחה") and i + 1 < len(ts) and i + 1 not in used[li]:
                 k = i + 1 + (ts[i + 1] == ":")
                 w = []
                 while k < len(ts) and len(w) < 3 and k not in used[li] and okname(ts[k]):
                     w.append(ts[k]); k += 1
                 if w:
-                    name = " ".join(w); mark(li, i, k)
+                    name = " ".join(w); mark(li, i - (i > 0 and ts[i - 1] == "שם"), k)
                     break
             if t in REPORT and t not in ("צריך", "צריכה") and 1 <= i <= 3 and all(okname(x) and x not in used[li] for x in ts[:i]) and li == 0:
                 name = " ".join(ts[:i]); mark(li, 0, i)
@@ -324,7 +334,7 @@ def parse(text: str, now: datetime | None) -> dict:
     for li, s, e in spans:
         ts = T[li]
         words = ts[s:e]
-        if words and words[0].startswith("ב") and len(words[0]) > 3 and (city_at([words[0][1:]], 0) or words[0][1:] in STREET):
+        if words and words[0][0] in "במ" and len(words[0]) > 3 and (city_at([words[0][1:]], 0) or words[0][1:] in STREET):
             words[0] = words[0][1:]
         addr.append((li, s, " ".join(words).replace(" '", "'")))
     joined = []
@@ -356,7 +366,7 @@ def parse(text: str, now: datetime | None) -> dict:
             for i, t in enumerate(ts):
                 if t == "אצל" and name is None:
                     k, w = i + 1, []
-                    while k < len(ts) and len(w) < 2 and k not in used[li] and okname(ts[k]) and not (ts[k][0] == "ב" and city_at(ts, k)):
+                    while k < len(ts) and len(w) < 2 and k not in used[li] and okname(ts[k]) and not (ts[k][0] in "במ" and city_at(ts, k)):
                         w.append(ts[k]); k += 1
                     if w:
                         name = " ".join(w); mark(li, i, k)
@@ -366,7 +376,7 @@ def parse(text: str, now: datetime | None) -> dict:
     cands = []
     for li, ts in enumerate(T):
         for s, e in _clauses(ts, used[li]):
-            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and (heb(t) or t.isdigit())]
+            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and (heb(t) or t.isdigit()) and t not in LABELS]
             while w and (w[0] in REPORT or w[0] in ("על", "ש", "את")):
                 w.pop(0)
             if w and any(heb(t) for t in w):

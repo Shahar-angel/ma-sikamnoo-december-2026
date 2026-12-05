@@ -79,6 +79,7 @@ def build(port: int):
     fake.signing_key = KEY
     s = settings(rate_limit_per_minute=100_000)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
+    for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 
     @app.api_route("/_sb/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)

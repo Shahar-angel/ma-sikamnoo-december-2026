@@ -11,13 +11,14 @@ const WANT = [ // [phrase, page, kind, url | text]
   ["מה המצב אצל דנה?", "home", "lookup"], ["תראה לי את ההיסטוריה של דנה כהן", "home", "lookup"], ["כמה גביתי מדנה השנה?", "customers", "lookup"], ["מה עשיתי אצל משה בפעם הקודמת?", "home", "lookup"],
   ["אני מאחר ברבע שעה", "home", "reschedule"], ["קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567", "home", "profile"],
   ["פתח עבודה: דנה כהן, נזילה", "home", "propose", "דנה כהן, נזילה"], ["תפתח עבודה חדשה דנה כהן נזילה בכיור", "home", "propose", "דנה כהן נזילה בכיור"],
+  ["קבע אבחון לאלדד ביום שלישי בעשר", "home", "visit", "קבע אבחון לאלדד ביום שלישי בעשר"], ["תקבע ביקור עבודה לדנה כהן מחר בשמונה", "customer", "visit", "תקבע ביקור עבודה לדנה כהן מחר בשמונה"],
   ["פתח עבודה", "home", "ask"], ["דנה כהן, נזילה מתחת לכיור, הרצל 10, אבוא מחר בעשר, מאה ועוד מע\"מ", "home", "propose"],
   ["נזילה", "home", "ask"], ["", "home", "ask"], ["בלה בלה", "home", "ask"], ["הלקוחות של דנה כהן בבקשה", "home", "propose"],
 ];
 let bad = 0;
 for (const [phrase, page, kind, want] of WANT) {
   const r = routeText(phrase, page);
-  const got = r.kind === "nav" ? r.url : r.kind === "lookup" || r.kind === "propose" ? r.text : "";
+  const got = r.kind === "nav" ? r.url : r.kind === "lookup" || r.kind === "propose" || r.kind === "visit" ? r.text : "";
   const ok = r.kind === kind && (want === undefined || got === want || (kind === "propose" && want === got));
   if (!ok && !(want === undefined && r.kind === kind)) { bad++; console.log("FAIL", JSON.stringify(phrase), page, "->", JSON.stringify(r), "wanted", kind, want); }
 }

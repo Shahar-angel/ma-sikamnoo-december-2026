@@ -25,7 +25,7 @@ def customer_story(c, a, b, ok, tag):
 
     w = ok(c.post(f"{API}/work-orders", json={"customer_id": cust["id"], "title": f"עבודה {tag}"}, headers=a), 201, "work order")["id"]
     ok(c.patch(f"{API}/work-orders/{w}", json={"status": "open"}, headers=a), 200, "open")
-    assert find(tag)[0]["active_work_order"] == {"id": w, "title": f"עבודה {tag}", "status": "open"}, "active work order"
+    assert find(tag)[0]["active_work_order"] == {"id": w, "title": f"עבודה {tag}", "status": "open", "next_visit_at": None}, "active work order"
 
     ag = ok(c.post(f"{API}/work-orders/{w}/agreements", json={"items": ITEMS, "add_vat": True, "is_estimate": True, "terms": "הערכה"}, headers=a), 201, "agreement")
     ok(c.post(f"{API}/agreements/{ag['id']}/submit", json={"version": ag["version"]}, headers=a), 200, "submit")

@@ -1,6 +1,6 @@
 // The ONE routing table of the voice/typing box: text -> where it goes. Pure (no DOM, no network), tested by tests/route.test.mjs.
 // Kinds: nav (go to a page, nothing is saved, no "נכון"), propose (open a job), lookup (a customer's card / history / sum / last job),
-// profile (profile by voice), reschedule, ask (not understood: ONE question that lists what can be said).
+// profile (profile by voice), visit ("קבע אבחון לאלדד ביום שלישי בעשר"), reschedule, ask (not understood: ONE question that lists what can be said).
 export const CAN_DO = "לא הבנתי. אפשר לומר: פתח עבודה, תראה לי את הלקוחות, חפש את משה, מה הפגישות שלי, מה המצב אצל דנה, הפרופיל שלי.";
 export const PAGES = { customers: ["/pages/customers.html", "הלקוחות"], appointments: ["/pages/appointments.html", "הפגישות"], profile: ["/pages/profile.html", "הפרופיל"], home: ["/pages/home.html", "הבית"] };
 const dest = (key, extra = "") => ({ kind: "nav", url: PAGES[key][0] + extra, label: PAGES[key][1] });
@@ -15,6 +15,7 @@ const SEARCH = /^(?:חפש|חפשי|תחפש|תחפשי|מצא|תמצא|תמצא
 const OPEN_ONE = new RegExp(`^(?:תפתח|תפתחי|פתח|פתחי|תראה לי|תראי לי|הראה לי|עבור ל|לך ל|קח אותי ל)\\s+(?:את\\s+)?(?:הלקוח(?:ה)?\\s+)?(.+)$`);
 const NEW_JOB = /^(?:תפתח|תפתחי|פתח|פתחי|פותח|נפתח)(?:\s+לי)?\s+עבודה(?:\s+חדשה)?(?:\s*[:,\-]\s*|\s+)?(.*)$/;
 const PROFILE_SAID = /קוראים לי|שמי |השם שלי/;
+const VISIT = /^(?:תקבע|תקבעי|קבע|קבעי|לקבוע)\s+.*(?:אבחון|ביקור|פגישה|עבודה)|^(?:תקבע|תקבעי|קבע|קבעי)\s+(?:אבחון|ביקור|פגישה)/;
 const RESCHEDULE = /מאחר|מאחרת|להזיז|לדחות|לשנות מועד|אאחר/;
 const LOOKUP = /מה המצב|היסטוריה|היסטוריית|כמה גביתי|כמה שילם|בפעם הקודמת|העבודה האחרונה|מה עשיתי|תראה לי את ההיסטוריה/;
 const ASK = { kind: "ask", question: CAN_DO };
@@ -23,6 +24,7 @@ export function routeText(raw, page = "home") {
   const t = String(raw || "").trim().replace(/\s+/g, " ").replace(/[?.!,\s]+$/, "");
   if (!t) return ASK;
   if (PROFILE_SAID.test(t)) return { kind: "profile" };
+  if (VISIT.test(t)) return { kind: "visit", text: t };
   if (RESCHEDULE.test(t)) return { kind: "reschedule" };
   for (const [key, rx] of DEST) if (rx.test(t)) return dest(key);
   const job = NEW_JOB.exec(t);

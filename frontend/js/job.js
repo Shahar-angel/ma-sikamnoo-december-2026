@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { $, el, put, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
 import { jobParts, printOpen } from "./jobview.js";
+import { visitSheet } from "./visit.js";
 import { boot, WO_STATUS, UUID, fmtD, guard, q } from "./ui.js";
 
 const id = new URLSearchParams(location.search).get("id") || "";
@@ -25,10 +26,12 @@ async function load() {
   document.title = `${cust.full_name} – ${w.title} – ${when}`; // the PDF's file name
   const print = el("button", { type: "button", class: "btn secondary block noprint", id: "print" }, "הורדה כ-PDF / הדפסה");
   print.addEventListener("click", () => window.print());
+  const set = el("button", { type: "button", class: "btn secondary block noprint", id: "set-visit" }, "קביעת ביקור");
+  set.addEventListener("click", () => visitSheet({ woId: w.id, phone: cust.phone, name: cust.full_name, address: w.address || cust.address, opener: set, saved: () => guard(content, load) }));
   put(content,
     el("p", {}, el("a", { href: `/pages/customer.html?${q({ id: w.customer_id })}` }, cust.full_name), " · ", WO_STATUS[w.status] || w.status, " · ", when),
     w.address ? el("p", { class: "mut" }, w.address) : null,
     el("p", { class: "print-only" }, `${cust.full_name} · ${w.title} · ${when}`),
-    ...parts, print);
+    ...parts, ["completed", "closed"].includes(w.status) ? null : set, print);
   void bill;
 }

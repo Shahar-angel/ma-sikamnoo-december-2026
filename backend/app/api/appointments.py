@@ -72,7 +72,7 @@ async def my_appointments(from_: datetime = Query(alias="from"), to: datetime | 
     for r in rows:
         o = orders.get(r["work_order_id"], {})
         c = custs.get(o.get("customer_id"), {})
-        items.append(out({**r, "work_order_title": o.get("title"), "customer_name": c.get("full_name"), "customer_phone": c.get("phone")},
+        items.append(out({**r, "work_order_title": o.get("title"), "customer_id": c.get("id"), "customer_name": c.get("full_name"), "customer_phone": c.get("phone")},
                          MyAppointmentOut))
     return {"items": items, "limit": int(p["limit"]), "offset": int(p["offset"])}
 

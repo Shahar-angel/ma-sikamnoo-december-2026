@@ -136,3 +136,11 @@
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
+
+## פתיחה עם מודל שפה, אישור ביקור ודף הבית (סבב 3, 5.12.2026)
+
+- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-nano`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
+- `POST /ai/propose-visit` `{text}` ← משימה `visit` (`task_type` חופשי: בלי מיגרציה): `data {query, kind: diagnosis|work, starts_at, local, candidates[], question}`. `confirm` (עם `customer_id` כשיש כמה) מחזיר `prefill {customer_id, kind, starts_at}` לנתיב `POST /work-orders/{id}/appointments` של העבודה הנוכחית. לא יוצר כלום.
+- `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
+- `GET /customers/{id}/summary`: `next_appointment` כולל גם `id`. `GET /appointments`: כל פריט כולל `customer_id`.
+- דף הלקוח `pages/portal.html#<token>` משתמש ב-`GET /portal` וב-`POST /portal/appointments/{id}/response`; קישור לא תקין או שפג: 404 אחיד; גרסה ישנה: 409.

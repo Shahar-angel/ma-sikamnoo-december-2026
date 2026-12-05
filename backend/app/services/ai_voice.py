@@ -62,6 +62,16 @@ async def enrich_lookup(sb: Supabase, data: dict) -> dict:
     return {**data, "query": "לפי טלפון" if sum(ch.isdigit() for ch in q) > len(q) // 2 else q, "candidates": found, "question": "מי מהן?" if len(found) > 1 else None}
 
 
+async def enrich_visit(sb: Supabase, data: dict) -> dict:
+    at = datetime.fromisoformat(data["starts_at"].replace("Z", "+00:00"))
+    if not now() < at <= now() + timedelta(days=730):
+        raise Ask("המועד חייב להיות בעתיד, עד שנתיים קדימה. מתי?")
+    found = await find_customers(sb, data["query"], 5)
+    if not found:
+        raise Ask("לא מצאתי לקוח בשם הזה. אפשר לנסות שם אחר או טלפון")
+    return {**data, "candidates": found, "question": "מי מהם?" if len(found) > 1 else None}
+
+
 def expected_status(appt: dict, new_start: datetime) -> str:
     """The database's rule, for the proposal only (the database decides when it is applied): a delay stays confirmed when it is within
     30 minutes after the time the customer last confirmed, however many steps it took."""
@@ -144,6 +154,12 @@ def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
             raise AppError(422, "choose_customer", "בחרו את אחד הלקוחות שהוצעו")
         intent = d.get("intent", "status")
         return {"customer_id": pick, "view": {"status": "summary", "last_job": "last_job"}.get(intent, "history"), **{k: v for k, v in (d.get("period") or {}).items() if k in ("from", "to")}}
+    if task_type == AiTask.visit:  # POST /work-orders/{id}/appointments of the customer's current job (the frontend finds it)
+        ids = [c["id"] for c in d["candidates"]]
+        pick = str(customer_id) if customer_id else ids[0] if len(ids) == 1 else None
+        if pick not in ids:
+            raise AppError(422, "choose_customer", "בחרו את אחד הלקוחות שהוצעו")
+        return {"customer_id": pick, "kind": d["kind"], "starts_at": d["starts_at"]}
     if task_type == AiTask.profile:  # PUT /profile replaces the whole row, so only the said fields are here: the frontend merges them into the saved profile
         said = {k: d[k]["value"] for k in ("full_name", "business_name", "phone") if d[k]["value"]}
         ProfileIn.model_validate({"full_name": "x", **said})  # the route's own rules, so a bad phone is refused at confirm (422), before anything is marked

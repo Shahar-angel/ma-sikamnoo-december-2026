@@ -119,3 +119,12 @@ def test_limiter_memory_is_bounded():
     for i in range(ratelimit.MAX_KEYS + 500):
         lim.hit(f"k{i}")
     assert len(lim.hits) <= ratelimit.MAX_KEYS
+
+
+def test_ai_routes_limited_per_user(make_client):
+    c = make_client()
+    r = None
+    for _ in range(11):
+        r = c.post("/api/v1/ai/propose-work-order", json={"text": "דנה כהן נזילה"}, headers=hdr())
+    err(r, 429, "rate_limited")
+    assert r.headers["retry-after"]

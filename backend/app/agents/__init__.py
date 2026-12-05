@@ -11,8 +11,11 @@ class Engine(Protocol):
         ...
 
 
-def get_engine(name: str) -> Engine:
+def get_engine(name: str, api_key: str = "", model: str = "") -> Engine:
     if name == "mock":
         from app.agents.mock import MockEngine
         return MockEngine()
-    raise RuntimeError("AI_ENGINE is not available until stage 6 (only 'mock')")  # startup error, the setting's name only
+    if name == "openai":  # the opening proposal only; every other task stays on the mock. No key: the rules answer
+        from app.agents.openai_engine import OpenAIEngine
+        return OpenAIEngine(api_key, **({"model": model} if model else {}))
+    raise RuntimeError("AI_ENGINE is not available (only 'mock' or 'openai')")  # startup error, the setting's name only
