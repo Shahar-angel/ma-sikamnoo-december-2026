@@ -140,6 +140,26 @@ class MockEngine:
             "customer_phone": lab(o["phone"], "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
             "diagnosis": diagnosis, "work": work, "items": items, "add_vat": add, "add_vat_source": src, "question": ask}
 
+    def _visit(self, d):
+        """"קבע אבחון לאלדד ביום שלישי בעשר": the kind (אבחון = diagnosis, else work), the name after ל / אצל / עם, and the time."""
+        text, toks = d["text"], H.tokens(d["text"])
+        kind = "diagnosis" if any("אבחן" in t or "אבחון" in t for t in toks) else "work"
+        name, SKIP = None, {"למחר", "למחרתיים", "לבוקר", "לערב", "לצהריים", "להיום", "לקבוע", "לבצע", "ללקוח", "ללקוחה", "לפגישה", "לביקור", "לאבחון", "לעבודה"}
+        for i, t in enumerate(toks):
+            if name:
+                break
+            if t in ("אצל", "עם", "ללקוח", "ללקוחה", "לקוח", "לקוחה") and i + 1 < len(toks) and O.okname(toks[i + 1]):
+                name = toks[i + 1:i + 3] if i + 2 < len(toks) and O.okname(toks[i + 2]) else toks[i + 1:i + 2]
+            elif len(t) >= 4 and t[0] == "ל" and t not in SKIP and t[1:] not in O.WEEK and O.okname(t[1:]):
+                name = [t[1:]] + (toks[i + 1:i + 2] if i + 1 < len(toks) and O.okname(toks[i + 1]) else [])
+        if not name:
+            return 0.3, "לאיזה לקוח לקבוע? למשל: קבע אבחון לאלדד ביום שלישי בעשר", {}
+        o = O.parse(text, d["now"])  # the opening parser's date and time ("8 בדצמבר", "12.12", "ביום שלישי בעשר")
+        when, ask = o["when"], o["when_ask"]
+        if when is None:
+            return 0.3, ask or "מתי לקבוע?", {}
+        return 0.9, None, {"query": " ".join(name)[:60], "kind": kind, "starts_at": iso(when), "local": H.to_local(when).strftime("%d.%m.%Y %H:%M"), "candidates": [], "question": None}
+
     def _estimate(self, d):
         toks = H.tokens(d["text"])
         items, cap, ask = parse_items(toks)

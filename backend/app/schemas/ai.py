@@ -79,6 +79,7 @@ class ProposeData(Strict):
     add_vat_source: Source = "ai_inference"
     customer_matches: list[Match] = Field(default=[], max_length=3)
     question: str | None = Field(default=None, max_length=300)
+    ai_fallback: bool = False  # the smart understanding was unavailable: the rule parser answered (the screen says so)
 
 
 class AnalyzeData(Strict):
@@ -181,11 +182,22 @@ class ProfileData(Strict):
     question: str | None = Field(default=None, max_length=300)
 
 
+class VisitData(Strict):
+    """A visit to set later: which customer (a choice among the professional's own), which kind, when."""
+    query: str = Field(min_length=1, max_length=60)
+    kind: Literal["diagnosis", "work"]
+    starts_at: str = Field(pattern=r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$")
+    local: str = Field(max_length=16)
+    candidates: list[Match] = Field(default=[], max_length=5)
+    question: str | None = Field(default=None, max_length=300)
+    source: Source = "ai_extracted"
+
+
 DATA: dict[AiTask, type[Strict]] = {
     AiTask.propose_work_order: ProposeData, AiTask.analyze: AnalyzeData, AiTask.check_permission: PermissionData,
     AiTask.message: DraftData, AiTask.approval_request: DraftData, AiTask.completion_summary: DraftData,
     AiTask.transcribe: TranscribeData, AiTask.estimate: EstimateData, AiTask.change: ChangeData, AiTask.reschedule: RescheduleData,
-    AiTask.completion: CompletionData, AiTask.lookup: LookupData, AiTask.profile: ProfileData}
+    AiTask.completion: CompletionData, AiTask.lookup: LookupData, AiTask.profile: ProfileData, AiTask.visit: VisitData}
 
 
 class Envelope(Strict):

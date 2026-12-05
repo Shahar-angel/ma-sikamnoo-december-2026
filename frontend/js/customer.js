@@ -3,7 +3,8 @@ import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
 import { det, jobParts } from "./jobview.js";
-import { boot, WO_STATUS, APPT_KIND, UUID, bdi, dayStart, fmtD, fmtDT, guard, ilDate, money, q, row } from "./ui.js";
+import { sendForApproval, visitSheet, waLinkNode } from "./visit.js";
+import { boot, WO_STATUS, APPT_KIND, APPT_STATUS, UUID, bdi, dayStart, fmtD, fmtDT, guard, ilDate, money, q, row } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id") || "";
@@ -25,13 +26,33 @@ async function card() {
     nodes.push(el("div", { class: "card", role: "group", "aria-labelledby": "cur-h" }, el("h2", { id: "cur-h" }, "העבודה הנוכחית"),
       el("ul", { class: "receipt" }, row("עבודה", w.title), row("מצב", WO_STATUS[w.status] || w.status),
         a ? row("הפגישה הבאה", bdi(`${APPT_KIND[a.kind] || ""} ${fmtDT(a.starts_at)}`)) : row("הפגישה הבאה", "אין"),
+        a ? row("מצב הפגישה", APPT_STATUS[a.status] || a.status) : null,
         row("סכום מוסכם", money(w.agreed_total))),
-      w.pending.length ? el("p", { class: "tag" }, "ממתין: " + w.pending.map((p) => PENDING[p] || p).join(", ")) : null),
+      w.pending.length ? el("p", { class: "tag" }, "ממתין: " + w.pending.map((p) => PENDING[p] || p).join(", ")) : null,
+      a ? null : el("p", { class: "warn" }, "אין מועד לביקור")),
+    visitButtons(s, w, a),
     ...parts,
     el("a", { class: "btn primary block", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"));
   } else nodes.push(stateBox("empty", "אין עבודה פעילה ללקוח הזה."));
   nodes.push(el("a", { class: "btn secondary block", href: here("history") }, s.previous_count ? `פעמים קודמות (${s.previous_count})` : "פעמים קודמות"));
   content.replaceChildren(...nodes);
+}
+
+// "קביעת ביקור" (a form) and, while the customer has not answered, "שליחה בוואטסאפ" (the portal link again)
+function visitButtons(s, w, a) {
+  const c = s.customer, set = el("button", { type: "button", class: "btn secondary block", id: "set-visit" }, "קביעת ביקור");
+  set.addEventListener("click", () => visitSheet({ woId: w.id, phone: c.phone, name: c.full_name, address: c.address, opener: set, saved: () => guard(content, card) }));
+  const out = el("div", { class: "form" }, set);
+  if (a && a.status === "proposed") {
+    const send = el("button", { type: "button", class: "btn secondary block", id: "send-wa" }, "שליחה ללקוח לאישור בוואטסאפ");
+    send.addEventListener("click", async () => {
+      send.setAttribute("aria-disabled", "true"); clearAnnounce();
+      try { const link = await sendForApproval({ woId: w.id, phone: c.phone, name: c.full_name, appt: a, address: c.address }); out.append(waLinkNode(link)); announce("וואטסאפ נפתח עם הודעה ללקוח"); }
+      catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { send.removeAttribute("aria-disabled"); }
+    });
+    out.append(send);
+  }
+  return out;
 }
 
 async function lastJob() { // "מה עשיתי אצל משה בפעם הקודמת?": the newest job of the history, as a job file

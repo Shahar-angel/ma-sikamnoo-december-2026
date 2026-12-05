@@ -84,7 +84,7 @@ def test_search_order_active_first_then_recent_and_limit(client):
     assert post(client, f"/work-orders/{done['id']}/complete").status_code == 200  # completed is not active
     hits = search(client, "לקוח")
     assert len(hits) == 10
-    assert hits[0]["id"] == cs[5]["id"] and hits[0]["active_work_order"] == {"id": w["id"], "title": "תיקון ברז", "status": "open"}
+    assert hits[0]["id"] == cs[5]["id"] and hits[0]["active_work_order"] == {"id": w["id"], "title": "תיקון ברז", "status": "open", "next_visit_at": None}
     assert hits[1]["id"] == cs[3]["id"] and hits[1]["active_work_order"] is None  # most recent activity next
     assert set(hits[0]) == {"id", "full_name", "phone", "address", "active_work_order"}
 
@@ -149,7 +149,7 @@ def test_card_pending_codes_next_appointment_and_total(client):
     ap = post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": z(at + timedelta(days=1))}).json()
     r = card(client, c)["current_work"]
     assert r["pending"] == ["appointment_awaiting_answer"] and r["next_appointment"]["kind"] == "work" and r["next_appointment"]["status"] == "proposed"
-    assert set(r["next_appointment"]) == {"starts_at", "kind", "status"}
+    assert set(r["next_appointment"]) == {"id", "starts_at", "kind", "status"}
     # a pre-approved change leaves the customer an unseen update
     perm = post(client, f"/work-orders/{w['id']}/permissions", {"maximum_amount": "300.00", "permitted_scope": "צנרת"}).json()
     assert ag and perm
@@ -177,3 +177,17 @@ def test_shared_customer_story_offline(client):
         return r.json() if r.content else None
 
     customer_story(client, hdr(), hdr(B), check, "tagA1")
+
+
+def test_lists_carry_the_next_visit_so_the_screen_can_say_no_date(client):
+    c = mk_customer(client, full_name="אלדד כהן")
+    assert client.get(f"{API}/customers", headers=hdr()).json()["items"][0]["active_work_order"] is None
+    w = open_wo_for(client, c)
+    for items in (client.get(f"{API}/customers", headers=hdr()).json()["items"], search(client, "אלדד")):
+        a = next(i for i in items if i["id"] == c["id"])["active_work_order"]
+        assert a["id"] == w["id"] and a["next_visit_at"] is None  # an open job and no visit: "אין מועד"
+    when = (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0)
+    assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "diagnosis", "starts_at": when.isoformat()}).status_code == 201
+    for items in (client.get(f"{API}/customers", headers=hdr()).json()["items"], search(client, "אלדד")):
+        got = next(i for i in items if i["id"] == c["id"])["active_work_order"]["next_visit_at"]
+        assert datetime.fromisoformat(got.replace("Z", "+00:00")) == when

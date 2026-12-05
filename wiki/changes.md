@@ -594,3 +594,46 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-05 21:38] feature/opening-claude
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/agents/__init__.py `
+- נוסף: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/mock.py `
+- נוסף: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/models/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/schemas/customer.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/requirements.txt `
+- עודכן: ` backend/tests/customer_flow.py `
+- נוסף: ` backend/tests/live/eval_opening.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_opening.py `
+- נוסף: ` backend/tests/test_visit_task.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/open.js `
+- נוסף: ` frontend/js/openform.js `
+- נוסף: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/route.js `
+- נוסף: ` frontend/js/visit.js `
+- ועוד 13

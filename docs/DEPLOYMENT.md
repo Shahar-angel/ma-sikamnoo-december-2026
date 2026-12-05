@@ -59,9 +59,9 @@
 | `SUPABASE_URL` | שניהם | לא |
 | `SUPABASE_PUBLISHABLE_KEY` | שניהם | לא |
 | `SUPABASE_SECRET_KEY` | backend בלבד | **כן** |
-| `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` | backend | **כן** |
-| `CLAUDE_MODEL` | backend | לא |
-| `ALLOWED_ORIGINS`, `PORTAL_BASE_URL` | backend | לא |
+| `OPENAI_API_KEY`, `ELEVENLABS_API_KEY` | backend | **כן** |
+| `OPENAI_MODEL` | backend | לא. שם מודל תקין (ברירת מחדל `gpt-5-nano`, הזול ברשימת ה-SDK). `AI_ENGINE=openai` + `OPENAI_API_KEY`. בלי מפתח, או בכל שגיאה: המפענח הכללי עונה |
+| `ALLOWED_ORIGINS`, `PORTAL_BASE_URL` | backend | לא. `PORTAL_BASE_URL` = כתובת האתר כולל `/pages` (הקישור: `<base>/portal.html#<token>`) |
 | `PORTAL_TOKEN_DAYS` (30) | backend | לא |
 | `API_BASE_URL` | frontend | לא |
 

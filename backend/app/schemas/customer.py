@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -31,6 +32,11 @@ class ActiveWork(BaseModel):
     id: UUID
     title: str
     status: str
+    next_visit_at: datetime | None = None  # the earliest future visit (waiting or confirmed); None = the list shows "אין מועד"
+
+
+class CustomerListOut(CustomerOut):
+    active_work_order: ActiveWork | None = None
 
 
 class CustomerHit(BaseModel):

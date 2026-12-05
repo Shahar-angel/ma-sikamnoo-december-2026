@@ -28,11 +28,13 @@ function init() {
   else guard(results, () => show(results, `/customers?${q({ limit: 10 })}`, true));
 }
 
+const OPEN = new Set(["open", "awaiting_customer_approval", "awaiting_action", "in_progress"]);
 function item(c) {
   const w = c.active_work_order;
   return el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: c.id })}` },
     el("span", { class: "name" }, c.full_name), el("span", { class: "sub" }, bdi(c.phone), " · ", c.address),
-    w ? el("span", { class: "sub" }, `עבודה פעילה: ${w.title} (${WO_STATUS[w.status] || w.status})`) : null));
+    w ? el("span", { class: "sub" }, `עבודה פעילה: ${w.title} (${WO_STATUS[w.status] || w.status})`) : null,
+    w && OPEN.has(w.status) && !w.next_visit_at ? el("span", { class: "sub warn-text" }, "אין מועד") : null)); // an open job and no future visit
 }
 
 async function show(box, path, paged, term) {

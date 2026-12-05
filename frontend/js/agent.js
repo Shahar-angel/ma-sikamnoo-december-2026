@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
 import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
 import { routeText } from "./route.js";
+import { openForm } from "./openform.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export function micIcon() {
@@ -66,10 +67,11 @@ function proposal(box, cfg, task, said) {
   const err = el("span", { class: "error", id: "pick-err" });
   const pickers = many ? cands.map((c, i) => el("div", { class: "opt" }, el("input", { type: "radio", name: "pick", id: "pick" + i, value: c.id }), el("label", { for: "pick" + i }, c.label, c.sub ? el("span", { class: "sub" }, " · " + c.sub) : null))) : [];
   const fs = many ? el("fieldset", { class: "choices", "aria-describedby": "pick-err" }, el("legend", {}, task.result.data.question || "מי מהם?"), ...pickers, err) : null;
+  const form = cfg.form?.(task); // an editable card (opening): every field can be changed before "נכון"
   const yes = el("button", { type: "button", class: "btn", id: "yes" }, "נכון");
   const fix = el("button", { type: "button", class: "btn", id: "fix" }, "לתקן");
   const card = el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" },
-    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), el("ul", { class: "receipt" }, ...cfg.describe(task)), fs, el("div", { class: "choice" }, yes, fix));
+    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)), fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
   put(box, card, approved);
   clearAnnounce(); card.focus();
@@ -81,11 +83,13 @@ function proposal(box, cfg, task, said) {
     if (busy) return;
     const pick = many ? (card.querySelector("input[name=pick]:checked") || {}).value : undefined;
     if (many && !pick) { err.textContent = "בחרו אחד מהם"; announce("בחרו אחד מהם", { error: true }); card.querySelector("input[name=pick]").focus(); return; }
+    const edited = form ? form.read() : undefined;
+    if (form && !edited) return; // an error is shown on the field
     err.textContent = ""; busy = true; yes.setAttribute("aria-disabled", "true"); clearAnnounce();
     try {
       const out = await post(`/ai/tasks/${task.id}/confirm`, pick ? { customer_id: pick } : undefined);
       try { sessionStorage.removeItem(draftKey(cfg.kind)); } catch { /* ignore */ }
-      await cfg.done(task, out, pick);
+      await cfg.done(task, out, pick, edited);
     } catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
     finally { busy = false; yes.removeAttribute("aria-disabled"); }
   });
@@ -118,6 +122,7 @@ export function proposeFlow(extra = {}) {
   return {
     kind: "propose", label: "מה לומר על העבודה?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר, מאה ועוד מע\"מ", ...extra,
     ask: (t) => post("/ai/propose-work-order", { text: t }),
+    form: (task) => openForm(task.result.data),
     describe(task) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),
         row("כתובת", d.address.value || none), row("בעיה", d.title.value || none)];
@@ -127,10 +132,29 @@ export function proposeFlow(extra = {}) {
       if (d.items.length) rows.push(row("מע\"מ", d.add_vat ? (d.add_vat_source === "original" ? "יתווסף" : "יתווסף (לא נאמר, בדקו)") : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
       return rows;
     },
-    done(task, out) {
-      const d = task.result.data;
-      sessionStorage.setItem("ms.open", JSON.stringify({ prefill: out.prefill, diagnosis: d.diagnosis, work: d.work, matches: d.customer_matches }));
+    done(task, out, pick, edited) { // what is on the card (edited or not) is what opens; the server's prefill is the fallback
+      const d = task.result.data, e = edited || { prefill: out.prefill, diagnosis: d.diagnosis, work: d.work };
+      sessionStorage.setItem("ms.open", JSON.stringify({ ...e, matches: d.customer_matches }));
       location.assign("/pages/open.html");
+    },
+  };
+}
+
+// "קבע אבחון לאלדד ביום שלישי בעשר": a proposal; "נכון" creates the visit on the customer's current job, then the card offers the WhatsApp message.
+export function visitFlow(extra = {}) {
+  return {
+    kind: "visit", label: "איזה ביקור לקבוע?", example: "למשל: קבע אבחון לאלדד ביום שלישי בעשר", ...extra,
+    ask: (t) => post("/ai/propose-visit", { text: t }),
+    describe(task) {
+      const d = task.result.data;
+      return [row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query), row("סוג", d.kind === "diagnosis" ? "ביקור אבחון" : "ביקור עבודה"), row("מועד", bdi(d.local))];
+    },
+    candidates: (task) => task.result.data.candidates.map((c) => ({ id: c.id, label: c.full_name, sub: c.address })),
+    async done(task, out) {
+      const p = out.prefill, s = await api(`/customers/${p.customer_id}/summary`);
+      if (!s.current_work) throw new Error("אין ללקוח הזה עבודה פעילה. אפשר לפתוח עבודה חדשה.");
+      await post(`/work-orders/${s.current_work.id}/appointments`, { kind: p.kind, starts_at: p.starts_at });
+      location.assign(`/pages/customer.html?${q({ id: p.customer_id })}`); // the card shows the visit as waiting, with "שליחה בוואטסאפ"
     },
   };
 }
@@ -182,12 +206,13 @@ export function homeFlow(extra = {}) {
         const next = (await api(`/appointments?${q({ from: new Date().toISOString() })}`)).items[0];
         if (!next) throw new Error("אין פגישה קרובה להזיז. אפשר לשנות מועד ב\"הפגישות שלי\".");
         cur = rescheduleFlow(next, extra);
-      } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow }[r.kind](extra);
+      } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow, visit: visitFlow }[r.kind](extra);
       return cur.ask(r.text || t);
     },
     describe: (task) => cur.describe(task),
     candidates: (task) => cur.candidates?.(task),
-    done: (task, out, pick) => cur.done(task, out, pick),
+    form: (task) => cur.form?.(task),
+    done: (task, out, pick, edited) => cur.done(task, out, pick, edited),
   };
 }
 
@@ -211,7 +236,7 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {} 
 export const EXAMPLES = {
   home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\"", "\"מה המצב אצל דנה?\""],
   customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה הפגישות שלי?\""],
-  customer: ["\"כמה גביתי מדנה השנה?\"", "\"תראה לי את הלקוחות\""],
+  customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע אבחון לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
   appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
   job: ["\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\""],
 };

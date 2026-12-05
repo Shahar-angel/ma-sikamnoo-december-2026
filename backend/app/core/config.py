@@ -1,5 +1,6 @@
 """Settings from os.environ only. Secret fields are excluded from repr, so they never reach logs."""
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -18,6 +19,8 @@ class Settings:
     request_timeout: float = 10.0
     max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
     ai_engine: str = "mock"
+    openai_model: str = "gpt-5-nano"  # OPENAI_MODEL: a model name, any
+    openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
     messaging: str = "simulated"  # the only sender until a provider is chosen; anything else fails at startup
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
     # Google Calendar: all four blank = the feature is off. TOKEN_ENCRYPTION_KEY: Fernet keys, comma separated, the first encrypts.
@@ -58,6 +61,9 @@ class Settings:
         if base and (pu.scheme not in ("http", "https") or not pu.hostname or pu.fragment or pu.query
                      or (pu.scheme == "http" and pu.hostname not in ("localhost", "127.0.0.1"))):
             raise RuntimeError("PORTAL_BASE_URL must be https (http only for localhost)")
+        openai_model = opt("OPENAI_MODEL", "gpt-5-nano")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", openai_model):
+            raise RuntimeError("OPENAI_MODEL is not a valid model name")
         days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
@@ -87,5 +93,7 @@ class Settings:
             trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
             rate_limit_per_minute=int(opt("RATE_LIMIT_PER_MINUTE", "120")),
             ai_engine=opt("AI_ENGINE", "mock").lower(),
+            openai_api_key=env.get("OPENAI_API_KEY", "").strip(),
+            openai_model=openai_model,
             messaging=opt("MESSAGING", "simulated").lower(),
         )

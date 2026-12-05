@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     app = FastAPI(title="ma-sikamnoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
-    app.state.engine = get_engine(settings.ai_engine)  # unknown engine: startup error
+    app.state.engine = get_engine(settings.ai_engine, settings.openai_api_key, settings.openai_model)  # unknown engine: startup error
     get_sender(settings.messaging)  # same for the message sender: nothing but the simulation exists yet
     app.state.sb = SupabaseFactory(http, settings)
     app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),

@@ -1,0 +1,154 @@
+"""The OpenAI engine for the opening proposal (fake client, no network, no key): success, timeout, refusal, cut-off, invalid JSON, a past date, a bad phone.
+Everything the model says is validated by the server; any failure answers with the rule parser and the ai_fallback flag."""
+import asyncio
+import json
+import logging
+from datetime import datetime, timezone
+from types import SimpleNamespace as NS
+
+import httpx
+import pytest
+
+from app.agents import get_engine
+from app.core.config import Settings
+from app.agents.openai_engine import OpenAIEngine
+from app.schemas.ai import ProposeData
+
+NOW = datetime(2026, 12, 5, 10, 30, tzinfo=timezone.utc)  # Saturday 12:30 in Israel
+TEXT = "מירב מרעננה, הדוד לא מחמם, אבחון ב-8 בדצמבר בעשר, מאה שקל ועוד מע\"מ"
+GOOD = {"customer_name": "מירב", "customer_phone": "052-123-4567", "address": "רעננה", "title": "הדוד לא מחמם",
+        "items": [{"kind": "labor", "description": "עבודה", "amount": "120.50"}], "vat": "plus_vat",
+        "visit_kind": "diagnosis", "visit_local_datetime": "2026-12-08T10:00", "diagnosis_fee": "100"}
+
+
+class Fake:
+    """The client of the engine under test: what the test set comes back from the request that engine makes."""
+    def __init__(self, reply=None, boom=None, stop="end_turn"):
+        self.calls, self.reply, self.boom, self.stop = [], reply, boom, stop
+        self.responses = NS(create=self.openai)
+
+    def text(self):
+        return self.reply if isinstance(self.reply, str) else json.dumps(self.reply)
+
+    async def openai(self, **kw):
+        self.calls.append(kw)
+        if self.boom:
+            raise self.boom
+        refusal = [NS(type="message", content=[NS(type="refusal", refusal="no")])]
+        return NS(status="incomplete" if self.stop == "max_tokens" else "completed", output=refusal if self.stop == "refusal" else [NS(type="message", content=[NS(type="output_text")])],
+                  output_text=self.text())
+
+
+def run(fake, text=TEXT, task="propose_work_order", model=None):
+    return asyncio.run(OpenAIEngine(client=fake, **({"model": model} if model else {})).run(task, {"text": text, "now": NOW}))
+
+
+def test_success_has_the_mock_shape_and_validates():
+    f = Fake(GOOD)
+    r = run(f)
+    d = ProposeData.model_validate(r["data"])
+    assert r["engine"] == "openai" and d.ai_fallback is False and r["confidence"] >= 0.5
+    assert (d.customer_name.value, d.customer_phone.value, d.address.value, d.title.value) == ("מירב", "052-1234567", "רעננה", "הדוד לא מחמם")
+    assert d.items[0].amount == "120.50" and d.add_vat and d.add_vat_source == "original"
+    assert d.diagnosis.starts_at == "2026-12-08T08:00:00Z" and d.diagnosis.local == "08.12.2026 10:00" and d.diagnosis.net_amount == "100.00" and d.work is None
+    assert d.description.value == TEXT and d.description.source == "original" and d.title.source == "ai_extracted"
+
+
+def test_request_settings_follow_the_spec():
+    f = Fake(GOOD)
+    run(f)
+    c = f.calls[0]
+    assert "2026-12-05 12:30" in str(c.get("system") or c.get("instructions")) and "temperature" not in c  # the date comes after the stable part
+    sys_ = c.get("system") or c.get("instructions")
+    assert sys_.index("Never invent") < sys_.index("2026-12-05 12:30")
+    fmt = c["text"]["format"]
+    assert c["model"] == "gpt-5-nano" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
+    g = Fake(GOOD)
+    run(g, model="gpt-4.1-nano")
+    assert "reasoning" not in g.calls[0]  # a non-reasoning model takes no effort
+
+
+def test_no_key_uses_the_rules_and_flags_it():
+    r = asyncio.run(OpenAIEngine(api_key="").run("propose_work_order", {"text": TEXT, "now": NOW}))
+    assert r["engine"] == "mock" and ProposeData.model_validate(r["data"]).ai_fallback is True
+
+
+@pytest.mark.parametrize("fake", [
+    Fake(boom=httpx.ReadTimeout("slow")), Fake(boom=RuntimeError("api")), Fake(GOOD, stop="refusal"), Fake(GOOD, stop="max_tokens"),
+    Fake("{not json"), Fake("[]"), Fake(""), ], ids=["timeout", "api-error", "refusal", "max_tokens", "invalid-json", "not-an-object", "empty"])
+def test_every_failure_falls_back_to_the_rules(fake):
+    r = run(fake)
+    assert r["engine"] == "mock" and ProposeData.model_validate(r["data"]).ai_fallback is True and r["data"]["title"]["value"]
+
+
+def test_past_date_is_not_kept_and_asks():
+    d = run(Fake({**GOOD, "visit_local_datetime": "2026-12-01T10:00"}))["data"]
+    assert d["diagnosis"] is None and d["work"] is None and "מתי" in d["question"]
+
+
+def test_far_future_and_garbage_dates_are_refused():
+    for v in ("2031-01-01T10:00", "מחר בעשר", "2026-02-30T10:00"):
+        assert run(Fake({**GOOD, "visit_local_datetime": v}))["data"]["diagnosis"] is None
+
+
+def test_bad_phone_is_dropped_and_asks():
+    d = run(Fake({**GOOD, "customer_phone": "12345"}))["data"]
+    assert d["customer_phone"]["value"] is None and "טלפון" in d["question"]
+    assert run(Fake({**GOOD, "customer_phone": "+972521234567"}))["data"]["customer_phone"]["value"] == "052-1234567"
+    assert run(Fake({**GOOD, "customer_phone": "03-5551234"}))["data"]["customer_phone"]["value"] == "03-5551234"
+
+
+def test_money_is_validated_decimal():
+    items = [{"kind": "part", "description": "ניאגרה", "amount": a} for a in ("50", "-5", "abc", "0", "99999999999", "NaN", "1,200.5", None)]
+    got = run(Fake({**GOOD, "items": items, "diagnosis_fee": "x"}))["data"]
+    assert [i["amount"] for i in got["items"]] == ["50.00", "1200.50"] and got["diagnosis"]["net_amount"] is None
+
+
+def test_vat_included_asks_and_drops_prices_like_the_mock():
+    d = run(Fake({**GOOD, "vat": "included"}))["data"]
+    assert d["items"] == [] and d["diagnosis"] is None and "מע\"מ" in d["question"]
+
+
+def test_nothing_said_is_null_and_asks_not_guesses():
+    empty = {"customer_name": None, "customer_phone": None, "address": None, "title": None, "items": [], "vat": "not_said", "visit_kind": None,
+             "visit_local_datetime": None, "diagnosis_fee": None}
+    r = run(Fake(empty))
+    assert r["confidence"] < 0.5 and r["data"]["customer_name"]["value"] is None
+
+
+def test_time_without_kind_asks_which_visit():
+    d = run(Fake({**GOOD, "visit_kind": None}))["data"]
+    assert d["diagnosis"] is None and d["work"] is None and d["question"] == "ביקור אבחון או מועד העבודה?"
+
+
+def test_html_and_hebrew_stay_plain_text_and_are_capped():
+    d = run(Fake({**GOOD, "customer_name": "<b>דנה</b>\n" + "ש" * 500}))["data"]
+    assert d["customer_name"]["value"].startswith("<b>דנה</b>") and len(d["customer_name"]["value"]) <= 120 and "\n" not in d["customer_name"]["value"]
+
+
+def test_other_tasks_stay_on_the_mock_and_never_call_the_model():
+    f = Fake(GOOD)
+    r = run(f, "אני מאחר ברבע שעה", task="reschedule")
+    assert r["engine"] == "mock" and not f.calls
+
+
+def test_logs_never_contain_the_text_or_the_key(caplog):
+    caplog.set_level(logging.DEBUG)
+    run(Fake(boom=RuntimeError("secret-sk-ant-123 " + TEXT)))
+    assert "sk-ant" not in caplog.text and "מירב" not in caplog.text and "opening fell back" in caplog.text
+
+
+def test_engine_selection_and_settings(monkeypatch):
+    assert get_engine("openai", "").name == "openai" and get_engine("mock").name == "mock"
+    for bad in (lambda: get_engine("claude"), lambda: get_engine("gpt"), lambda: get_engine("openai", "", "bad model!")):
+        with pytest.raises(RuntimeError):
+            bad()
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "p")
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    assert Settings.from_env().openai_model == "gpt-5-nano"
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1-nano")
+    assert Settings.from_env().openai_model == "gpt-4.1-nano"
+    monkeypatch.setenv("OPENAI_MODEL", "x y")
+    with pytest.raises(RuntimeError):
+        Settings.from_env()

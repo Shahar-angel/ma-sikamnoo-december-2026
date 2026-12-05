@@ -214,8 +214,8 @@ def test_task_confirm_for_completion_summary_flows_into_summary_route(client, fa
 
 # ---- engine selection and isolation ----
 def test_unknown_engine_is_a_startup_error(fake):
-    for name in ("claude", "", "MOCK2"):
-        with pytest.raises(RuntimeError, match="stage 6"):
+    for name in ("gpt", "", "MOCK2"):
+        with pytest.raises(RuntimeError, match="not available"):
             create_app(settings(ai_engine=name), fake.transport())
 
 
