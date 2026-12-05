@@ -589,3 +589,8 @@
 ## [2026-12-04 16:07] feature/r2-feedback-log
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-05 16:35] feature/r2-opening-fixes
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
