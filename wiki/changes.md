@@ -586,3 +586,6 @@
 - עודכן: ` frontend/js/agent.js `
 - עודכן: ` frontend/js/dom.js `
 - עודכן: ` frontend/tests/e2e.mjs `
+## [2026-12-04 16:07] feature/r2-feedback-log
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
