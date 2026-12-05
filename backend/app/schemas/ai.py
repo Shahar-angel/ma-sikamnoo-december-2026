@@ -208,7 +208,7 @@ class Envelope(Strict):
 
 
 class ProposeIn(In):
-    text: Block(5000)
+    text: Block(1500)
 
 
 class VoiceIn(In):

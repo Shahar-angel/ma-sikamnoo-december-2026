@@ -250,3 +250,9 @@ Sonnet ביצע:
 - **קבצים עיקריים:** `backend/app/agents/{extract,openai_engine,opening,mock}.py`, `backend/app/{api,schemas,services}`, `frontend/js/{openform,visit,portal,open,customer,home,agent,route}.js`, `frontend/pages/portal.html`, `docs/{API_SPEC,DEPLOYMENT}.md`, `backend/SPEC.md`, `frontend/SPEC.md`.
 - **בדיקות:** שרת 1037 עברו, 1 דולג. ניתוב 37 ביטויים, 0 כשלו. hooks עברו. E2E בדפדפן: ריצה מלאה אחת, כל הצעדים עברו מלבד אחד שנכשל בריצה המלאה ועבר בבידוד (בחירת "דנה לוי" מבין שתי דנות, חשד לתזמון); axe 0 הפרות. `eval_opening.py` לא הורץ (עולה כסף).
 - **פתוח:** סקירת אבטחה (על המתאם הראשי); בדיקת הצעד הרועד; הבדיקה החיה מול OpenAI; בלי מפתח המערכת עונה בכללים.
+
+## [2026-12-05] test | יציבות E2E, ביקור בקול דרך המודל, תיקוני סקירת אבטחה
+- **E2E רועד:** הצעד "מה המצב אצל דנה?" בחר דנה לפי אינדקס שנקרא מה-DOM ואז נלחץ בנפרד (קריאה ולחיצה לא אטומיות; הסדר בין שתי הדנות תלוי בזמני עדכון). הבחירה בבדיקה היא עכשיו אטומית לפי שם מדויק, ובשרת המדומה נוסף מפתח משנה `id` כמו ב-SQL. הרועדות לא שוחזרה בריצה נוספת.
+- **ביקור בקול:** `agents/extract.py` מנתב גם `visit` דרך אותה חילוץ OpenAI (שם, סוג, מועד, מאומתים), עם נפילה לכללים. בדיקה ב-`test_openai.py`.
+- **אבטחה:** (1) מגבלה לכל משתמש במסלולי ה-AI propose / propose-visit / propose-profile: 10 לדקה ו-200 ליום (`ai_limit` ב-`api/ai.py`, `RateLimiter`), 429 בעברית; `ProposeIn` ירד מ-5000 ל-1500 תווים. בדיקה ב-`test_auth.py`. (2) `portal.js` שומר את האסימון במשתנה ומנקה את ה-hash עם `history.replaceState`. (3) `visit.js` מציג "שליחה אל <מספר>" בתווית האפשרות של וואטסאפ.
+- **נגישות:** `portal.html` ו-`status.html` 0 הפרות.

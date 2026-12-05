@@ -6,6 +6,7 @@ import { APPT_KIND, bdi, fmtDT, guard } from "./ui.js";
 import { toInstant } from "./visit.js";
 
 const token = decodeURIComponent(location.hash.slice(1));
+history.replaceState(null, "", location.pathname + location.search); // the token stays in this variable only, not in the address bar or history
 const content = $("#content");
 const STATUS = { proposed: "ממתין לתשובה שלכם", confirmed: "אישרתם", declined: "דחיתם", change_requested: "ביקשתם מועד אחר", cancelled: "בוטל" };
 const BAD_LINK = "הקישור פג תוקף או אינו תקין. בקשו מבעל המקצוע קישור חדש.";

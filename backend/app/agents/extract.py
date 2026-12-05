@@ -137,7 +137,7 @@ class LLMEngine:
         self._client = client if client is not None else (self._make(api_key) if api_key else None)
 
     async def run(self, task: str, data: dict) -> dict:
-        if task != "propose_work_order":
+        if task not in ("propose_work_order", "visit"):
             return await self._mock.run(task, data)
         try:
             if self._client is None:
@@ -145,11 +145,20 @@ class LLMEngine:
             local = H.to_local(data["now"])
             system = SYSTEM + f"\n\nCurrent date and time in Israel (Asia/Jerusalem): {WEEKDAY[local.weekday()]} {local:%Y-%m-%d %H:%M}"  # after the stable part
             raw = json.loads(await self._call(system, "<opening>\n" + data["text"] + "\n</opening>"))
+            if task == "visit":  # same extraction, then only the name, the kind and the time are used (validated like the opening's)
+                name, kind = _s(raw.get("customer_name"), 60), raw.get("visit_kind") if raw.get("visit_kind") in ("diagnosis", "work") else "work"
+                if not name:
+                    return {"engine": self.name, "confidence": 0.3, "question": "לאיזה לקוח לקבוע? למשל: קבע אבחון לאלדד ביום שלישי בעשר", "data": None}
+                at, ask = when(raw.get("visit_local_datetime"), data["now"])
+                if at is None:
+                    return {"engine": self.name, "confidence": 0.3, "question": ask, "data": None}
+                return {"engine": self.name, "confidence": 0.9, "question": None, "data": {
+                    "query": name, "kind": kind, "starts_at": iso(at), "local": H.to_local(at).strftime("%d.%m.%Y %H:%M"), "candidates": [], "question": None}}
             conf, question, out = build(raw, data["text"], data["now"])
             return {"engine": self.name, "confidence": conf, "question": question, "data": out}
         except Exception as e:  # no key, timeout, refusal, cut-off, invalid JSON: the rule parser answers (type only: no text, no key, no message)
             log.warning("%s opening fell back to the rules: %s", self.name, type(e).__name__)
             out = await self._mock.run(task, data)
-            if out["data"]:
+            if out["data"] and task == "propose_work_order":
                 out["data"]["ai_fallback"] = True
             return out

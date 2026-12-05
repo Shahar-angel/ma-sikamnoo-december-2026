@@ -65,11 +65,13 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
   let cur = phone;
   const ok = hasVisit && !!waUrl(phone, "x");
   const why = !hasVisit ? "אין ביקור לשלוח. קבעו מועד כדי לשלוח ללקוח." : !ok ? "אין טלפון תקין ללקוח, ולכן אי אפשר לשלוח בוואטסאפ." : "";
+  const text = (p) => "לשלוח ללקוח לאישור בוואטסאפ" + (waUrl(p, "x") ? ` (שליחה אל ${p})` : "");
+  const lab = el("label", { for: id }, text(cur));
   const box = el("input", { type: "checkbox", id, name: id, ...(ok ? { checked: true } : { disabled: true }), "aria-describedby": id + "-why" });
-  const node = el("div", { class: "opt" }, box, el("label", { for: id }, "לשלוח ללקוח לאישור בוואטסאפ"));
+  const node = el("div", { class: "opt" }, box, lab);
   const note = el("p", { class: "mut", id: id + "-why" }, why);
   return { node: el("div", { class: "wa-option" }, node, note), get on() { return box.checked && !box.disabled; }, update(hasVisitNow, newPhone) { // the visit fields changed, or the phone became known
-    if (newPhone !== undefined) cur = newPhone;
+    if (newPhone !== undefined) { cur = newPhone; lab.textContent = text(cur); }
     const can = hasVisitNow && !!waUrl(cur, "x");
     if (can && box.disabled) box.checked = true; // it becomes possible: on by default again
     box.disabled = !can; if (!can) box.checked = false;

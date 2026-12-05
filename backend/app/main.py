@@ -41,6 +41,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                                   Vault(settings.token_encryption_key)) if settings.calendar_enabled else None  # a bad key stops the start
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.ai_limiters = (RateLimiter(10), RateLimiter(200, 86400.0))  # per user: per minute, per day (the AI routes that take free text)
     app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
     install_error_handlers(app)
     app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers

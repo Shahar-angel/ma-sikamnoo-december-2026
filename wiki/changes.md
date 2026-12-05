@@ -637,3 +637,18 @@
 - עודכן: ` frontend/js/route.js `
 - נוסף: ` frontend/js/visit.js `
 - ועוד 13
+
+## [2026-12-05 21:45] feature/opening-claude
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_auth.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

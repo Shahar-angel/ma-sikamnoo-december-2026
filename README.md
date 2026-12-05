@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-533-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-535-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -248,19 +248,19 @@ pie showData
 | קבצי migration | 11 |
 | טבלאות במסד | 23 |
 | נקודות קצה ב-API | 73 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 441 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 443 |
 | בדיקות מסד נתונים | 92 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-05` יציבות E2E, ביקור בקול דרך המודל, תיקוני סקירת אבטחה
 - `2026-12-05` פתיחה עם מודל שפה (OpenAI), אישור ביקור בוואטסאפ, דף הבית
 - `2026-12-05` תיקון הערות בעל המוצר על סבב 2
 - `2026-12-04` הערות בעל המוצר על סבב 2, תיקון בביצוע
 - `2026-12-04` סבב מסכים 2: בית, לקוח, פתיחה ואבחון
 - `2026-12-04` מיזוג ל-main (PR 14), התחלת סבב מסכים 2
-- `2026-12-04` פרופיל בקול, מיזוג ל-main
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

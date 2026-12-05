@@ -152,3 +152,12 @@ def test_engine_selection_and_settings(monkeypatch):
     monkeypatch.setenv("OPENAI_MODEL", "x y")
     with pytest.raises(RuntimeError):
         Settings.from_env()
+
+
+def test_voice_visit_uses_the_model_and_falls_back_to_the_rules():
+    from app.schemas.ai import VisitData
+    raw = {**GOOD, "customer_name": "אלדד", "visit_local_datetime": "2026-12-08T10:00"}
+    r = run(Fake(raw), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")
+    d = VisitData.model_validate(r["data"])
+    assert r["engine"] == "openai" and (d.query, d.kind, d.starts_at) == ("אלדד", "diagnosis", "2026-12-08T08:00:00Z")
+    assert run(Fake(boom=httpx.ReadTimeout("t")), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")["engine"] == "mock"

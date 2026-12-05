@@ -1150,6 +1150,7 @@ def _search_customers(self, sub, q):
         act = max((w for w in wos if w["status"] not in ("completed", "closed")), key=lambda w: (w["created_at"], w["id"]), default=None)
         last = max([c["updated_at"]] + [w["updated_at"] for w in wos])
         hits.append((act is None, last, c, act))
+    hits.sort(key=lambda h: h[2]["id"])  # the SQL's last tiebreak (c.id), so ties never depend on insertion order
     hits.sort(key=lambda h: h[1], reverse=True)  # most recent activity first, then (stable) active ones first
     hits.sort(key=lambda h: h[0])
     return [{"id": c["id"], "full_name": c["full_name"], "phone": c["phone"], "address": c["address"],

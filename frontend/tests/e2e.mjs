@@ -355,8 +355,8 @@ await step('"מה המצב אצל דנה?" with two Danas: card, choose (never a
   eq(await page.$$eval('input[name=pick]', (n) => n.length), 2, 'two Danas'); eq(await page.$$eval('input[name=pick]:checked', (n) => n.length), 0, 'none preselected');
   const statuses = await ctl('statuses', 'ai_tasks'); has(statuses, 'completed', 'a proposal exists, unconfirmed');
   await page.click('#yes'); await waitText('#pick-err', 'בחרו אחד'); eq(path(), '/pages/home.html', 'stayed');
-  const lbl = await page.$$eval('input[name=pick] + label', (n) => n.map((x) => x.textContent));
-  const idx = lbl.findIndex((t) => t.includes('דנה לוי')); await page.click(`#pick${idx}`);
+  // one atomic pick by exact name from the live DOM (the card can be re-rendered between a read and a click); the order of the list is not relied on
+  eq(await page.$$eval('input[name=pick]', (ns) => { const r = ns.find((n) => n.nextElementSibling.textContent.startsWith('דנה לוי')); if (r) r.click(); return ns.filter((n) => n.checked).length; }), 1, 'Dana Levi picked');
   await nav(() => page.click('#yes')); eq(path(), '/pages/customer.html', 'customer page'); has(page.url(), S.dana2, 'chosen id');
   await page.waitForFunction(() => document.querySelector('#h1').textContent.includes('דנה לוי')); has(await text('#content'), 'הנשיא 3', 'address');
 });
