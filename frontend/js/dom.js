@@ -26,11 +26,12 @@ export function announce(msg, { error = false } = {}) {
   const target = error ? err : ok;
   target.textContent = "";
   // a tick lets a repeated identical message be read again
-  setTimeout(() => { target.textContent = msg; }, 30);
+  if (!error) { clearTimeout(waiting); waiting = setTimeout(() => { target.textContent = msg; }, 30); } else setTimeout(() => { target.textContent = msg; }, 30);
 }
+let waiting = 0; // a status message still waiting for its tick must not appear after clearAnnounce() (a stale "מבינים…" would land under the card and push its buttons); errors keep their tick, load() clears right after one
 
 const live = (kind) => { const dlg = document.querySelector("dialog[open]"); return (dlg && dlg.querySelector(`.sheet-live-${kind}`)) || $(`#${kind}`); };
-export function clearAnnounce() { for (const k of ["status", "alert"]) live(k).textContent = ""; }
+export function clearAnnounce() { clearTimeout(waiting); for (const k of ["status", "alert"]) live(k).textContent = ""; }
 
 // Focus helpers. h1 and main carry tabindex=-1 so they can take focus programmatically.
 export function focusHeading() { const h = $("h1"); if (h) { h.setAttribute("tabindex", "-1"); h.focus(); } }

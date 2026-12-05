@@ -72,7 +72,10 @@ function proposal(box, cfg, task, said) {
     el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), el("ul", { class: "receipt" }, ...cfg.describe(task)), fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
   put(box, card, approved);
-  clearAnnounce(); card.focus(); announce("הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן.");
+  clearAnnounce(); card.focus();
+  // announced from a hidden live region inside the card: a visible message above it would push the "נכון" button down 30 ms after it appeared, under the finger
+  const live = el("span", { class: "sr-only", role: "status" }); card.append(live);
+  setTimeout(() => { live.textContent = "הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
   let busy = false;
   yes.addEventListener("click", async () => {
     if (busy) return;

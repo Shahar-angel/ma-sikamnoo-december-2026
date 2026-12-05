@@ -579,3 +579,10 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` frontend/tests/package.json `
 - נוסף: ` frontend/tests/route.test.mjs `
+
+## [2026-12-05 16:34] feature/r2-opening-fixes
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/tests/test_opening.py `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/dom.js `
+- עודכן: ` frontend/tests/e2e.mjs `

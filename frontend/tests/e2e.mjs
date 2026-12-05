@@ -34,7 +34,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let seeded = false; // ONLY=<regex>: after the seed step, run just the matching steps (to repeat one failure quickly)
 async function step(name, fn, limit = 90) {
   if (name.startsWith('seed:')) seeded = true; else if (process.env.ONLY && seeded && !new RegExp(process.env.ONLY).test(name)) return;
-  try { await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('step timed out after ' + limit + 's')), limit * 1000))]); console.log('ok   ' + name); } catch (e) { failures.push(name); console.log('FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]);
+  const t0 = Date.now();
+  try { await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('step timed out after ' + limit + 's')), limit * 1000))]); console.log(`ok   [${((Date.now() - t0) / 1000).toFixed(1)}s] ` + name); } catch (e) { failures.push(name); console.log('FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]);
     if (process.env.E2E_DEBUG) console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
 }
 const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
@@ -64,6 +65,12 @@ page.on('request', (req) => {
 });
 
 if (process.env.E2E_DEBUG) page.on('response', async (r) => { if (r.url().includes('/api/v1/')) console.log('  api', r.request().method(), r.status(), (await r.text().catch(() => '')).slice(0, 200)); });
+if (process.env.E2E_TRACE) { const T0 = Date.now(); const lg = (...a) => console.log('  T', ((Date.now() - T0) / 1000).toFixed(2), ...a);
+  page.on('request', (r) => { if (r.url().includes('/api/v1/') && r.method() !== 'GET') lg('REQ', r.method(), new URL(r.url()).pathname); });
+  page.on('requestfinished', (r) => { if (r.url().includes('/api/v1/') && r.method() !== 'GET') lg('FIN', r.method(), new URL(r.url()).pathname, r.response()?.status()); });
+  page.on('requestfailed', (r) => { if (r.url().includes('/api/v1/')) lg('FAILED', r.method(), new URL(r.url()).pathname, r.failure()?.errorText); });
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) lg('NAV', f.url()); });
+  globalThis.lg = lg; }
 const go = (path) => page.goto(base + path, { waitUntil: 'networkidle0' });
 const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
 const waitText = (sel, sub, ms = 8000) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub);

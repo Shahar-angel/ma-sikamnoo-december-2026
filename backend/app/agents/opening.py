@@ -23,6 +23,7 @@ PROBLEM = {"נזילה", "נזילות", "סתימה", "סתום", "סתומה",
 REPORT = {"מדווח", "מדווחת", "מבקש", "מבקשת", "מתקשר", "מתקשרת", "התקשר", "התקשרה", "אומר", "אומרת", "צריך", "צריכה", "רוצה", "דיווח", "דיווחה", "סיפר", "סיפרה"}
 STOP = {"מתחת", "מעל", "ליד", "אצל", "על", "את", "של", "עם", "בלי", "ללא", "בעוד", "עבור", "כי", "אם", "גם", "זה", "זאת", "יש", "אין", "לא", "כל", "או", "אבל", "מאז",
         "לפני", "אחרי", "עד", "מן", "לי", "לו", "לה", "אני", "הוא", "היא", "שעה", "שעת", "יום", "ביום", "תאריך", "מספר", "ב", "ל", "ו", "ש", "כ", "מ", "ה", "בבית", "בבקשה", "וגם", "ועוד", "עוד", "פלוס", "הערכה", "הצעה", "מחיר", "סכום", "עלות", "סהכ"}
+UNIT = {"קומה", "דירה", "כניסה", "קומת", "דירת"}  # floor / apartment: part of the address, never the problem
 STREET = {"רחוב", "רח", "דרך", "שדרות", "שד", "שדרת", "כיכר", "סמטת", "סמטה", "מבוא"}
 PREFIX = {"בן", "בר", "אבן", "אבא", "הרב", "רבי", "שמואל", "יהודה", "שלמה", "חיים", "דוד", "משה", "יוסף", "אברהם", "שאול", "אליהו", "יצחק", "ד"}
 NOT_NAME = STOP | VERBS | DAYWORDS | LABOUR | FIXTURES | PROBLEM | REPORT | STREET | OTHER | {"הלקוח", "הלקוחה", "טלפון", "נייד", "כתובת", "אבחון", "אבחן"}
@@ -284,7 +285,7 @@ def parse(text: str, now: datetime | None) -> dict:
             def street(k):  # a keyword at k: up to 3 name words and a house number
                 e = k + 1 + (k + 1 < len(ts) and ts[k + 1] == "'")
                 w = 0
-                while e < len(ts) and w < 3 and e not in used[li] and okword(ts[e]) and not city_at(ts, e) and ts[e] not in STREET:
+                while e < len(ts) and w < 3 and e not in used[li] and okword(ts[e]) and not city_at(ts, e) and ts[e] not in STREET and ts[e] not in UNIT:
                     e += 1; w += 1
                 if w == 0:
                     return None
@@ -292,7 +293,7 @@ def parse(text: str, now: datetime | None) -> dict:
 
             def wordnum(k):  # "הרצל 10", "בן גוריון 5"; in a sentence one word (two after a prefix word like בן), in a clause of its own up to three
                 w = []
-                while k + len(w) < len(ts) and len(w) < 3 and k + len(w) not in used[li] and okword(ts[k + len(w)]) and ts[k + len(w)] not in FIXTURES and not city_at(ts, k + len(w)):
+                while k + len(w) < len(ts) and len(w) < 3 and k + len(w) not in used[li] and okword(ts[k + len(w)]) and ts[k + len(w)] not in FIXTURES and ts[k + len(w)] not in UNIT and not city_at(ts, k + len(w)):
                     w.append(ts[k + len(w)])
                 e = k + len(w)
                 if not w or e >= len(ts) or not ts[e].isdigit() or len(ts[e]) > 3 or e in used[li]:
@@ -311,6 +312,8 @@ def parse(text: str, now: datetime | None) -> dict:
                 end = street(i)
             else:
                 end = wordnum(i)
+            while end and end + 1 < len(ts) and ts[end] in UNIT and end not in used[li] and end + 1 not in used[li]:
+                end += 2  # "קומה שלישית", "דירה 4"
             if end and end > i:
                 spans.append((li, i, end))
                 mark(li, i, end)
