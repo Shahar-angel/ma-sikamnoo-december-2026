@@ -79,6 +79,7 @@ class ProposeData(Strict):
     add_vat_source: Source = "ai_inference"
     customer_matches: list[Match] = Field(default=[], max_length=3)
     question: str | None = Field(default=None, max_length=300)
+    unsure_note: str | None = Field(default=None, max_length=200)  # "לא הייתי בטוח: ..." one line on the card
     engine: Literal["ai", "rules"] | None = None  # which engine understood the text (the card says so)
     ai_fallback: bool = False  # the smart understanding was unavailable: the rule parser answered (the screen says so)
 

@@ -53,7 +53,8 @@ export function openForm(d) {
   const badPhone = () => phone.i.value.trim() && !IL_PHONE.test(phone.i.value.replace(/[\s-]/g, ""));
   if (badPhone()) setError(phone.i, "הטלפון לא נראה תקין (מספר ספרות שגוי). תקנו אותו");
   phone.i.addEventListener("input", () => setError(phone.i, ""));
-  const node = el("div", { class: "open-form" }, notice, name.node, phone.node, addr.node, title.node,
+  const unsure = d.unsure_note ? el("p", { class: "warn", id: "ai-unsure" }, d.unsure_note) : null;
+  const node = el("div", { class: "open-form" }, notice, unsure, name.node, phone.node, addr.node, title.node,
     el("h3", {}, "פריטים ומחירים"), el("p", { class: "mut" }, "הצעת המחיר תישמר כטיוטה, עוד לא אושרה על ידי הלקוח."), list, addBtn, vatNode, visit.node, feeNode);
 
   function read() {

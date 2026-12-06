@@ -206,3 +206,11 @@ MESSY = [  # (spoken-style text, what a model returns, expected server result): 
 @pytest.mark.parametrize("text,raw,want", MESSY)
 def test_messy_spoken_openings(text, raw, want):
     _messy(text, raw, **want)
+
+
+def test_unsure_fields_stay_empty_and_the_card_line_names_them():
+    r = run(Fake({**GOOD, "unsure": ["customer_phone", "visit", "items"]}))
+    d = ProposeData.model_validate(r["data"])
+    assert d.customer_phone.value is None and d.work is None and d.diagnosis is None and d.items == [] and d.question is None
+    assert d.unsure_note == "לא הייתי בטוח: טלפון, פריטים, ביקור. השלימו" and d.customer_name.value == "מירב"
+    assert ProposeData.model_validate(run(Fake({**GOOD, "unsure": ["bogus"]}))["data"]).unsure_note is None  # an unknown name is ignored

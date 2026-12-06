@@ -663,3 +663,10 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-06 17:56] feature/opening-fixes2
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` wiki/log.md `
