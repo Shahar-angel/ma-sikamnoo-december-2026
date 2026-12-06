@@ -885,7 +885,7 @@ await step('edge: two customers named Dana: both offered, none chosen for the pr
   const data = { title: { value: 'נזילה', source: 'ai_extracted' }, description: { value: DEMO, source: 'original' }, address: { value: null, source: 'ai_extracted' }, customer_name: { value: 'דנה כהן', source: 'ai_extracted' }, customer_phone: { value: null, source: 'ai_extracted' },
     amounts_mentioned: [], diagnosis: null, work: null, items: [], add_vat: false, add_vat_source: 'ai_inference', customer_matches: [], question: null, ai_fallback: true };
   rules.re.push({ re: /^POST \/api\/v1\/ai\/propose-work-order$/, res: { status: 201, body: { id: '00000000-0000-4000-8000-000000000001', status: 'completed', result: { engine: 'mock', question: null, data } } } });
-  await page.click('#say-go'); await waitCard(); has(await text('#ai-fallback'), 'ההבנה החכמה לא זמינה, השתמשתי בכללים', 'notice');
+  await page.click('#say-go'); await waitCard(); has(await text('#ai-fallback'), 'הובן בכללים (הבינה המלאכותית לא זמינה)', 'notice');
 });
 
 await step('network loss while proposing: the message, the typed text stays, the second try works', async () => {
