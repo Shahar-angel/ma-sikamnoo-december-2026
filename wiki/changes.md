@@ -670,3 +670,7 @@
 - עודכן: ` backend/tests/test_openai.py `
 - עודכן: ` frontend/js/openform.js `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-06 17:57] dev
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
