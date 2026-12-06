@@ -48,14 +48,19 @@ export function openForm(d) {
   const syncFee = () => { feeNode.hidden = visit.kind !== "diagnosis"; };
   visit.node.addEventListener("change", syncFee); syncFee();
 
-  const notice = d.ai_fallback ? el("p", { class: "warn", id: "ai-fallback" }, "ההבנה החכמה לא זמינה, השתמשתי בכללים") : null;
-  const node = el("div", { class: "open-form" }, notice, name.node, phone.node, addr.node, title.node,
+  const notice = d.ai_fallback || d.engine !== "ai" ? el("p", { class: "warn", id: "ai-fallback" }, "הובן בכללים (הבינה המלאכותית לא זמינה)") : el("p", { class: "mut", id: "ai-engine" }, "הובן בעזרת בינה מלאכותית");
+  const IL_PHONE = /^(?:\+972|972|0)(?:5[0-9]{8}|[2-489][0-9]{7})$/; // the server's rule: a kept-as-said wrong phone is marked, the professional fixes it
+  const badPhone = () => phone.i.value.trim() && !IL_PHONE.test(phone.i.value.replace(/[\s-]/g, ""));
+  if (badPhone()) setError(phone.i, "הטלפון לא נראה תקין (מספר ספרות שגוי). תקנו אותו");
+  phone.i.addEventListener("input", () => setError(phone.i, ""));
+  const unsure = d.unsure_note ? el("p", { class: "warn", id: "ai-unsure" }, d.unsure_note) : null;
+  const node = el("div", { class: "open-form" }, notice, unsure, name.node, phone.node, addr.node, title.node,
     el("h3", {}, "פריטים ומחירים"), el("p", { class: "mut" }, "הצעת המחיר תישמר כטיוטה, עוד לא אושרה על ידי הלקוח."), list, addBtn, vatNode, visit.node, feeNode);
 
   function read() {
     const errors = [], all = [name.i, phone.i, addr.i, title.i, fee, ...rows.flatMap((r) => [r.desc, r.amount])];
     for (const i of all) setError(i, "");
-    if (phone.i.value.trim() && !PHONE_RE.test(phone.i.value.trim())) errors.push({ input: phone.i, message: "הטלפון אינו תקין, למשל 050-1234567" });
+    if (phone.i.value.trim() && (!PHONE_RE.test(phone.i.value.trim()) || badPhone())) errors.push({ input: phone.i, message: "הטלפון אינו תקין, למשל 050-1234567" });
     const items = [];
     for (const r of rows) {
       const desc = r.desc.value.trim(), amt = r.amount.value.trim().replace(",", ".");

@@ -91,9 +91,9 @@ def test_far_future_and_garbage_dates_are_refused():
         assert run(Fake({**GOOD, "visit_local_datetime": v}))["data"]["diagnosis"] is None
 
 
-def test_bad_phone_is_dropped_and_asks():
+def test_bad_phone_is_kept_and_asks():
     d = run(Fake({**GOOD, "customer_phone": "12345"}))["data"]
-    assert d["customer_phone"]["value"] is None and "טלפון" in d["question"]
+    assert d["customer_phone"]["value"] == "12345" and "טלפון" in d["question"]
     assert run(Fake({**GOOD, "customer_phone": "+972521234567"}))["data"]["customer_phone"]["value"] == "052-1234567"
     assert run(Fake({**GOOD, "customer_phone": "03-5551234"}))["data"]["customer_phone"]["value"] == "03-5551234"
 
@@ -161,3 +161,56 @@ def test_voice_visit_uses_the_model_and_falls_back_to_the_rules():
     d = VisitData.model_validate(r["data"])
     assert r["engine"] == "openai" and (d.query, d.kind, d.starts_at) == ("אלדד", "diagnosis", "2026-12-08T08:00:00Z")
     assert run(Fake(boom=httpx.ReadTimeout("t")), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")["engine"] == "mock"
+
+
+OPEN = 'אבי שטרית\nנזילה בתקרה\nרעף 100 ש"ח\nחומר 200\nעבודה 300\nטלפון 054-12309876\nהסיגליות 11 רחובות\nללא בדיקת אבחון\nקבענו תיקון יום שלישי 12.12.2026, שעה 16:30'
+RAW = {"customer_name": "אבי שטרית", "customer_phone": "05412309876", "address": "הסיגליות 11 רחובות", "title": "נזילה בתקרה",
+       "items": [{"kind": "part", "description": "רעף", "amount": "100"}, {"kind": "part", "description": "חומר", "amount": "200"}, {"kind": "labor", "description": "עבודה", "amount": "300"}],
+       "vat": "not_said", "visit_kind": "diagnosis", "visit_local_datetime": "2026-12-12T16:30", "diagnosis_fee": None}
+
+
+@pytest.mark.parametrize("drop_first", [False, True])
+def test_owner_opening_replay(drop_first):  # real gpt-5-nano output: phone kept with a warning, negated diagnosis -> work, a dropped amount comes back
+    raw = {**RAW, "items": RAW["items"][1:] if drop_first else RAW["items"]}
+    r = run(Fake(raw), text=OPEN)
+    d = ProposeData.model_validate(r["data"])
+    assert (d.customer_name.value, d.address.value, d.title.value) == ("אבי שטרית", "הסיגליות 11 רחובות", "נזילה בתקרה")
+    assert d.customer_phone.value == "05412309876" and d.question == "הטלפון שנאמר לא נראה תקין (מספר ספרות שגוי). בדקו אותו"
+    assert d.diagnosis is None and d.work.kind == "work" and d.work.local == "12.12.2026 16:30"
+    assert sorted(i.amount for i in d.items) == ["100.00", "200.00", "300.00"] and d.engine == "ai" and d.ai_fallback is False
+
+
+def _messy(text, raw, **want):
+    d = run(Fake({**{"customer_name": None, "customer_phone": None, "address": None, "title": None, "items": [], "vat": "not_said", "visit_kind": None, "visit_local_datetime": None, "diagnosis_fee": None}, **raw}), text=text)["data"]
+    got = {"name": d["customer_name"]["value"], "phone": d["customer_phone"]["value"], "address": d["address"]["value"], "n": len(d["items"]),
+           "amounts": sorted(i["amount"] for i in d["items"]), "work": (d["work"] or {}).get("local"), "diag": (d["diagnosis"] or {}).get("local")}
+    assert {k: got[k] for k in want} == want
+
+
+MESSY = [  # (spoken-style text, what a model returns, expected server result): the server's part is validation, normalising and never losing a spoken amount
+    ("אה רגע, כן, אני דני, 050 לא רגע 052 7654321, ברז דולף אצל הרצל 10, ככה בערך, מאה וחמישים שקל, מחר בעשר",
+     {"customer_name": "דני", "customer_phone": "052 765 4321", "address": "הרצל 10", "title": "ברז דולף", "items": [{"kind": "labor", "description": "עבודה", "amount": "150"}], "visit_kind": "work", "visit_local_datetime": "2026-12-06T10:00"},
+     dict(name="דני", phone="052-7654321", n=1, amounts=["150.00"], work="06.12.2026 10:00")),
+    ("יוסי  כהן  נזילה בכיור   רמת גן ביאליק 4 ... ש\"ח 1,200 חלקים  ועוד 300 עבודה  ", {"customer_name": "יוסי כהן", "address": "ביאליק 4 רמת גן", "items": [{"kind": "part", "description": "חלקים", "amount": "1,200"}, {"kind": "labor", "description": "עבודה", "amount": "300 ₪"}]},
+     dict(name="יוסי כהן", n=2, amounts=["1200.00", "300.00"])),
+    ("שלום שלום מה נשמע, זה אלון, הבוילר מקולקל, טלפון 0 5 4 1 2 3 4 5 6 7", {"customer_name": "אלון", "customer_phone": "0 5 4 1 2 3 4 5 6 7", "title": "הבוילר מקולקל"}, dict(name="אלון", phone="054-1234567", n=0)),
+    ("רותי, ניאגרה, אבוא לאבחן ביום חמישי בשמונה בערב בלי תשלום", {"customer_name": "רותי", "visit_kind": "diagnosis", "visit_local_datetime": "2026-12-10T20:00"}, dict(name="רותי", diag="10.12.2026 20:00", work=None)),
+    ("מוטי, סתימה, ללא אבחון, מחר בתשע תיקון, 400", {"customer_name": "מוטי", "items": [{"kind": "labor", "description": "תיקון", "amount": "400"}], "visit_kind": "diagnosis", "visit_local_datetime": "2026-12-06T09:00"},
+     dict(name="מוטי", diag=None, work="06.12.2026 09:00", amounts=["400.00"])),
+    ("<b>גילי</b> ,,, ברז ,, 972-54-1234567 הגפן 5", {"customer_name": "גילי", "customer_phone": "972-54-1234567", "address": "הגפן 5"}, dict(name="גילי", phone="054-1234567", address="הגפן 5")),
+    ("דינה 12345 סתימה", {"customer_name": "דינה", "customer_phone": "12345"}, dict(name="דינה", phone="12345")),  # a wrong phone is kept for the card, not dropped
+    ("שירן ברז מחר בעשרים וחמש", {"customer_name": "שירן", "visit_kind": "work", "visit_local_datetime": "2026-12-06T25:00"}, dict(name="שירן", work=None)),  # an impossible hour is never booked
+]
+
+
+@pytest.mark.parametrize("text,raw,want", MESSY)
+def test_messy_spoken_openings(text, raw, want):
+    _messy(text, raw, **want)
+
+
+def test_unsure_fields_stay_empty_and_the_card_line_names_them():
+    r = run(Fake({**GOOD, "unsure": ["customer_phone", "visit", "items"]}))
+    d = ProposeData.model_validate(r["data"])
+    assert d.customer_phone.value is None and d.work is None and d.diagnosis is None and d.items == [] and d.question is None
+    assert d.unsure_note == "לא הייתי בטוח: טלפון, פריטים, ביקור. השלימו" and d.customer_name.value == "מירב"
+    assert ProposeData.model_validate(run(Fake({**GOOD, "unsure": ["bogus"]}))["data"]).unsure_note is None  # an unknown name is ignored
