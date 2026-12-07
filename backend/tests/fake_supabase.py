@@ -26,7 +26,7 @@ GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
            "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
-    "profiles": {"id", "full_name", "phone", "business_name"},
+    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
     "work_orders": {"owner_id", "customer_id", "title", "description", "address", "status"},
     "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat",
@@ -43,7 +43,7 @@ INSERT_COLS = {
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
 UPDATE_COLS = {
-    "profiles": {"full_name", "phone", "business_name"},
+    "profiles": {"full_name", "phone", "business_name", "vat_mode"},
     "customers": {"full_name", "phone", "email", "address"},
     "work_orders": {"title", "description", "address", "status"},
     "work_agreements": {"total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat", "is_estimate", "overrun_cap"},
@@ -241,6 +241,16 @@ class FakeSupabase:
                 sub = jwt.decode(req.headers.get("authorization", "")[7:], self.public_key, algorithms=["ES256"], audience="authenticated")
             except jwt.PyJWTError:
                 return bad(401, "bad_jwt")
+            if req.method == "PUT":  # the recovery link's session sets a new password
+                u = next((v for v in self.users.values() if v["id"] == sub["sub"]), None)
+                pw = body.get("password", "")
+                if u is None:
+                    return bad(401, "bad_jwt")
+                if len(pw) < 6:
+                    return bad(422, "weak_password")
+                if pw == u["password"]:
+                    return bad(422, "same_password")
+                u["password"] = pw
             return httpx.Response(200, json={"id": sub["sub"], "email": sub.get("email")})
         return bad(404, "not_found")
 
@@ -416,7 +426,9 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", **row})
+        if row["vat_mode"] not in ("add", "exempt"):
+            raise Err(400, "23514")
 
     def new_customers(self, row, role, sub):
         if not any(p["id"] == row["owner_id"] for p in self.tables["profiles"]):
@@ -1140,6 +1152,7 @@ def _search_customers(self, sub, q):
         act = max((w for w in wos if w["status"] not in ("completed", "closed")), key=lambda w: (w["created_at"], w["id"]), default=None)
         last = max([c["updated_at"]] + [w["updated_at"] for w in wos])
         hits.append((act is None, last, c, act))
+    hits.sort(key=lambda h: h[2]["id"])  # the SQL's last tiebreak (c.id), so ties never depend on insertion order
     hits.sort(key=lambda h: h[1], reverse=True)  # most recent activity first, then (stable) active ones first
     hits.sort(key=lambda h: h[0])
     return [{"id": c["id"], "full_name": c["full_name"], "phone": c["phone"], "address": c["address"],

@@ -9,12 +9,12 @@ from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
 from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
-from app.schemas.customer import CustomerHit, CustomerIn, CustomerOut, CustomerPatch
+from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
 from app.services import audit, ics
 from app.services.history import history
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
-from app.services.supabase import IS_NULL, Supabase, any_of, eq
+from app.services.supabase import IS_NULL, Supabase, any_ids, any_of, eq, gte, lt
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 
@@ -26,9 +26,23 @@ async def search(sb: Supabase, q: str) -> list[CustomerHit]:
     if bad or not 2 <= len(q) <= 60:
         raise AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
     rows = await sb.rpc_rows("search_customers", {"p_q": q})
-    return [CustomerHit(id=r["id"], full_name=r["full_name"], phone=r["phone"], address=r["address"],
+    hits = [CustomerHit(id=r["id"], full_name=r["full_name"], phone=r["phone"], address=r["address"],
                         active_work_order=None if r["wo_id"] is None else {"id": r["wo_id"], "title": r["wo_title"], "status": r["wo_status"]})
             for r in rows]
+    await add_visits(sb, hits)
+    return hits
+
+
+async def add_visits(sb: Supabase, items: list) -> None:
+    """Sets active_work_order.next_visit_at on each item (own rows, RLS): the earliest future visit that is waiting or confirmed."""
+    jobs = {i.active_work_order.id: i.active_work_order for i in items if i.active_work_order}
+    if not jobs:
+        return
+    now = datetime.now(timezone.utc)
+    rows = await sb.select("appointments", {"work_order_id": any_ids(set(jobs)), "status": any_of({AppointmentStatus.proposed, AppointmentStatus.confirmed}),
+                                            "and": f"(starts_at.{gte(now)},starts_at.{lt(now + timedelta(days=730))})", "order": "starts_at.asc,id.asc", "limit": "500"})
+    for r in reversed(rows):  # the earliest wins
+        jobs[UUID(r["work_order_id"])].next_visit_at = datetime.fromisoformat(r["starts_at"].replace("Z", "+00:00"))
 
 
 @router.get("")
@@ -36,7 +50,15 @@ async def list_customers(p: dict = Depends(page), q: str | None = Query(None, ma
     if q is not None:
         return {"items": await search(sb, q), "limit": 10, "offset": 0}
     rows = await sb.select("customers", {**p, "order": "created_at.desc,id.desc"})
-    return {"items": [CustomerOut.model_validate(r) for r in rows], "limit": int(p["limit"]), "offset": int(p["offset"])}
+    items = [CustomerListOut.model_validate(r) for r in rows]
+    if items:  # the newest job that is not closed (as the card does), so the list can say "אין מועד"
+        jobs = await sb.select("work_orders", {"customer_id": any_ids({i.id for i in items}), "status": any_of(set(WorkOrderStatus) - {WorkOrderStatus.closed}),
+                                               "order": "created_at.desc,id.desc", "limit": "500"})
+        for i in items:
+            j = next((j for j in jobs if j["customer_id"] == str(i.id)), None)
+            i.active_work_order = None if j is None else ActiveWork(id=j["id"], title=j["title"], status=j["status"])
+        await add_visits(sb, items)
+    return {"items": items, "limit": int(p["limit"]), "offset": int(p["offset"])}
 
 
 @router.post("", response_model=CustomerOut, status_code=201)
@@ -80,7 +102,7 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
     nxt = future[0] if future else None
     out["current_work"] = {
         "id": cur["id"], "title": cur["title"], "status": cur["status"], "pending": pending,
-        "next_appointment": None if nxt is None else {k: nxt[k] for k in ("starts_at", "kind", "status")},
+        "next_appointment": None if nxt is None else {k: nxt[k] for k in ("id", "starts_at", "kind", "status")},
         "agreed_total": money(summarize(*await load_rows(sb, wo_id))["agreed_total"]),
     }
     return out

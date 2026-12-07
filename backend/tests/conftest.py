@@ -46,7 +46,7 @@ def fake():
     f = FakeSupabase(KEY.public_key(), KID)
     f.jwks_keys = [jwk(KEY, KID)]
     for sub in (A, B):  # profiles exist for both owners
-        f.tables["profiles"].append({"id": sub, "full_name": "x", "phone": None, "business_name": None,
+        f.tables["profiles"].append({"id": sub, "full_name": "x", "phone": None, "business_name": None, "vat_mode": "add",
                                      "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
     return f
 

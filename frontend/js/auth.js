@@ -25,6 +25,9 @@ const AUTH_MSG = {
   over_request_rate_limit: "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות",
   email_address_invalid: "כתובת האימייל אינה תקינה",
   signup_disabled: "ההרשמה סגורה כרגע",
+  same_password: "הסיסמה החדשה זהה לישנה. בחרו סיסמה אחרת",
+  bad_jwt: "הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש",
+  no_authorization: "הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש",
 };
 
 async function call(path, { method = "POST", body, token, query = "" } = {}) {
@@ -52,6 +55,9 @@ export async function signUp(email, password) {
   if (d && d.access_token) { store(d, email); return "signed-in"; }
   return "confirm";
 }
+
+// The recovery link's session sets the new password. The token is used once and never stored.
+export const setPassword = (token, password) => call("user", { method: "PUT", token, body: { password } }).then(() => undefined);
 
 export const recover = (email) => call("recover", { body: { email } }).then(() => undefined);
 
@@ -84,7 +90,7 @@ export async function signOut() {
   clearSession(); // always, whatever happened above
 }
 
-const PAGES = { home: "/pages/home.html", profile: "/pages/profile.html" };
+const PAGES = { home: "/pages/home.html", profile: "/pages/profile.html", customers: "/pages/customers.html", appointments: "/pages/appointments.html" }; // pages that need no query
 export const goLogin = (next = (location.pathname.match(/(\w+)\.html$/) || [])[1]) => location.replace("/pages/login.html" + (PAGES[next] ? `?next=${next}` : ""));
 export const nextUrl = () => PAGES[new URLSearchParams(location.search).get("next")] || null; // whitelist: no open redirect
 

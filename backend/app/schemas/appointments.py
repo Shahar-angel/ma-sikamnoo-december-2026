@@ -84,6 +84,7 @@ class AppointmentOut(BaseModel):
 
 class MyAppointmentOut(AppointmentOut):
     work_order_title: str | None = None
+    customer_id: UUID | None = None  # the card's link on the home page
     customer_name: str | None = None
     customer_phone: str | None = None
 

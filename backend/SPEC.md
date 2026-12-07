@@ -62,3 +62,12 @@ Python + FastAPI. חוזה: [API_SPEC](../docs/API_SPEC.md), אבטחה: [ARCHIT
 - **ICS:** `SUMMARY`, `DESCRIPTION` ו-`LOCATION` בטקסט מלא וברור (מה, מתי, איפה), ותיאור גם ב-`VALARM`.
 - **שגיאות:** `message` ספציפי בעברית שאומר מה לתקן, לא "שגיאה". מתוכנן: קוד שדה (`field`) בשגיאות אימות, כדי שהממשק יוכל לקשור שגיאה לשדה עם `aria-describedby` (ראו [API_SPEC](../docs/API_SPEC.md)).
 - תוקף קישור הפורטל מוצג במסך ובהודעה, עם הוראה לבקש קישור חדש.
+
+## פתיחה עם מודל שפה (סבב 3)
+
+- `app/agents/extract.py`: ללא ספק. ההנחיה, הסכמה, האימות בשרת והחזרה למפענח הכללי (`LLMEngine`). ספק חדש = קובץ מתאם נוסף עם `_make` ו-`_call`.
+- `app/agents/openai_engine.py`: `OpenAIEngine` (`AI_ENGINE=openai`, SDK `openai` 3.65.0, `responses.create` עם `json_schema` ו-`strict: true`, `max_output_tokens` 1500, `reasoning.effort=minimal` למודלי חשיבה, `timeout=15`, `max_retries=1`). רק ל-`propose_work_order`; כל משימה אחרת נשארת על ה-mock. `OPENAI_API_KEY`, `OPENAI_MODEL` (שם מודל תקין, ברירת מחדל `gpt-5-nano`, הזול ברשימת ה-SDK).
+- כל שדה עובר המרה ואימות בשרת. כל כשל: המפענח הכללי עונה עם `ai_fallback: true`. תאריך ושעה של עכשיו (Asia/Jerusalem) בסוף ההנחיה, אחרי החלק הקבוע. לוג: סוג השגיאה בלבד.
+- `tests/live/eval_opening.py`: הערכה מול המנוע האמיתי שב-`AI_ENGINE` (עולה כסף, בהרשאת בעל המוצר בכל ריצה; מדלג בלי המפתח שלו).
+- `POST /ai/propose-visit`, `next_visit_at` ברשימת הלקוחות, `customer_id` ב-`GET /appointments`: ראו [API_SPEC](../docs/API_SPEC.md).
+- מפענח הפתיחה: "שם הלקוח/ה X כתובת ... טלפון ...", "<שם> מ<עיר>" (העיר לא חלק מהשם), תאריך "8 בדצמבר".

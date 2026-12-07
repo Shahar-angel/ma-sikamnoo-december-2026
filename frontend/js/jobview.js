@@ -1,0 +1,72 @@
+// The parts of one job, shared by the job file and the customer card: what was agreed at opening, the bill, the visits, the updates to the customer, the story in order.
+// Every amount comes from the server (agreement / bill routes); this file never adds. Each part is a closed disclosure (details/summary: keyboard and screen-reader friendly).
+import { api } from "./api.js";
+import { el } from "./dom.js";
+import { APPT_KIND, APPT_STATUS, bdi, fmtDT, money, row } from "./ui.js";
+
+const BASIS = { approved: "אושר", within_overrun: "בתוך החריגה", rejected: "נדחה", pending: "ממתין ללקוח" };
+const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
+// plain Hebrew for the timeline: never the raw event code
+const EVENT = { initial_diagnosis: "אבחון", original_agreement: "סוכם", price_documentation: "נרשם מחיר", customer_communication: "שיחה עם הלקוח", new_finding: "נמצא משהו חדש",
+  change: "נוספה תוספת", approval: "הלקוח אישר", file: "נוסף קובץ", work_progress: "התקדמות בעבודה", completion_summary: "העבודה הסתיימה", correction: "תיקון", system: "עדכון", appointment: "פגישה" };
+
+export const det = (title, kids, open = false) => el("details", { class: "disc", ...(open ? { open: true } : {}) }, el("summary", {}, title), el("div", { class: "disc-body" }, ...kids));
+
+export function eventLine(e) {
+  if (e.source_reference === "opening") return "נפתחה העבודה";
+  const t = EVENT[e.event_type] || "עדכון";
+  return e.event_type === "approval" || e.event_type === "appointment" ? e.description : `${t}: ${e.description}`;
+}
+
+const statusTag = (a) => a.status === "draft" ? "עוד לא אושר על ידי הלקוח (טיוטה)" : a.status === "pending" ? "נשלח ללקוח, ממתין לאישור" : a.status === "approved" ? "אושר על ידי הלקוח" : "";
+
+function openingPart(w, ev, agreements, appts, open) {
+  const said = ev.find((e) => e.source_reference === "opening");
+  if (!said) return null;
+  const a = agreements.find((x) => x.is_estimate) || agreements[0];
+  const visit = [...appts].sort((x, y) => x.created_at < y.created_at ? -1 : 1)[0];
+  const rows = [row("בעיה", w.title)];
+  if (w.address) rows.push(row("כתובת", w.address));
+  if (visit) rows.push(row(APPT_KIND[visit.kind] || "פגישה", bdi(`${fmtDT(visit.starts_at)} · ${APPT_STATUS[visit.status] || visit.status}`)));
+  if (a) {
+    for (const i of a.items || []) rows.push(row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null ? "עוד לא ידוע" : money(i.amount)));
+    if (a.add_vat) rows.push(row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount)));
+    if (a.overrun_cap) rows.push(row("חריגה מוסכמת עד", money(a.overrun_cap)));
+    rows.push(row("סך הכול", money(a.total_amount), "total"));
+  }
+  return det("מה סוכם בפתיחה", [a && statusTag(a) ? el("p", { class: "tag" }, statusTag(a)) : null, el("ul", { class: "receipt" }, ...rows),
+    det("מה נאמר", [el("p", { class: "said" }, said.description)])], open);
+}
+
+function billPart(bill, sum, open) {
+  const rows = [];
+  for (const l of bill.lines) rows.push(row(`${KIND[l.kind] || l.kind}: ${l.description}`, l.amount === null ? "עוד לא ידוע" : money(l.amount)));
+  if (bill.vat) rows.push(row(`מע"מ ${bill.vat.rate}%`, money(bill.vat.amount)));
+  for (const c of bill.changes) rows.push(row(`${c.description} (${BASIS[c.basis] || c.basis})`, c.basis === "rejected" || c.basis === "pending" ? el("span", {}, "לא נכלל: ", money(c.amount)) : money(c.amount)));
+  return det("מה סוכם ומה נוסף", [rows.length ? el("ul", { class: "receipt" }, ...rows, row("סך הכול", money(bill.total), "total")) : el("p", { class: "mut" }, "עוד אין הסכם מאושר, ולכן אין חשבון."),
+    bill.visit_fee ? el("p", {}, "ביקור אבחון, בנפרד: ", money(bill.visit_fee.amount), bill.visit_fee.vat_included ? " (כולל מע\"מ)" : "") : null,
+    bill.partial ? el("p", { class: "mut" }, "חלק מהסכומים עוד לא ידועים.") : null,
+    sum.pending_total !== "0.00" ? el("p", { class: "tag" }, "ממתין לאישור הלקוח: ", money(sum.pending_total)) : null], open);
+}
+
+// -> { parts: [nodes], bill, sum, events }
+export async function jobParts(w, { open = false } = {}) {
+  const id = w.id, enc = (p) => api(`/work-orders/${id}${p}`);
+  const [bill, sum, ev, ag, ap, up] = await Promise.all([enc("/bill"), enc("/summary"), enc("/events?limit=100"), enc("/agreements?limit=5"), enc("/appointments?limit=50"), enc("/updates?limit=50")]);
+  const parts = [openingPart(w, ev.items, ag.items, ap.items, open), billPart(bill, sum, open)];
+  parts.push(ap.items.length ? det("פגישות", [el("ul", { class: "list" }, ...ap.items.map((a) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, APPT_KIND[a.kind] || a.kind),
+    el("span", { class: "sub" }, bdi(fmtDT(a.starts_at)), " · ", APPT_STATUS[a.status] || a.status), a.fee_total ? el("span", { class: "sub" }, "עלות הביקור, בנפרד: ", money(a.fee_total)) : null))))]) : null);
+  parts.push(up.items.length ? det("עדכונים ללקוח", [el("ul", { class: "list" }, ...up.items.map((u) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, `נשלח ${fmtDT(u.created_at)}`),
+    el("span", { class: "sub" }, u.seen_at ? `נקרא ${fmtDT(u.seen_at)}` : "עוד לא נקרא"), u.question ? el("span", { class: "sub" }, "שאלת הלקוח: ", u.question) : null))))]) : null);
+  parts.push(bill.summary_text ? det("סיכום העבודה", [el("p", {}, bill.summary_text)], open) : null);
+  parts.push(det("מה קרה, לפי הסדר", [ev.items.length ? el("ol", { class: "timeline" }, ...ev.items.map((e) => el("li", {}, el("span", { class: "when" }, fmtDT(e.created_at)), el("p", {}, eventLine(e)))))
+    : el("p", { class: "mut" }, "עוד לא קרה כלום.")]));
+  return { parts: parts.filter(Boolean), bill, sum };
+}
+
+// disclosures are opened for printing (a closed one does not print), then restored
+export function printOpen() {
+  let was = [];
+  addEventListener("beforeprint", () => { was = [...document.querySelectorAll("details")].filter((d) => !d.open); for (const d of was) d.open = true; });
+  addEventListener("afterprint", () => { for (const d of was) d.open = false; });
+}

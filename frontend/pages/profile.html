@@ -11,17 +11,23 @@
 <body data-page="profile">
 <a class="skip" href="#main">דלג לתוכן</a>
 <header class="site-header">
-<span class="brand">מה סיכמנו</span><nav aria-label="ראשי"><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
+<span class="brand">מה סיכמנו</span><nav aria-label="ראשי"><a class="link nav-home" href="/pages/home.html">בית</a><a class="link" href="/pages/customers.html">לקוחות</a><a class="link" href="/pages/appointments.html">פגישות</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
 </header>
 <main id="main" tabindex="-1">
 <h1 id="h1">הפרופיל שלי</h1>
 <p id="alert" class="msg error" role="alert"></p>
 <p id="status" class="msg" role="status"></p>
 <div id="content"></div>
+<button type="button" class="btn secondary block mic-btn" id="voice" hidden>לספר בקול</button>
+<div id="talk"></div>
 <form method="post" class="form" id="form" novalidate hidden>
 <div class="field"><label for="full_name">שם מלא</label><input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="120" required aria-required="true"><span class="error" id="full_name-err"></span></div>
 <div class="field"><label for="business_name">שם העסק</label><span class="hint" id="business_name-hint">לא חובה</span><input id="business_name" name="business_name" type="text" autocomplete="organization" maxlength="120" aria-describedby="business_name-hint"><span class="error" id="business_name-err"></span></div>
 <div class="field"><label for="phone">טלפון</label><span class="hint" id="phone-hint">לא חובה. למשל 050-1234567</span><input id="phone" name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" aria-describedby="phone-hint"><span class="error" id="phone-err"></span></div>
+<fieldset class="choices"><legend>מע"מ</legend>
+<div class="opt"><input type="radio" id="vat_add" name="vat_mode" value="add" checked><label for="vat_add">עוסק מורשה: מוסיפים מע"מ למחירים</label></div>
+<div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
+</fieldset>
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>

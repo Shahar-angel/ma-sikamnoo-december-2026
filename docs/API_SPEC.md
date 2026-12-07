@@ -45,7 +45,7 @@
 | POST | `/work-orders/{id}/ai/check-permission` | `{change_id, permission_id?}` ← הצעה `within_scope`/`outside_scope`/`unclear`; לא מחיל כלום |
 | POST | `/work-orders/{id}/ai/draft` | `{kind: message\|approval_request\|completion_summary, notes?}`; `task_type` = `kind`. טיוטה בלבד, לא נשלחת |
 | POST | `/attachments/{id}/transcribe` | הקלטה בלבד (422 `not_audio`). ב-mock: `needs_clarification` (תמלול אמיתי בשלב 6); לא כותב `transcription_text` |
-| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע. `confirm` רק מ-`completed`, רק מסמן; ל-`propose-work-order` מחזיר גם `prefill {title, description, address, customer_name, customer_phone}` לנתיב היצירה הרגיל (לא יוצר כלום). `dismiss` מ-`completed`/`needs_clarification`/`failed` |
+| POST | `/ai/tasks/{id}/confirm`, `/dismiss` | החלטת בעל המקצוע. `confirm` רק מ-`completed`, רק מסמן; ל-`propose-work-order` מחזיר גם `prefill {title, description, address, customer_name, customer_phone, items[], add_vat}` לנתיב היצירה הרגיל (לא יוצר כלום). `dismiss` מ-`completed`/`needs_clarification`/`failed` |
 
 ## פורטל – `X-Portal-Token`
 
@@ -116,11 +116,13 @@
 כל אחד מחזיר הצעה ב-`ai_tasks`; `confirm` מחזיר `prefill` שהוא בדיוק גוף הבקשה של הנתיב הרגיל, ולא כותב דבר מחייב. ההכרעות (התאמת לקוח, כלל 30 הדקות, בתוך החריגה) נעשות בשרת ולא במנוע. טקסט עד 2000.
 
 - `/ai/propose-work-order` (מורחב): לקוח, בעיה, ביקור אבחון, `customer_matches` עד 3 ושאלה.
+- `/ai/propose-work-order` (תיקוני סבב 2): `data` כולל גם `work` (ביקור עבודה: `starts_at`, `local`, בלי עלות), `items[]` (חלק/עבודה/אחר עם סכום), `add_vat`, `add_vat_source`. מחיר + מועד = `work` + הצעת מחיר בטיוטה (נוצרת בנתיב ההסכמים הקיים, `is_estimate`, לא מוגשת; הלקוח יאשר בפורטל, סבב 3); "אבחון" = `diagnosis`; מועד בלי מחיר ובלי "אבחון": שאלה אחת ("ביקור אבחון או מועד העבודה?", `needs_clarification`). האירוע הראשון בתיק נוצר בנתיב האירועים הקיים (`source_reference: opening`).
 - `/work-orders/{id}/ai/estimate`: פריטים, מע"מ, חריגה, `when`.
 - `/work-orders/{id}/ai/change`: תוספת ו-`within_overrun` / `needs_approval`.
 - `/appointments/{id}/ai/reschedule`: מועד חדש ו-`stays_confirmed` / `needs_customer_approval`; ה-`prefill` כולל `appointment_id` שהפרונטאנד מסיר לפני השליחה.
 - `/work-orders/{id}/ai/completion`: טיוטת סיכום.
 - `/ai/lookup`: מועמדים ושאלה; `confirm` מקבל `{customer_id}` מתוך המועמדים בלבד.
+- `/ai/propose-profile` (P5 סבב 2): `{text}` ← `profile`: `{full_name, business_name, phone}` (כל אחד `{value, source}`, `null` למה שלא נאמר) ושאלה אחת. `confirm` מחזיר `prefill` עם **השדות שנאמרו בלבד**, בגוף של `PUT /profile` (שהוא מחליף את כל השורה, ולכן הפרונטאנד ממזג לפרופיל השמור לפני השליחה). `task_type` = `profile` (טקסט חופשי במסד: בלי מיגרציה). דורש פרופיל קיים (`ai_tasks.owner_id` מפנה אליו): לשמירה הראשונה משתמשים בטופס.
 
 ## היסטוריה וסיכומים (סבב 4ג)
 
@@ -134,3 +136,11 @@
 | POST | `/ai/propose-work-order` | הרחבה: הקלטה, שדות לקוח, התאמות אפשריות ללקוח קיים |
 | POST | `/ai/reschedule` | הקלטה ← הצעת שינוי, לא מבצע |
 | POST | `/work-orders/{id}/ai/completion-from-recording` | טיוטת סיכום מהקלטה |
+
+## פתיחה עם מודל שפה, אישור ביקור ודף הבית (סבב 3, 5.12.2026)
+
+- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-nano`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
+- `POST /ai/propose-visit` `{text}` ← משימה `visit` (`task_type` חופשי: בלי מיגרציה): `data {query, kind: diagnosis|work, starts_at, local, candidates[], question}`. `confirm` (עם `customer_id` כשיש כמה) מחזיר `prefill {customer_id, kind, starts_at}` לנתיב `POST /work-orders/{id}/appointments` של העבודה הנוכחית. לא יוצר כלום.
+- `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
+- `GET /customers/{id}/summary`: `next_appointment` כולל גם `id`. `GET /appointments`: כל פריט כולל `customer_id`.
+- דף הלקוח `pages/portal.html#<token>` משתמש ב-`GET /portal` וב-`POST /portal/appointments/{id}/response`; קישור לא תקין או שפג: 404 אחיד; גרסה ישנה: 409.

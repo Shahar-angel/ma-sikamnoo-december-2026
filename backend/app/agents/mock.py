@@ -5,12 +5,14 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.agents import hebrew as H
+from app.agents import opening as O
 
 NUM = r"(?<![\d,])(\d{1,10}(?:,\d{3}){0,3}(?:\.\d{1,2})?)(?![\d,])"  # bounded, so a long run of digits cannot make the match slow
 AMOUNT = re.compile(r"(?:₪\s*" + NUM + r"|" + NUM + r"\s*(?:₪|ש\"ח|ש״ח|שקלים|שקל))")
 ADDRESS = re.compile(r"(?:כתובת|ברחוב)[: ]\s*([^\n,.]{3,100})")
 CUSTOMER = re.compile(r"לקוח(?:ה)?[: ]\s*([^\n,.]{2,60})")
 PHONE = re.compile(r"\b0\d{1,2}-?\d{7}\b")
+NAME_SAID = re.compile(r"(?<![֐-׿])(?:קוראים לי|שמי|השם שלי הוא|השם שלי)\s+([^\n,.]{2,60})")
 DISCLAIMER = "הצעה בלבד. בעל המקצוע מחליט ומאשר."
 
 
@@ -102,42 +104,64 @@ class MockEngine:
         return {"engine": self.name, "confidence": conf, "question": question, "data": out}
 
     def _propose_work_order(self, d):
-        text, toks = d["text"], H.tokens(d["text"])
+        """The opening sentence -> every field it names (see agents/opening.py). Time + price = the work visit and a draft estimate;
+        "אבחון" = the diagnosis visit; a time with no price and no "אבחון" is ONE question."""
+        text, now = d["text"], d.get("now")
         conf = round(min(0.9, 0.2 + 0.05 * len(text.split())), 2)  # a few words is not enough to propose a job
-        parts = clauses(text)
-        name = first(CUSTOMER, text)
-        lead = parts[0] if len(parts) > 1 and len(parts[0].split()) <= 2 and HE.match(parts[0]) else None
-        name = name or lead  # the demo opens with the name: "דנה כהן, אפס חמש אפס…"
-        phone = first(PHONE, text) or H.phone_from_speech(toks)
-        address = first(ADDRESS, text) or next((c for c in parts if re.fullmatch(r"[֐-׿]+(?: [֐-׿]+)? \d{1,3}[֐-׿]?", c)), None)
-        diagnosis, ask = self._visit(toks, d.get("now"))
-        used = lambda c: (c == lead or c == address or re.search(r"כתובת|ברחוב|לקוח|טלפון|אבחן|אבחון|מע\"מ", c) or "אפס" in c.split()
-                          or any(a["currency"] for a in H.amounts(H.tokens(c))))
-        title = next((c for c in parts if not used(c)), text.strip().splitlines()[0])[:200]
+        o = O.parse(text, now)
+        toks = o["tokens"]
+        diagnosis = work = ask = vk = None
+        items, add, src = o["items"], o["add_vat"], o["vat_source"]
+        generic = bool(O.VISIT_WORD.search(text)) and not o["work_marker"] and not (items and o["when"])  # "פגישה" alone = a diagnosis visit
+        if o["vat_included"] and o["money"]:
+            items, ask = [], VAT_ASK
+            o["fee"] = None
+        if o["diag_at"] or generic:
+            if o["when"] is None:
+                vk = "diagnosis"  # the kind survives without a time
+                ask = ask or o["when_ask"] or "מתי לקבוע את האבחון?"
+            elif not o["vat_included"]:
+                fee = o["fee"]
+                diagnosis = {"kind": "diagnosis", "starts_at": iso(o["when"]), "local": H.to_local(o["when"]).strftime("%d.%m.%Y %H:%M"),
+                             "net_amount": money(fee[2]) if fee else None, "add_vat": bool(fee) and add, "add_vat_source": src if fee else "ai_inference", "source": "ai_extracted"}
+        elif o["when"] is not None:
+            if items or o["work_marker"]:
+                work = {"kind": "work", "starts_at": iso(o["when"]), "local": H.to_local(o["when"]).strftime("%d.%m.%Y %H:%M"), "source": "ai_extracted"}
+            elif not ask:
+                return 0.3, O.KIND_ASK, {}
+        else:
+            vk = "work" if o["work_marker"] else None
+            ask = ask or o["when_ask"]
+        if not items:
+            add, src = False, "ai_inference"
         spoken = [{"value": money(a["value"]), "quote": " ".join(toks[a["start"]:a["end"] + 1])[:60], "source": "original"}
                   for a in H.amounts(toks) if a["currency"] and a["value"] is not None and not toks[a["start"]][0].isdigit()]
+        ask = ask or (None if o["title"] else "מה הבעיה?")
         return conf, "תארו במשפט או שניים מה הבעיה, באיזו כתובת ומי הלקוח", {
-            "title": lab(title, "ai_extracted"), "description": lab(text, "original"),
-            "address": lab(address, "ai_extracted"), "customer_name": lab(name, "ai_extracted"),
-            "customer_phone": lab(phone, "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
-            "diagnosis": diagnosis, "question": ask}
+            "title": lab(o["title"], "ai_extracted"), "description": lab(text, "original"),
+            "address": lab(o["address"], "ai_extracted"), "customer_name": lab(o["name"], "ai_extracted"),
+            "customer_phone": lab(o["phone"], "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
+            "diagnosis": diagnosis, "work": work, "visit_kind": vk, "items": items, "add_vat": add, "add_vat_source": src, "question": ask}
 
-    @staticmethod
-    def _visit(toks, now):
-        """The diagnosis visit named in the text: (the visit | None, a question | None). No visit when the text says "בלי"."""
-        at = next((i for i, t in enumerate(toks) if "אבחן" in t or "אבחון" in t), None)
-        if at is None or "בלי" in toks[max(0, at - 2):at] or "ללא" in toks[max(0, at - 2):at] or now is None:
-            return None, None
-        when, ask = H.parse_when(" ".join(toks), now)
+    def _visit(self, d):
+        """"קבע אבחון לאלדד ביום שלישי בעשר": the kind (אבחון = diagnosis, else work), the name after ל / אצל / עם, and the time."""
+        text, toks = d["text"], H.tokens(d["text"])
+        kind = "diagnosis" if any("אבחן" in t or "אבחון" in t for t in toks) else "work"
+        name, SKIP = None, {"למחר", "למחרתיים", "לבוקר", "לערב", "לצהריים", "להיום", "לקבוע", "לבצע", "ללקוח", "ללקוחה", "לפגישה", "לביקור", "לאבחון", "לעבודה"}
+        for i, t in enumerate(toks):
+            if name:
+                break
+            if t in ("אצל", "עם", "ללקוח", "ללקוחה", "לקוח", "לקוחה") and i + 1 < len(toks) and O.okname(toks[i + 1]):
+                name = toks[i + 1:i + 3] if i + 2 < len(toks) and O.okname(toks[i + 2]) else toks[i + 1:i + 2]
+            elif len(t) >= 4 and t[0] == "ל" and t not in SKIP and t[1:] not in O.WEEK and O.okname(t[1:]):
+                name = [t[1:]] + (toks[i + 1:i + 2] if i + 1 < len(toks) and O.okname(toks[i + 1]) else [])
+        if not name:
+            return 0.3, "לאיזה לקוח לקבוע? למשל: קבע אבחון לאלדד ביום שלישי בעשר", {}
+        o = O.parse(text, d["now"])  # the opening parser's date and time ("8 בדצמבר", "12.12", "ביום שלישי בעשר")
+        when, ask = o["when"], o["when_ask"]
         if when is None:
-            return None, ask or "מתי לקבוע את האבחון?"
-        fee = next((a for a in H.amounts(toks) if a["currency"] and a["value"] is not None and a["start"] > at), None)
-        add, src, included = vat_flag(toks)
-        if included:
-            return None, VAT_ASK
-        return {"kind": "diagnosis", "starts_at": iso(when), "local": H.to_local(when).strftime("%d.%m.%Y %H:%M"),
-                "net_amount": money(fee["value"]) if fee else None, "add_vat": bool(fee) and add, "add_vat_source": src if fee else "ai_inference",
-                "source": "ai_extracted"}, None
+            return 0.3, ask or "מתי לקבוע?", {}
+        return 0.9, None, {"query": " ".join(name)[:60], "kind": kind, "starts_at": iso(when), "local": H.to_local(when).strftime("%d.%m.%Y %H:%M"), "candidates": [], "question": None}
 
     def _estimate(self, d):
         toks = H.tokens(d["text"])
@@ -194,6 +218,8 @@ class MockEngine:
         intent, ask = self._intent(text)
         if ask:
             return 0.3, ask, {}
+        if intent == "last_job":
+            text = re.sub(r"בפעם הקודמת", " ", text)  # "מה עשיתי אצל משה בפעם הקודמת?": the name is what follows "אצל"
         span, ask, text = H.period(text, d["now"]) if d.get("now") else (None, None, text)
         text = text.strip()
         if ask or (intent == "period_sum" and span is None):
@@ -210,10 +236,31 @@ class MockEngine:
             out["period"] = {"from": iso(span[0]), "to": iso(span[1])}
         return 0.9, None, out
 
+    def _profile(self, d):
+        """"קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567": the name, the business (a clause that is neither the name nor the phone) and the phone.
+        What was not said stays null; nothing is invented."""
+        text = d["text"].strip()
+        parts = clauses(text)
+        m = NAME_SAID.search(text)
+        name = m.group(1).strip() if m else None
+        phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
+        digits = lambda c: any(t in H.DIGIT_WORDS or t.isdigit() for t in H.tokens(c))
+        rest = [c for c in parts if not NAME_SAID.search(c) and not digits(c)]
+        if not name and len(parts) > 1 and rest and len(rest[0].split()) <= 3 and HE.match(rest[0]):
+            name, rest = rest[0], rest[1:]  # "יוסי כהן, אינסטלציה כהן, 050..." without an introduction
+        biz = re.sub(r"^(?:שם )?העסק(?: שלי)?(?: הוא| נקרא)?\s+|^אני (?:מ|ב)", "", rest[0]).strip() if rest else None
+        if not name:
+            return 0.3, "איך קוראים לך?", {}
+        say = lambda v: lab(v[:120] if v else None, "ai_extracted" if v else "original")
+        q = "מה מספר הטלפון?" if re.search(r"טלפון|נייד|0[0-9]", text) and not phone else None
+        return 0.9, None, {"full_name": say(name), "business_name": say(biz), "phone": say(phone), "question": q}
+
     @staticmethod
     def _intent(text):
         """(intent, a question | None). Exactly one kind of request per sentence; a status check is the default."""
         found = {k for k, rx in INTENTS.items() if rx.search(text)}
+        if found == {"history", "last_job"} and not re.search(r"היסטוריה|היסטוריית|כל העבודות", text):
+            found = {"last_job"}  # "מה עשיתי אצל משה בפעם הקודמת?": "what I did at X" is only the history's phrase when "last time" is absent
         if len(found) > 1:
             return None, "מה לראות: מצב, היסטוריה, סכום לתקופה או העבודה האחרונה?"
         return (found.pop() if found else "status"), None

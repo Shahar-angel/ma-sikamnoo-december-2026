@@ -53,7 +53,7 @@ def test_low_confidence_asks_instead_of_guessing(client, fake):
     assert b["result"]["question"] and b["result"]["data"] is None and "תקלה" not in json.dumps(b["result"], ensure_ascii=False)
 
 
-@pytest.mark.parametrize("body", [{"text": ""}, {"text": "  "}, {"text": "x" * 5001}, {}, {"text": "x", "owner_id": A}, {"text": 5}])
+@pytest.mark.parametrize("body", [{"text": ""}, {"text": "  "}, {"text": "x" * 1501}, {}, {"text": "x", "owner_id": A}, {"text": 5}])
 def test_input_limits(client, fake, body):
     err(post(client, "/ai/propose-work-order", body), 422, "validation_error")
     assert not fake.tables["ai_tasks"]
@@ -102,7 +102,8 @@ def test_confirm_marks_task_and_returns_prefill_creating_nothing(client, fake):
     r = post(client, f"/ai/tasks/{t['id']}/confirm")
     assert r.status_code == 200 and r.json()["status"] == "confirmed"
     assert r.json()["prefill"] == {"title": TEXT[:len(r.json()["prefill"]["title"])], "description": TEXT, "address": "הרצל 5 תל אביב",
-                                   "customer_name": "דנה לוי", "customer_phone": "050-1234567"}
+                                   "customer_name": "דנה לוי", "customer_phone": "050-1234567",
+                                       "items": [{"kind": "labor", "description": "עבודה", "amount": "500.00"}, {"kind": "part", "description": "חלקים", "amount": "250.50"}], "add_vat": True}
     writes = {e[1] for e in fake.log[n:] if e[0] != "GET"}
     assert writes == {"ai_tasks"} and not fake.tables["work_orders"]
     err(post(client, f"/ai/tasks/{t['id']}/confirm"), 409, "invalid_state")
@@ -213,8 +214,8 @@ def test_task_confirm_for_completion_summary_flows_into_summary_route(client, fa
 
 # ---- engine selection and isolation ----
 def test_unknown_engine_is_a_startup_error(fake):
-    for name in ("claude", "", "MOCK2"):
-        with pytest.raises(RuntimeError, match="stage 6"):
+    for name in ("gpt", "", "MOCK2"):
+        with pytest.raises(RuntimeError, match="not available"):
             create_app(settings(ai_engine=name), fake.transport())
 
 

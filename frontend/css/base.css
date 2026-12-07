@@ -6,6 +6,7 @@
   font-family:Assistant,"Segoe UI",Arial,sans-serif;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;overflow-wrap:anywhere}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -16,8 +17,8 @@ bdi,.ltr{unicode-bidi:isolate}
 /* page shell */
 .skip{position:absolute;inset-inline-start:8px;top:-80px;z-index:20;background:var(--sf);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:0 14px;min-height:48px;display:inline-flex;align-items:center;font-weight:700}
 .skip:focus{top:8px}
-.site-header{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:640px;width:100%;margin:0 auto;padding:4px 16px;min-height:56px}
-.brand{font-size:19px;font-weight:800;color:var(--pri)}
+.site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;max-width:640px;width:100%;margin:0 auto;padding:0 16px;min-height:0;row-gap:0}
+.brand{font-size:19px;font-weight:800;color:var(--pri);padding:6px 0}
 main{flex:1;width:100%;max-width:640px;margin:0 auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
 main:focus{outline:none}/* only the programmatic target of the skip link: not a control */
 h1{font-size:26px;line-height:1.25;margin:0}
@@ -96,4 +97,73 @@ ul{padding-inline-start:24px;margin:0}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.spinner{border-top-color:var(--line);border-inline-end-color:var(--pri)}}
 @media (forced-colors:active){.btn,.card,.field input{border-color:CanvasText}}
-@media print{.skip,.site-header nav,.site-footer{display:none}}
+
+/* round 2: lists, chips, choices, timeline */
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.item{display:flex;flex-direction:column;gap:2px;min-height:56px;padding:10px 14px;background:var(--sf);border:2px solid var(--ctl);border-radius:14px;color:var(--ink);text-decoration:none}
+a.item .name{font-weight:800;color:var(--pri);text-decoration:underline;text-underline-offset:3px}
+.item .name{font-weight:800}
+.item .sub{color:var(--mut);font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:48px;padding:0 14px;border-radius:24px;border:2px solid var(--pri);background:var(--sf);color:var(--pri);font-weight:800;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--pri);color:#fff}
+fieldset.choices{border:2px solid var(--ctl);border-radius:14px;padding:4px 12px 8px;margin:0;min-width:0}
+fieldset.choices legend{font-weight:800;padding:0 6px}
+fieldset.choices .error{color:var(--err);font-weight:700;font-size:16px}
+fieldset.choices .error:empty{display:none}
+fieldset.choices .error::before{content:"שגיאה: "}
+.opt{display:flex;align-items:center;gap:10px;min-height:48px}
+.opt input{width:24px;height:24px;flex:none;accent-color:var(--pri)}
+.opt label{flex:1}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row>.btn{flex:1 1 140px}
+.today{display:flex;flex-direction:column;gap:2px}
+.today strong{font-size:19px}
+.mic-btn{display:inline-flex;gap:8px;align-items:center}
+.mic-btn svg{width:24px;height:24px;fill:currentColor}
+textarea{resize:vertical}
+.timeline{list-style:none;margin:0;padding:0;border-inline-start:3px solid var(--ctl);padding-inline-start:12px;display:flex;flex-direction:column;gap:8px}
+.timeline .when{color:var(--mut);font-size:15px}
+.big{font-size:28px;font-weight:800}
+.print-only{display:none}
+.stat{display:flex;justify-content:space-between;gap:10px}
+
+@media print{
+  .skip,.site-header,.site-footer,.noprint,#status,#alert,button,.chips,.btn{display:none!important}
+  .print-only{display:block}
+  body{background:#fff;color:#000;font-size:12pt}
+  main{max-width:none;padding:0}
+  .card,.item{border:1px solid #000;break-inside:avoid}
+  a.item .name{color:#000}
+  .rrow>:first-child,.item .sub,.timeline .when,.mut{color:#000}
+}
+.site-header nav{display:flex;flex-wrap:wrap;margin-inline:-8px}
+.site-header nav .link{padding:0 3px;font-size:16px}/* five links share one row on a phone */
+.brand{font-size:18px}
+
+/* the hint under the mic: what pressing and speaking does */
+.mic-hint{font-size:15px;color:var(--mut)}
+.mic-hint ul{margin:2px 0 0;padding-inline-start:20px}
+.voice-compact{margin-block:4px 10px}
+@media (max-height:760px){.mic{width:84px;height:84px;box-shadow:0 0 0 6px rgba(10,102,82,.16)}.mic svg{width:36px;height:36px}}
+
+/* disclosures: one thing per screen; the summary is a 48px target with the same focus ring */
+details.disc{border:2px solid var(--ctl);border-radius:16px;padding:0 16px;background:var(--sf)}
+details.disc>summary{min-height:48px;display:flex;align-items:center;font-weight:800;cursor:pointer}
+details.disc>.disc-body{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+details.disc details.disc{border-width:1px}
+.said{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+@media print{details.disc{border:1px solid #000;break-inside:avoid}details.disc>summary{font-size:14pt}}
+
+/* round 3: warning (not colour alone: it has words), home tab, editable card, portal */
+.warn{background:#fff3bf;color:#3d2e00;border:2px solid #8a6a00;border-radius:12px;padding:8px 12px;font-weight:800}
+.warn-text{color:var(--wait);font-weight:800}
+.site-header nav .nav-home{background:var(--pri);color:#fff;border-radius:12px;font-weight:800;text-decoration:none;min-width:56px}
+.open-form,.visit-fields{display:flex;flex-direction:column;gap:8px}
+.open-form h3{font-size:18px;margin:4px 0 0}
+.item-edit{display:flex;flex-direction:column;gap:6px}
+.wa-option{display:flex;flex-direction:column;gap:2px}
+.portal-visit .row .btn{flex:1 1 120px}
+.today-card{gap:4px}
+.today-card .item{min-height:0;padding:6px 12px}
+.today-card .sub{font-size:15px}

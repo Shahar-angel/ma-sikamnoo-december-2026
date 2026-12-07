@@ -504,3 +504,246 @@
 - עודכן: ` docs/P5_PLAN.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-04 15:36] feature/p5-r2-home-open
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/models/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_history.py `
+- נוסף: ` backend/tests/test_profile_voice.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- נוסף: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/api.js `
+- נוסף: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/auth-page.js `
+- עודכן: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/calendar-return.js `
+- נוסף: ` frontend/js/customer.js `
+- נוסף: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/dom.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/job.js `
+- נוסף: ` frontend/js/open.js `
+- עודכן: ` frontend/js/profile.js `
+- נוסף: ` frontend/js/ui.js `
+- נוסף: ` frontend/pages/appointments.html `
+- נוסף: ` frontend/pages/calendar-return.html `
+- נוסף: ` frontend/pages/customer.html `
+- נוסף: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- נוסף: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+## [2026-12-04 14:33] feature/status-r2
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-04 15:44] feature/p5-r2-home-open
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-05 15:17] feature/r2-opening-fixes
+- עודכן: ` backend/app/agents/mock.py `
+- נוסף: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_ai.py `
+- נוסף: ` backend/tests/test_opening.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/P5_PLAN.md `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- נוסף: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/profile.js `
+- נוסף: ` frontend/js/route.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` frontend/tests/route.test.mjs `
+
+## [2026-12-05 16:34] feature/r2-opening-fixes
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/tests/test_opening.py `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/dom.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+## [2026-12-04 16:07] feature/r2-feedback-log
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-05 16:35] feature/r2-opening-fixes
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-05 21:38] feature/opening-claude
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/agents/__init__.py `
+- נוסף: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/mock.py `
+- נוסף: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/models/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/schemas/customer.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/requirements.txt `
+- עודכן: ` backend/tests/customer_flow.py `
+- נוסף: ` backend/tests/live/eval_opening.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_opening.py `
+- נוסף: ` backend/tests/test_visit_task.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/open.js `
+- נוסף: ` frontend/js/openform.js `
+- נוסף: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/route.js `
+- נוסף: ` frontend/js/visit.js `
+- ועוד 13
+
+## [2026-12-05 21:45] feature/opening-claude
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_auth.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-06 17:51] feature/opening-fixes2
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/live/eval_opening.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-06 17:56] feature/opening-fixes2
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-06 17:57] dev
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 16:25] feature/vat-profile-wrap
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/notifications.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/reminders.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/reminders.py `
+- נוסף: ` backend/app/services/wrap.py `
+- עודכן: ` backend/tests/conftest.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- נוסף: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/wrap.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261207100000_profile_vat_mode.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:19] feature/opening-ai-first
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- נוסף: ` backend/tests/live/eval_bank.py `
+- עודכן: ` backend/tests/live/eval_opening.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:36] feature/eval-fair
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/live/eval_bank.py `
+- עודכן: ` backend/tests/live/eval_opening.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:42] feature/prompt-hour-total
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 19:14] feature/visit-kind-voice
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/wrap.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 19:14] feature/main-release-r2
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

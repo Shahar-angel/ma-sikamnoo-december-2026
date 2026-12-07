@@ -25,3 +25,5 @@ class AiTask(StrEnum):
     reschedule = "reschedule"
     completion = "completion"
     lookup = "lookup"
+    visit = "visit"  # P5 round 3: "קבע אבחון לאלדד ביום שלישי בעשר"; task_type is free text in ai_tasks, so no migration
+    profile = "profile"  # voice (P5 round 2): "קוראים לי ..."; task_type is free text in ai_tasks, so no migration
