@@ -721,3 +721,7 @@
 - עודכן: ` backend/tests/live/eval_bank.py `
 - עודכן: ` backend/tests/live/eval_opening.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:42] feature/prompt-hour-total
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` wiki/log.md `
