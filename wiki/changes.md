@@ -809,3 +809,6 @@
 - עודכן: ` backend/app/api/customers.py `
 - עודכן: ` backend/tests/test_voice.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:08] feature/status-mvp
+- עודכן: ` docs/status.html `
