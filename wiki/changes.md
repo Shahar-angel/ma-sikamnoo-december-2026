@@ -742,3 +742,8 @@
 - עודכן: ` frontend/js/visit.js `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 19:14] feature/main-release-r2
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
