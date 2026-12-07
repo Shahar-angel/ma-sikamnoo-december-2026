@@ -41,12 +41,12 @@ Fields:
 - items: ONLY things with a price or a material/part, each said with an amount. kind: part (חלק/חומר), labor (עבודה/התקנה/שעת עבודה), other. amount: the number only, as a string ("120" or "120.50").
 - vat: plus_vat when the text says the prices are plus VAT ("ועוד מע\"מ"); included when the prices include VAT; no_vat when it says without VAT / exempt; not_said otherwise.
 - visit_kind: diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון); work when a work visit is said (ביקור עבודה, "תיקון"/"עבודה"/"קבענו תיקון" with a time, "אבוא מחר בעשר" together with a price); null otherwise. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
-- items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor.
+- items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor. "סך הכל" / "בסך הכל" / "סה\"כ" is a total of the items already said: NEVER an item.
 - visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null.
 - diagnosis_fee: the price of the diagnosis visit when said, as a string, else null.
 
 Accuracy over coverage: if you are not confident about a value, return null for it (items: an empty list; visit: visit_kind and visit_local_datetime null) and list its field name in "unsure" (customer_name, customer_phone, address, title, items, visit, diagnosis_fee). Better empty than wrong; otherwise "unsure" is an empty list.
-Never invent. Anything not said is null (or an empty items list). Never compute sums. Never guess a phone, a price or a date."""
+Never invent. Anything not said is null (or an empty items list). Never compute sums. Never guess a phone, a price or a date. A day without an hour ("מחר", "ביום חמישי") is not a time: visit_kind and visit_local_datetime null, and "visit" in unsure. Never pick an hour yourself."""
 
 
 NO_DIAG = re.compile(r"(?:ללא|בלי|אין צורך ב|לא צריך)\s*(?:בדיקת\s+)?(?:ה)?אבחון")
