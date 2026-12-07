@@ -715,3 +715,9 @@
 - עודכן: ` frontend/js/openform.js `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:36] feature/eval-fair
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/live/eval_bank.py `
+- עודכן: ` backend/tests/live/eval_opening.py `
+- עודכן: ` wiki/log.md `

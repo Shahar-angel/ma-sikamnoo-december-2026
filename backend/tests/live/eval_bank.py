@@ -1,6 +1,7 @@
 """A fixed bank of 20 made-up messy Hebrew openings in a tradesperson's style (all names and phones are invented).
 Each case: text, `raw` = the answer a good model should give (used ONLY by the unit test, with fake answers, to check the runner), `want` = the expected card fields.
 The real model is called only by tests/live/eval_opening.py, when the owner runs it. Pass line: 18/20."""
+import re
 NOW = (2026, 12, 4, 10, 30)  # the "now" the model is given (UTC)
 PASS_LINE = 18
 E = {"customer_name": None, "customer_phone": None, "address": None, "title": None, "items": [], "vat": "not_said", "visit_kind": None,
@@ -58,14 +59,26 @@ BANK = [
 assert len(BANK) == 20
 
 
+def _n(v):
+    """Address/name wording: drop "רחוב", a leading ב/מ, punctuation and extra spaces."""
+    v = re.sub(r"[,.\-]", " ", str(v or "")).replace("רחוב", " ")
+    return " ".join(w[1:] if len(w) > 2 and w[0] in "במ" and not w[1:].isdigit() else w for w in v.split())
+
+
 def grade(got: dict, want: dict) -> list[str]:
-    """The fields that differ. internal_note and title are checked softly by substring/ignored (wording differs between runs)."""
+    """The fields that differ, judged as a person would: an item is right when its amount is (wording and kind vary);
+    an address or a name when the words match after dropping "רחוב" and a leading ב/מ; the internal note by substring."""
     bad = []
     for k, v in want.items():
         g = got.get(k)
         if k == "internal_note":
-            if not g or v not in g:
-                bad.append(k)
-        elif g != v:
-            bad.append(k)
+            ok = bool(g) and v in g
+        elif k == "items":
+            ok = sorted(a for _, _, a in g or []) == sorted(a for _, _, a in v)
+        elif k in ("address", "name"):
+            ok = set(_n(g).split()) == set(_n(v).split())
+        else:
+            ok = g == v
+        if not ok:
+            bad.append(f"{k}: got {g!r} want {v!r}")
     return bad

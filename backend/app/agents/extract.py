@@ -37,11 +37,11 @@ Fields:
 - customer_phone: the phone as said, digits only. It may follow a label (סלולרי / נייד / פלאפון / טלפון / טל) and may be split by spaces or dashes ("054 123 4567") or said in words. The name never includes verbs such as רוצים / צריך / מבקש / גר.
 - address: street, house number and city, as said ("הגפן 5 רעננה"). Recognize it from context, with or without a label ("גר ב...", "אצלו ב...", "ב<street> <number>"); a city alone is an address.
 - title: the job or problem in a few Hebrew words, as said ("תקלה בדוד"). Words like מטלה / עבודה / משימה / תיקון / "צריך ל..." introduce the job; they are the title, NEVER an item.
-- internal_note: reminders or notes for the professional himself, not for the customer (e.g. "לא לשכוח מברגה", "להביא סולם"), as said; else null. Never put them in title or items.
+- internal_note: reminders or notes for the professional himself, not for the customer (e.g. "לא לשכוח מברגה", "להביא סולם", "ולהביא מקדחה" inside a sentence about the job), as said; else null. A tool or thing to bring is a note, never part of the title.
 - items: ONLY things with a price or a material/part, each said with an amount. kind: part (חלק/חומר), labor (עבודה/התקנה/שעת עבודה), other. amount: the number only, as a string ("120" or "120.50").
 - vat: plus_vat when the text says the prices are plus VAT ("ועוד מע\"מ"); included when the prices include VAT; no_vat when it says without VAT / exempt; not_said otherwise.
 - visit_kind: diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון); work when a work visit is said (ביקור עבודה, "תיקון"/"עבודה"/"קבענו תיקון" with a time, "אבוא מחר בעשר" together with a price); null otherwise. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
-- items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one.
+- items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor.
 - visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null.
 - diagnosis_fee: the price of the diagnosis visit when said, as a string, else null.
 

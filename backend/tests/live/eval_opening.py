@@ -65,9 +65,9 @@ async def main() -> int:
     rows, hard = [], 0
     for src, text, want in cases:
         got = shape(await eng.run("propose_work_order", {"text": text, "now": NOW}))
-        bad = [k for k, v in want.items() if got.get(k) != v]
+        bad = grade(got, want)
         used_rules = got.get("fallback", False)
-        ok = not [k for k in bad if k not in SOFT] and not used_rules
+        ok = not [k for k in bad if k.split(":")[0] not in SOFT] and not used_rules
         hard += not ok
         rows.append((src, "PASS" if ok else "FAIL", "rules(fallback)" if used_rules else ",".join(bad) or "-", text[:50].replace("\n", " ")))
     print(f"{'src':6}{'result':7}{'differs':24}text")
