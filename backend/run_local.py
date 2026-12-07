@@ -39,7 +39,7 @@ def csp(supabase_url: str) -> str:
 
 
 def mount_frontend(app: FastAPI, settings: Settings, frontend: Path = FRONTEND, supabase_url: str | None = None,
-                   extra: dict[str, Path] | None = None) -> FastAPI:
+                   extra: dict[str, Path] | None = None, hosts: list[str] | None = None) -> FastAPI:
     """Static pages, /config.js and the security headers. `supabase_url` / `extra` are for the offline E2E server only."""
     policy = csp(supabase_url or settings.supabase_url)
 
@@ -69,7 +69,7 @@ def mount_frontend(app: FastAPI, settings: Settings, frontend: Path = FRONTEND, 
             res.headers["Cache-Control"] = "no-store"
         return res
 
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])  # outermost: a foreign Host never reaches a route
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts or ["127.0.0.1", "localhost"])  # outermost: a foreign Host never reaches a route
 
     return app
 

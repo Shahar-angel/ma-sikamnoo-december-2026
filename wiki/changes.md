@@ -796,3 +796,10 @@
 - עודכן: ` wiki/database.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:01] feature/deploy
+- נוסף: ` Dockerfile `
+- עודכן: ` backend/run_local.py `
+- נוסף: ` backend/serve.py `
+- נוסף: ` backend/tests/test_serve.py `
+- עודכן: ` wiki/log.md `
