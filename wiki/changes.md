@@ -725,3 +725,20 @@
 ## [2026-12-07 17:42] feature/prompt-hour-total
 - עודכן: ` backend/app/agents/extract.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 19:14] feature/visit-kind-voice
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/wrap.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

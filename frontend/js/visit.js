@@ -1,6 +1,7 @@
 // Visits: the date/time fields (Israel time), the WhatsApp offer ("לשלוח ללקוח לאישור"), and the "קביעת ביקור" sheet used by the customer card and the job file.
 // Nothing is sent by the app itself: the portal link is created and wa.me opens with a ready message; the professional presses send in WhatsApp.
 import { api } from "./api.js";
+import { micIcon } from "./agent.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
 import { loadProfile, wrapText } from "./wrap.js";
@@ -23,6 +24,24 @@ export function toInstant(date, time) {
   return { iso };
 }
 
+// A mic button (the browser's SpeechRecognition, Hebrew); null when the browser has none: the typed input stays.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function speechButton(label, onText) {
+  if (!SR) return null;
+  const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": label }, micIcon());
+  let rec = null;
+  b.addEventListener("click", () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = "he-IL"; rec.interimResults = false; rec.maxAlternatives = 1;
+    b.setAttribute("aria-pressed", "true"); announce("מקליטים: מועד הביקור");
+    rec.onresult = (res) => onText(String(res.results?.[0]?.[0]?.transcript || ""));
+    rec.onerror = () => announce("ההקלטה לא הצליחה. אפשר להקליד", { error: true });
+    rec.onend = () => { rec = null; b.removeAttribute("aria-pressed"); };
+    try { rec.start(); } catch { rec = null; b.removeAttribute("aria-pressed"); }
+  });
+  return b;
+}
+
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
 export function visitFields({ kind = null, iso = null, none = true, id = "v" } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
@@ -34,6 +53,27 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v" } =
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
   const when = el("div", { class: "visit-when" }, field(date, "תאריך הביקור"), field(time, "שעה"));
   const warn = el("p", { class: "warn", id: id + "-warn" }, "לא נקבע מועד לביקור");
+  // free speech or text for the moment ("מחר בעשר"): the server parses it with the Hebrew helpers (no model); the date and time inputs stay editable
+  const say = el("input", { id: id + "-say", name: id + "-say", type: "text", maxlength: 300, autocomplete: "off", placeholder: "מחר בעשר" });
+  const apply = async (text) => {
+    text = String(text || "").trim();
+    if (!text) return;
+    try {
+      const r = await api("/ai/field-text", { method: "POST", body: { kind: "datetime", text } });
+      if (!r.date && !r.time) { announce("לא הבנתי את המועד. אפשר להקליד תאריך ושעה", { error: true }); return; }
+      if (r.date) date.value = r.date;
+      if (r.time) time.value = r.time;
+      if (fs.querySelector("input:checked").value === "none") { const d = fs.querySelector('input[value="diagnosis"]'); d.checked = true; d.dispatchEvent(new Event("change", { bubbles: true })); }
+      date.dispatchEvent(new Event("input", { bubbles: true }));
+      say.value = "";
+      announce(`הוקלט: ${[r.date && r.date.split("-").reverse().join("."), r.time].filter(Boolean).join(" ")}${r.date && r.time ? "" : ". חסר " + (r.date ? "שעה" : "תאריך")}`);
+      (r.date && !r.time ? time : date).focus();
+    } catch (err) { announce(err.message || "לא הצלחנו להבין את המועד", { error: true }); }
+  };
+  say.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); apply(say.value); } });
+  say.addEventListener("change", () => apply(say.value));
+  const mic = speechButton("הקלטה: מועד הביקור", apply);
+  const sayRow = el("div", { class: "field visit-say" }, el("label", { for: say.id }, "או לכתוב: מחר בעשר"), say, mic);
   const sync = () => {
     const k = fs.querySelector("input:checked").value;
     when.hidden = k === "none";
@@ -41,7 +81,7 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v" } =
   };
   fs.addEventListener("change", sync); date.addEventListener("input", sync); time.addEventListener("input", sync);
   sync();
-  const node = el("div", { class: "visit-fields" }, fs, when, warn);
+  const node = el("div", { class: "visit-fields" }, fs, sayRow, when, warn);
   const read = () => {
     const k = fs.querySelector("input:checked").value;
     setError(date, ""); setError(time, "");

@@ -74,6 +74,7 @@ class ProposeData(Strict):
     amounts_mentioned: list[Amount] = Field(max_length=20)
     diagnosis: Diagnosis | None = None
     work: Work | None = None
+    visit_kind: Literal["diagnosis", "work"] | None = None  # the kind that was asked for when NO time was said (diagnosis/work stay None then)
     items: list[VItem] = Field(default=[], max_length=50)  # said with an amount: parts and labour of the DRAFT estimate (never shown to the customer here)
     add_vat: bool = False
     add_vat_source: Source = "ai_inference"
@@ -219,12 +220,14 @@ class VoiceIn(In):
 
 
 class FieldTextIn(In):  # one re-recorded field: words become digits (phone, amount) with the same helpers the agent uses
-    kind: Literal["phone", "amount", "text"]
+    kind: Literal["phone", "amount", "text", "datetime"]
     text: Block(300)
 
 
 class FieldTextOut(BaseModel):
     value: str
+    date: str | None = None  # datetime kind only: local YYYY-MM-DD / HH:MM, None for a part not understood
+    time: str | None = None
 
 
 class ConfirmIn(In):

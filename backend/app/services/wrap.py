@@ -3,7 +3,8 @@ An empty part is left out and the sentence never breaks: no name = no "כאן" s
 
 
 def opening(customer: str, full_name: str | None, business: str | None) -> str:
-    name, biz = (full_name or "").strip(), (business or "").strip()
+    from app.services.reminders import clean  # here, not at the top: reminders imports this module
+    name, biz = clean(full_name), clean(business)
     who = f" כאן {name}{' מ' + ('-' if biz[:1].isascii() else '') + biz if biz else ''}." if name else ""
     return f"שלום {customer},{who}"
 

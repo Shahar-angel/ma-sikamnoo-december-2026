@@ -75,3 +75,8 @@ def test_customer_reminder_is_wrapped_and_empty_profile_does_not_break():
     assert "שלום דנה כהן, כאן דני לוי מאינסטלציה דני." in t and t.endswith("\nטלפון: 050-111-2222") and len(t) <= 300
     bare = build_text({**ROW, "business_name": "", "professional_name": None, "professional_phone": None})
     assert bare.startswith("מה סיכמנו: שלום דנה כהן,") and "כאן" not in bare and "טלפון" not in bare
+
+
+def test_wrap_cleans_the_profile_names():
+    t = wrap("שלום.", "דנה", {"full_name": "דני\u202e<b>\nכהן", "business_name": "a.com/x", "phone": ""})
+    assert "\u202e" not in t and "<" not in t and "\n" not in t and "/" not in t and "a.com" not in t

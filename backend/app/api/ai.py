@@ -8,7 +8,7 @@ from app.api.deps import db, get_work_order
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiStatus, AiTask
-from app.agents import hebrew as H
+from app.agents import hebrew as H, opening as O
 from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ProposeIn, TaskOut, VoiceIn
 from app.services import ai_voice as voice, audit, ai
 from app.services.supabase import Supabase, eq
@@ -20,6 +20,11 @@ async def ai_limit(request: Request, user: AuthUser = Depends(current_user)) -> 
     for lim in request.app.state.ai_limiters:
         lim.hit(f"ai:{user.id}")
 
+async def field_text_limit(request: Request, user: AuthUser = Depends(current_user)) -> None:
+    for lim in request.app.state.field_text_limiters:
+        lim.hit(f"ft:{user.id}")
+
+
 WO = "/work-orders/{work_order_id}/ai"
 
 
@@ -30,7 +35,7 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
                              lambda d: voice.enrich_propose(sb, d))
 
 
-@router.post("/ai/field-text", response_model=FieldTextOut, dependencies=[Depends(ai_limit)])
+@router.post("/ai/field-text", response_model=FieldTextOut, dependencies=[Depends(field_text_limit)])
 async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     """One re-recorded card field: "אפס חמש ארבע..." -> 054-..., "מאה וחמישים" -> 150. Not understood: the text as said. Nothing stored, no model."""
     toks = H.tokens(body.text)
@@ -39,6 +44,9 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     if body.kind == "amount":
         v = next((a["value"] for a in H.amounts(toks) if a["value"] is not None), None)
         return {"value": f"{v.normalize():f}" if v is not None else body.text}
+    if body.kind == "datetime":
+        d, t = O.when_parts(body.text, voice.now())
+        return {"value": body.text, "date": d, "time": t}
     return {"value": body.text}
 
 

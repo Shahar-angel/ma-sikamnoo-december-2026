@@ -2,7 +2,7 @@
 Rule-based and linear (every loop is bounded by the token count; no regex here backtracks). Nothing is invented: a field that was not said is None/empty.
 Pure functions, no I/O. The real model replaces this later; the output shape stays."""
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from app.agents import hebrew as H
 
@@ -98,6 +98,27 @@ def _clauses(toks, used):
                 out.append((s, i))
             s = i + 1
     return out
+
+
+VISIT_WORD = re.compile(r"פגישה|פגישת|ביקור|לבוא לראות|לראות")  # said alone it means a diagnosis visit; work only when a repair was agreed (work_marker)
+
+
+def when_parts(text: str, now: datetime) -> tuple[str | None, str | None]:
+    """Spoken/typed moment -> (local YYYY-MM-DD, local HH:MM); a part that was not understood is None. Rules only: no model, nothing stored."""
+    toks = H.tokens(text)
+    at, loc = H.find_time(toks), H.to_local(now)
+    d = None
+    dp = parse("אבוא " + text, now)["dpick"]  # "אבוא" is the cue the date parser needs
+    if dp:
+        try:
+            d = date(dp[2] or loc.year, dp[1], dp[0])
+            if dp[2] is None and d < loc.date():
+                d = date(loc.year + 1, dp[1], dp[0])
+        except ValueError:
+            d = None
+    elif (n := H.find_day(toks, loc)) is not None:
+        d = loc.date() + timedelta(days=n)
+    return (d.isoformat() if d else None), (f"{at[0]:02d}:{at[1]:02d}" if isinstance(at, tuple) else None)
 
 
 def parse(text: str, now: datetime | None) -> dict:
@@ -386,6 +407,6 @@ def parse(text: str, now: datetime | None) -> dict:
     if pick:
         title = " ".join(pick)[:200]
     return {"name": name, "phone": phone, "address": address, "title": title, "items": items, "add_vat": add, "vat_source": vsrc, "vat_included": included,
-            "when": when, "when_ask": wask, "time_found": time_found, "diag_at": diag_at, "fee": fee, "money": bool(items or fee), "tokens": flat_vat,
-            "work_marker": bool(re.search(r"ביקור עבודה|מועד העבודה|מועד עבודה|פגישת עבודה|לעבודה|העבודה תתבצע|לבצע את העבודה", text)) or any(
+            "when": when, "when_ask": wask, "dpick": dpick[2] if dpick else None, "time_found": time_found, "diag_at": diag_at, "fee": fee, "money": bool(items or fee), "tokens": flat_vat,
+            "work_marker": bool(re.search(r"ביקור עבודה|קבענו (?:את )?(?:ה)?(?:תיקון|עבודה)|מועד העבודה|מועד עבודה|פגישת עבודה|לעבודה|העבודה תתבצע|לבצע את העבודה", text)) or any(
                 t in ("עבודה", "העבודה") and not any(a[0] == li and a[1] == i + 1 for a in amts) for li, ts in enumerate(T) for i, t in enumerate(ts))}

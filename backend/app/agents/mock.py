@@ -110,13 +110,15 @@ class MockEngine:
         conf = round(min(0.9, 0.2 + 0.05 * len(text.split())), 2)  # a few words is not enough to propose a job
         o = O.parse(text, now)
         toks = o["tokens"]
-        diagnosis = work = ask = None
+        diagnosis = work = ask = vk = None
         items, add, src = o["items"], o["add_vat"], o["vat_source"]
+        generic = bool(O.VISIT_WORD.search(text)) and not o["work_marker"] and not (items and o["when"])  # "פגישה" alone = a diagnosis visit
         if o["vat_included"] and o["money"]:
             items, ask = [], VAT_ASK
             o["fee"] = None
-        if o["diag_at"]:
+        if o["diag_at"] or generic:
             if o["when"] is None:
+                vk = "diagnosis"  # the kind survives without a time
                 ask = ask or o["when_ask"] or "מתי לקבוע את האבחון?"
             elif not o["vat_included"]:
                 fee = o["fee"]
@@ -128,6 +130,7 @@ class MockEngine:
             elif not ask:
                 return 0.3, O.KIND_ASK, {}
         else:
+            vk = "work" if o["work_marker"] else None
             ask = ask or o["when_ask"]
         if not items:
             add, src = False, "ai_inference"
@@ -138,7 +141,7 @@ class MockEngine:
             "title": lab(o["title"], "ai_extracted"), "description": lab(text, "original"),
             "address": lab(o["address"], "ai_extracted"), "customer_name": lab(o["name"], "ai_extracted"),
             "customer_phone": lab(o["phone"], "ai_extracted"), "amounts_mentioned": (amounts(text) + spoken)[:20],
-            "diagnosis": diagnosis, "work": work, "items": items, "add_vat": add, "add_vat_source": src, "question": ask}
+            "diagnosis": diagnosis, "work": work, "visit_kind": vk, "items": items, "add_vat": add, "add_vat_source": src, "question": ask}
 
     def _visit(self, d):
         """"קבע אבחון לאלדד ביום שלישי בעשר": the kind (אבחון = diagnosis, else work), the name after ל / אצל / עם, and the time."""

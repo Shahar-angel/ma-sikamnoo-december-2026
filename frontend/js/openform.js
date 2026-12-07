@@ -73,7 +73,7 @@ export function openForm(d) {
   const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
     ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
-  const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : null, iso: (d.diagnosis || d.work)?.starts_at, id: "o" });
+  const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o" });
   const fee = el("input", { id: "f-fee", name: "f-fee", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.diagnosis?.net_amount || "" });
   const feeNode = field(fee, "עלות ביקור האבחון ב-₪ (ריק = בלי תשלום)");
   const syncFee = () => { feeNode.hidden = visit.kind !== "diagnosis"; };
