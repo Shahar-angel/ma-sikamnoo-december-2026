@@ -120,15 +120,18 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
   } };
 }
 
-// Creates the customer's portal link and opens WhatsApp with a short message. Returns the wa.me link (shown too, in case the browser blocks the new tab).
-export async function sendForApproval({ woId, phone, name, appt, address }) {
+// Creates the customer's portal link and opens WhatsApp with a ready message. Returns the wa.me link (shown too, in case the browser blocks the new tab).
+export async function sendWa({ woId, phone, name, body }) {
   const { url } = await post(`/work-orders/${woId}/portal-link`);
-  const text = wrapText(`קבענו ${VISIT_KIND[appt.kind] || "ביקור"} ב-${fmtDT(appt.starts_at)}${address ? `, ${address}` : ""}. לאישור, לבקשת מועד אחר או לדחייה: ${url}`, name, await loadProfile());
-  const link = waUrl(phone, text);
+  const link = waUrl(phone, wrapText(body(url), name, await loadProfile()));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener");
   return link;
 }
+
+// The visit (and, when the opening has an estimate, the price estimate) for the customer's approval. changed=true: the time was moved.
+export const sendForApproval = ({ woId, phone, name, appt, address, estimate = false, changed = false }) => sendWa({ woId, phone, name, body: (url) =>
+  `${changed ? `שינינו את מועד ה${VISIT_KIND[appt.kind] || "ביקור"} ל` : `קבענו ${VISIT_KIND[appt.kind] || "ביקור"} ב`}-${fmtDT(appt.starts_at)}${address ? `, ${address}` : ""}.${estimate ? " מצורפת גם הצעת מחיר." : ""} לאישור${estimate ? " הביקור וההצעה" : ""}, לבקשת מועד אחר או לדחייה: ${url}` });
 
 export const waLinkNode = (link) => el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)");
 
@@ -163,3 +166,4 @@ export function visitSheet({ woId, phone, name, address, opener, saved }) {
   });
   return dlg;
 }
+

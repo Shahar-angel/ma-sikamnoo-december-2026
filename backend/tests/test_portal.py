@@ -150,7 +150,7 @@ def test_portal_view_is_an_allowlist(client, fake):
     r = client.get(f"{API}/portal", headers=ptok(tok))
     v = r.json()
     assert set(v) == TOP
-    assert set(v["work_order"]) == {"title", "description", "address"} and set(v["customer"]) == {"full_name", "phone", "address"}
+    assert set(v["work_order"]) == {"title", "address"} and set(v["customer"]) == {"full_name", "phone", "address"}
     for kind in ("agreements", "permissions", "changes"):
         assert len(v[kind]) == 1 and ITEM <= set(v[kind][0]) and v[kind][0]["awaiting_decision"] is True
     assert set(v["agreements"][0]) == ITEM | MONEY | {"terms", "total_amount", "currency", "is_estimate", "has_unknown", "overrun_cap"}

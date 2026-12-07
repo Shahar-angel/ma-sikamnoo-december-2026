@@ -51,6 +51,7 @@ export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = 
         put(box, el("p", { class: "tag", role: "group", "aria-label": "מעבר" }, `עוברים אל: ${task.label}`)); announce(`עוברים אל ${task.label}`);
         location.assign(task.url); return;
       }
+      if (task.status === "notfound") { notFound(box, cfg, task, said); return; } // nobody by that name: say so, with a search box
       if (task.status === "needs_clarification") { talk(box, cfg, { text: task.result.keep === false ? "" : said + " ", question: task.result.question }); return; } // one question; the answer is added to the same text
       if (task.status !== "completed") { announce("לא הצלחתי להבין. אפשר לנסח אחרת.", { error: true }); return; }
       proposal(box, cfg, task, said);
@@ -60,6 +61,22 @@ export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = 
   box.replaceChildren(form);
   if (question) announce(question);
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+// "לא מצאתי לקוח בשם …": the message and a search box (the customers page searches by name, phone or address)
+function notFound(box, cfg, task, said) {
+  const input = el("input", { id: "nf-q", name: "q", type: "search", maxlength: 60, autocomplete: "off", value: task.query || "" });
+  const go = el("button", { type: "submit", class: "btn primary block", id: "nf-go" }, "חיפוש");
+  const form = el("form", { class: "form", novalidate: true, method: "get", id: "nf-form" }, el("p", { class: "warn", id: "nf-msg" }, task.question),
+    el("div", { class: "field" }, el("label", { for: "nf-q" }, "חיפוש לפי שם, טלפון או כתובת"), input, el("span", { class: "error", id: "nf-q-err" })), go,
+    cfg.back ? cfg.back() : null);
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const v = input.value.trim();
+    if (v.length < 2) { showErrors([input], [{ input, message: "יש להזין לפחות 2 תווים" }]); return; }
+    location.assign(`/pages/customers.html?${q({ q: v })}`);
+  });
+  box.replaceChildren(form); announce(task.question, { error: true }); input.focus(); input.select();
 }
 
 function proposal(box, cfg, task, said) {
@@ -106,7 +123,11 @@ const INTENT = { status: "מצב הלקוח", history: "היסטוריית לק�
 export function lookupFlow(extra = {}) {
   return {
     kind: "lookup", label: "מה לברר?", example: "למשל: מה המצב אצל דנה?", ...extra,
-    ask: (t) => post("/ai/lookup", { text: t }),
+    async ask(t) {
+      const task = await post("/ai/lookup", { text: t });
+      const m = task.status === "needs_clarification" && /^לא מצאתי לקוח בשם (.+)$/.exec(task.result.question || "");
+      return m ? { status: "notfound", question: task.result.question, query: m[1] } : task;
+    },
     describe(task) {
       const d = task.result.data, rows = [row("מה לראות", INTENT[d.intent])];
       rows.push(row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query));

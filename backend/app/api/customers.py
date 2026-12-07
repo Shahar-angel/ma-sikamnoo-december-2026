@@ -11,6 +11,7 @@ from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
 from app.services import audit, ics
+from app.services.ai_voice import find_rows
 from app.services.history import history
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
@@ -25,7 +26,7 @@ async def search(sb: Supabase, q: str) -> list[CustomerHit]:
     q = q.strip()
     if bad or not 2 <= len(q) <= 60:
         raise AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
-    rows = await sb.rpc_rows("search_customers", {"p_q": q})
+    rows = await find_rows(sb, q, 10)
     hits = [CustomerHit(id=r["id"], full_name=r["full_name"], phone=r["phone"], address=r["address"],
                         active_work_order=None if r["wo_id"] is None else {"id": r["wo_id"], "title": r["wo_title"], "status": r["wo_status"]})
             for r in rows]

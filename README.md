@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-557-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-567-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -248,19 +248,19 @@ pie showData
 | קבצי migration | 12 |
 | טבלאות במסד | 23 |
 | נקודות קצה ב-API | 74 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 464 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 474 |
 | בדיקות מסד נתונים | 93 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-07` סבב מסכים 3 (מצומצם): פורטל מלא, כפילות טלפון, שאלות בבית
 - `2026-12-07` סבב מסכים 2 ותיקוני הפתיחה מוזגו ל-main
 - `2026-12-07` סוג ביקור בלי מועד, "פגישה" = אבחון, הקלטה והקלדה של מועד הביקור
 - `2026-12-07` מבחן הפתיחה, ריצה שנייה: 19/20 עבר
 - `2026-12-07` מבחן הפתיחה מול המודל האמיתי: 15/20, ציון הוגן יותר
 - `2026-12-07` פתיחה: המודל מחליט לבד, הערה פנימית, הקלטה מחדש לשדה, מאגר בדיקה קבוע
-- `2026-12-07` טלפון מטקסט חופשי, מע"מ בפרופיל, הודעות עטופות בפרטי בעל המקצוע
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
