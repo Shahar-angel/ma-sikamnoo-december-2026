@@ -325,3 +325,8 @@ Sonnet ביצע:
 - סקירה עצמאית על `origin/main..origin/dev`: אין חמור. בינוני: נתיבי מודל בלי מגבלה למשתמש (estimate, change, completion, reschedule, lookup) - תוקן עם `ai_limit`. נמוך: חיפוש לקוחות עד ~11 שאילתות - נוספה מגבלה למשתמש (60 לדקה). נמוך: שם בעל המקצוע מוצג בפורטל - מכוון.
 - בדיקות: 1110 שרת עברו (`test_voice` מבטל את המגבלה לסיפור היום כולו; המגבלה נבדקת ב-`test_auth`).
 - Railway: פרויקט `ma-sikamnoo`, סביבת `dev` עם שירות `app` מענף `dev` (Dockerfile), דומיין ציבורי. המפתחות הסודיים מוזנים על ידי בעל המוצר. סביבת production תוגדר אחרי בדיקת הטלפון.
+
+## [2026-12-07] docs | דף המצב: MVP הושלם והועלה לכתובת ניסיון
+- `docs/status.html`: שלב המסכים "גרסת MVP הושלמה, סקירת אבטחה עברה"; שלב העלייה "בעבודה".
+- Railway: הבנייה מה-Dockerfile עברה; השירות ממתין ל-`SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY` (בעל המוצר מזין). פריסה ידנית ב-`railway up` מ-worktree של dev, כי ל-Railway אין הרשאה לריפו ב-GitHub.
+- פתוח: בדיקה מהטלפון, סביבת production, "מאשר main".
