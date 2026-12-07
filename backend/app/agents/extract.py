@@ -40,13 +40,13 @@ Fields:
 - internal_note: reminders or notes for the professional himself, not for the customer (e.g. "לא לשכוח מברגה", "להביא סולם", "ולהביא מקדחה" inside a sentence about the job), as said; else null. A tool or thing to bring is a note, never part of the title.
 - items: ONLY things with a price or a material/part, each said with an amount. kind: part (חלק/חומר), labor (עבודה/התקנה/שעת עבודה), other. amount: the number only, as a string ("120" or "120.50").
 - vat: plus_vat when the text says the prices are plus VAT ("ועוד מע\"מ"); included when the prices include VAT; no_vat when it says without VAT / exempt; not_said otherwise.
-- visit_kind: diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון); work when a work visit is said (ביקור עבודה, "תיקון"/"עבודה"/"קבענו תיקון" with a time, "אבוא מחר בעשר" together with a price); null otherwise. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
+- visit_kind: the kind of visit that was asked for, EVEN WHEN NO DATE OR TIME WAS SAID ("יש לקבוע פגישת אבחון" = diagnosis, visit_local_datetime null). diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון). "פגישה" / "לקבוע פגישה" / "פגישה אצל הלקוח" / "לבוא לראות" / "ביקור" said alone means a diagnosis visit. work only when a repair or work was agreed (ביקור עבודה, "קבענו תיקון", "לבצע את העבודה", "אבוא מחר בעשר" together with a price). null when no visit is mentioned. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
 - items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor. "סך הכל" / "בסך הכל" / "סה\"כ" is a total of the items already said: NEVER an item.
-- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null.
+- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null (visit_kind stays as said).
 - diagnosis_fee: the price of the diagnosis visit when said, as a string, else null.
 
-Accuracy over coverage: if you are not confident about a value, return null for it (items: an empty list; visit: visit_kind and visit_local_datetime null) and list its field name in "unsure" (customer_name, customer_phone, address, title, items, visit, diagnosis_fee). Better empty than wrong; otherwise "unsure" is an empty list.
-Never invent. Anything not said is null (or an empty items list). Never compute sums. Never guess a phone, a price or a date. A day without an hour ("מחר", "ביום חמישי") is not a time: visit_kind and visit_local_datetime null, and "visit" in unsure. Never pick an hour yourself."""
+Accuracy over coverage: if you are not confident about a value, return null for it (items: an empty list; visit: visit_local_datetime null) and list its field name in "unsure" (customer_name, customer_phone, address, title, items, visit, diagnosis_fee). Better empty than wrong; otherwise "unsure" is an empty list.
+Never invent. Anything not said is null (or an empty items list). Never compute sums. Never guess a phone, a price or a date. A day without an hour ("מחר", "ביום חמישי") is not a time: visit_local_datetime null, visit_kind kept as said, and "visit" in unsure. Never pick an hour yourself."""
 
 
 NO_DIAG = re.compile(r"(?:ללא|בלי|אין צורך ב|לא צריך)\s*(?:בדיקת\s+)?(?:ה)?אבחון")
@@ -102,7 +102,7 @@ def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]
     if "items" in uns:
         raw["items"] = []
     if "visit" in uns:
-        raw["visit_kind"] = raw["visit_local_datetime"] = None
+        raw["visit_local_datetime"] = None  # the kind that was asked for survives without a time
     name, address, title = _s(raw.get("customer_name"), 120), _s(raw.get("address"), 300), _s(raw.get("title"), 200)
     ph, ask = phone(raw.get("customer_phone")), None
     if raw.get("customer_phone") and not ph:  # kept as said so the professional fixes it on the card; never dropped silently
@@ -145,7 +145,7 @@ def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]
     return conf, "תארו במשפט או שניים מה הבעיה, באיזו כתובת ומי הלקוח", {
         "title": lab(title, "ai_extracted"), "description": lab(text, "original"), "address": lab(address, "ai_extracted"),
         "customer_name": lab(name, "ai_extracted"), "customer_phone": lab(ph, "ai_extracted"), "amounts_mentioned": amounts(text)[:20],
-        "diagnosis": diagnosis, "work": work, "items": items, "add_vat": add, "add_vat_source": src, "question": ask, "engine": "ai",
+        "diagnosis": diagnosis, "work": work, "visit_kind": kind if kind in ("diagnosis", "work") and not (diagnosis or work) else None, "items": items, "add_vat": add, "add_vat_source": src, "question": ask, "engine": "ai",
         "internal_note": _s(raw.get("internal_note"), 500),
         "unsure_note": f"לא הייתי בטוח: {', '.join(UNSURE[u] for u in UNSURE if u in uns)}. השלימו" if uns else None}
 
@@ -167,7 +167,7 @@ class LLMEngine:
                 raise Unavailable("no key")
             local = H.to_local(data["now"])
             system = SYSTEM + f"\n\nCurrent date and time in Israel (Asia/Jerusalem): {WEEKDAY[local.weekday()]} {local:%Y-%m-%d %H:%M}"  # after the stable part
-            raw = json.loads(await self._call(system, "<opening>\n" + data["text"] + "\n</opening>"))
+            raw = json.loads(await self._call(system, "<opening>\n" + data["text"].replace("<", "‹").replace(">", "›") + "\n</opening>"))
             if task == "visit":  # same extraction, then only the name, the kind and the time are used (validated like the opening's)
                 name, kind = _s(raw.get("customer_name"), 60), raw.get("visit_kind") if raw.get("visit_kind") in ("diagnosis", "work") else "work"
                 if not name:

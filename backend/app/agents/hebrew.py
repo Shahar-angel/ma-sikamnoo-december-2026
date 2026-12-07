@@ -218,22 +218,25 @@ def find_time(toks: list[str]) -> tuple[int, int] | str | None:
     return None
 
 
+def find_day(toks: list[str], local_now: datetime) -> int | None:
+    """Days from today for מחר / מחרתיים / היום / "ביום חמישי" (the next such day, never today), else None."""
+    for i, t in enumerate(toks):
+        if t == "מחרתיים":
+            return 2
+        if t == "מחר":
+            return 1
+        if t == "היום":
+            return 0
+        if t in ("יום", "ביום") and i + 1 < len(toks) and toks[i + 1] in WEEKDAYS:
+            return (WEEKDAYS[toks[i + 1]] - local_now.weekday()) % 7 or 7
+    return None
+
+
 def parse_when(text: str, now: datetime) -> tuple[datetime | None, str | None]:
     """(UTC datetime, None), (None, ONE question) when something is missing or unclear, or (None, None) when the text names no moment."""
     toks = tokens(text)
     local_now = to_local(now)
-    day = None
-    for i, t in enumerate(toks):
-        if t == "מחרתיים":
-            day = 2
-        elif t == "מחר":
-            day = 1
-        elif t == "היום":
-            day = 0
-        elif t in ("יום", "ביום") and i + 1 < len(toks) and toks[i + 1] in WEEKDAYS:
-            day = (WEEKDAYS[toks[i + 1]] - local_now.weekday()) % 7 or 7  # the next such day, never today
-        if day is not None:
-            break
+    day = find_day(toks, local_now)
     at = find_time(toks)
     if isinstance(at, str):
         return None, at

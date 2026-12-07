@@ -898,6 +898,15 @@ await step('edge: a past date is refused on the card, no date is a warning not a
   await say('דנה כהן, נזילה בברז, הרצל 10, מאה שקל'); await waitCard(); eq(await page.$eval('#o-warn', (n) => !n.hidden), true, 'a sentence with no time: the warning on the card');
 });
 
+await step('a visit kind said with no time is preselected, date and time stay empty with the warning; the visit text box fills them, typing still works', async () => {
+  await say('דנה כהן, נזילה בברז, הרצל 10, יש לקבוע פגישת אבחון'); await waitCard();
+  eq(JSON.stringify(await cardVisit()), JSON.stringify({ kind: 'diagnosis', date: '', time: '' }), 'diagnosis kind, no time'); eq(await page.$eval('#o-warn', (n) => !n.hidden), true, 'the warning shows');
+  await type('#o-say', 'מחר בעשר'); await page.keyboard.press('Enter'); await page.waitForFunction(() => document.querySelector('#o-time').value === '10:00');
+  eq(JSON.stringify(await cardVisit()), JSON.stringify({ kind: 'diagnosis', date: tomorrowISO(), time: '10:00' }), 'the spoken-style text filled date and time'); eq(await page.$eval('#o-warn', (n) => !n.hidden), false, 'warning gone');
+  await setVal('#o-time', '11:15'); eq((await cardVisit()).time, '11:15', 'typing in the time input still works');
+  await type('#o-say', 'בלה בלה'); await page.keyboard.press('Enter'); await waitText('#alert', 'לא הבנתי'); eq((await cardVisit()).time, '11:15', 'garbage changes nothing');
+});
+
 await step('edge: two customers named Dana: both offered, none chosen for the professional; the smart-engine notice shows when the proposal says so', async () => {
   await say('דנה, נזילה בברז, אבוא לאבחן מחר בעשר'); await waitCard(); await nav(() => page.click('#yes'));
   eq(await page.$$eval('input[name=who]:checked', (n) => n.length), 0, 'no preselection'); if ((await page.$$eval('input[name=who]', (n) => n.length)) < 3) throw new Error('two Danas and "new" are expected');
