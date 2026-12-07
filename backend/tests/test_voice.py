@@ -29,6 +29,7 @@ def test_shared_voice_story_offline(client, fake):
         assert r.status_code == status, f"{step}: expected {status}, got {r.status_code}"
         return r.json() if r.content and r.headers.get("content-type", "").startswith("application/json") else None
 
+    client.app.state.ai_limiters = ()  # the whole day's story in one minute: the per-user AI cap is tested in test_auth
     voice_story(client, hdr(), hdr(B), check)
 
 

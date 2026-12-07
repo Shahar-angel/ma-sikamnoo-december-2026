@@ -85,7 +85,7 @@ async def draft(work_order_id: UUID, body: DraftIn, request: Request, user: Auth
                              await ai.draft_data(sb, wo, body.kind, body.notes))
 
 
-@router.post(WO + "/estimate", response_model=TaskOut, status_code=201)
+@router.post(WO + "/estimate", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def estimate(work_order_id: UUID, body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     """Items, VAT, overrun cap and when to fix, from one spoken text. A proposal for the agreements route; the answer to "מתי מתקנים?" is sent
     again together with the first text."""
@@ -93,7 +93,7 @@ async def estimate(work_order_id: UUID, body: VoiceIn, request: Request, user: A
     return await ai.run_task(request, sb, user, AiTask.estimate, work_order_id, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()})
 
 
-@router.post(WO + "/change", response_model=TaskOut, status_code=201)
+@router.post(WO + "/change", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def change(work_order_id: UUID, body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     """One extra job: its price with VAT against the overrun that is left (read from the summary). Suggests; applies nothing."""
     await get_work_order(sb, work_order_id)
@@ -101,7 +101,7 @@ async def change(work_order_id: UUID, body: VoiceIn, request: Request, user: Aut
                              voice.change_enricher(sb, work_order_id))
 
 
-@router.post("/appointments/{appointment_id}/ai/reschedule", response_model=TaskOut, status_code=201)
+@router.post("/appointments/{appointment_id}/ai/reschedule", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def reschedule(appointment_id: UUID, body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     rows = await sb.select("appointments", {"id": eq(appointment_id)})  # own (RLS), else 404
     if not rows:
@@ -112,14 +112,14 @@ async def reschedule(appointment_id: UUID, body: VoiceIn, request: Request, user
                              {"text": body.text, "now": voice.now()}, voice.reschedule_enricher(rows[0]))
 
 
-@router.post(WO + "/completion", response_model=TaskOut, status_code=201)
+@router.post(WO + "/completion", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def completion(work_order_id: UUID, body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     """A two-line summary of what was said. It never completes the work order."""
     await get_work_order(sb, work_order_id)
     return await ai.run_task(request, sb, user, AiTask.completion, work_order_id, f"text:{len(body.text)}", {"text": body.text})
 
 
-@router.post("/ai/lookup", response_model=TaskOut, status_code=201)
+@router.post("/ai/lookup", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
 async def lookup(body: VoiceIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     return await ai.run_task(request, sb, user, AiTask.lookup, None, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()},
                              lambda d: voice.enrich_lookup(sb, d))

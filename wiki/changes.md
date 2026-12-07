@@ -803,3 +803,9 @@
 - נוסף: ` backend/serve.py `
 - נוסף: ` backend/tests/test_serve.py `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:06] feature/ai-limits
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` wiki/log.md `
