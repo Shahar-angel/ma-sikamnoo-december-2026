@@ -7,21 +7,14 @@ import sys
 from datetime import datetime, timezone
 
 from app.agents.openai_engine import OpenAIEngine
+from tests.live.eval_bank import BANK as BANK20, PASS_LINE, grade
 from tests.test_opening import BANK
 
 OWNER = [  # (text, expected subset): the key checks of the owner's phrasings
     ("שם הלקוחה מירב כתובת הגפן 5 רעננה טלפון 0521234567 תקלה בדוד", dict(name="מירב", phone="052-1234567", address="הגפן 5 רעננה")),
     ("מירב מרעננה, הדוד לא מחמם", dict(name="מירב", address="רעננה")),
     ("אלדד, דוד לא מחמם, נקבע אבחון ל-8 בדצמבר בשעה 10", dict(name="אלדד", visit=("diagnosis", "08.12.2026 10:00"))),
-    ('אבי שטרית
-נזילה בתקרה
-רעף 100 ש"ח
-חומר 200
-עבודה 300
-טלפון 054-12309876
-הסיגליות 11 רחובות
-ללא בדיקת אבחון
-קבענו תיקון יום שלישי 12.12.2026, שעה 16:30',
+    ("אבי שטרית\nנזילה בתקרה\nרעף 100 ש\"ח\nחומר 200\nעבודה 300\nטלפון 054-12309876\nהסיגליות 11 רחובות\nללא בדיקת אבחון\nקבענו תיקון יום שלישי 12.12.2026, שעה 16:30",
      dict(name="אבי שטרית", address="הסיגליות 11 רחובות", phone="05412309876", visit=("work", "12.12.2026 16:30"),
           items=[("part", "רעף", "100.00"), ("part", "חומר", "200.00"), ("labor", "עבודה", "300.00")])),
     ("אה רגע, כן, אני דני, חמש אפס... לא רגע, אפס חמש שתיים 7654321, ברז דולף אצל הרצל 10, ככה בערך, מאה וחמישים שקל, מחר בעשר", dict(name="דני", phone="052-7654321", address="הרצל 10", items=[("labor", "עבודה", "150.00")])),
@@ -45,7 +38,22 @@ def shape(r):
     vis = d["diagnosis"] or d["work"]
     return {"name": d["customer_name"]["value"], "phone": d["customer_phone"]["value"], "address": d["address"]["value"], "title": d["title"]["value"],
             "items": [(i["kind"], i["description"], i["amount"]) for i in d["items"]], "vat": d["add_vat"],
-            "visit": (vis["kind"], vis["local"]) if vis else None, "fee": (d["diagnosis"] or {}).get("net_amount"), "q": d["question"], "fallback": d.get("ai_fallback", False)}
+            "visit": (vis["kind"], vis["local"]) if vis else None, "fee": (d["diagnosis"] or {}).get("net_amount"), "internal_note": d.get("internal_note"), "q": d["question"], "fallback": d.get("ai_fallback", False)}
+
+
+async def run_bank(call) -> tuple[int, list[str]]:
+    """The fixed 20-case bank through `call(text) -> engine result`. Returns (passed, failure lines). Real model: only from main(), when the owner runs it."""
+    passed, fails = 0, []
+    for c in BANK20:
+        got = shape(await call(c["text"]))
+        bad = grade(got, c["want"])
+        if got.get("fallback"):
+            bad = ["rules(fallback)"]
+        if bad:
+            fails.append(f"{','.join(bad)} | {c['text'][:60]}")
+        else:
+            passed += 1
+    return passed, fails
 
 
 async def main() -> int:
@@ -66,7 +74,11 @@ async def main() -> int:
     for r in rows:
         print(f"{r[0]:6}{r[1]:7}{r[2]:24}{r[3]}")
     print(f"\n{len(rows) - hard}/{len(rows)} passed (title and phone format are soft)")
-    return 1 if hard else 0
+    ok, fails = await run_bank(lambda t: eng.run("propose_work_order", {"text": t, "now": NOW}))
+    print(f"\nfixed bank: {ok}/20 (pass line {PASS_LINE}/20)")
+    for f in fails:
+        print("  FAIL", f)
+    return 1 if hard or ok < PASS_LINE else 0
 
 
 if __name__ == "__main__":

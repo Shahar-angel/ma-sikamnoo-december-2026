@@ -23,11 +23,11 @@ def test_rules_find_the_phone_and_clean_name_and_title(tail, digits):
     assert r["name"] == "דויד מנחם" and r["title"] == "סידור פנלים ועוד צבע" and r["address"] == "רחוב היקינטון 7 תל אביב"
 
 
-def test_build_takes_the_rule_parsers_phone_when_the_model_drops_it():
+def test_build_does_not_take_the_rule_parsers_phone_the_model_decides_alone():
     raw = {"customer_name": "דויד מנחם", "customer_phone": None, "address": None, "title": "סידור פנלים", "items": [], "vat": "not_said",
            "visit_kind": None, "visit_local_datetime": None, "diagnosis_fee": None, "unsure": []}
     d = X.build(raw, BASE + "סלולרי 054 123 4567", NOW)[2]
-    assert d["customer_phone"]["value"] == "054-1234567" and d["question"] is None
+    assert d["customer_phone"]["value"] is None  # no merge from the rules
     unsure = X.build({**raw, "unsure": ["customer_phone"]}, BASE + "נייד 0541234567", NOW)[2]
     assert unsure["customer_phone"]["value"] is None  # the model said it was unsure: stays empty and marked
 

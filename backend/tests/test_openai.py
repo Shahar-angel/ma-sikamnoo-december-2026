@@ -170,14 +170,14 @@ RAW = {"customer_name": "אבי שטרית", "customer_phone": "05412309876", "a
 
 
 @pytest.mark.parametrize("drop_first", [False, True])
-def test_owner_opening_replay(drop_first):  # real gpt-5-nano output: phone kept with a warning, negated diagnosis -> work, a dropped amount comes back
+def test_owner_opening_replay(drop_first):  # real model output: phone kept with a warning, negated diagnosis -> work, a dropped amount is NOT added back (the model decides alone)
     raw = {**RAW, "items": RAW["items"][1:] if drop_first else RAW["items"]}
     r = run(Fake(raw), text=OPEN)
     d = ProposeData.model_validate(r["data"])
     assert (d.customer_name.value, d.address.value, d.title.value) == ("אבי שטרית", "הסיגליות 11 רחובות", "נזילה בתקרה")
     assert d.customer_phone.value == "05412309876" and d.question == "הטלפון שנאמר לא נראה תקין (מספר ספרות שגוי). בדקו אותו"
     assert d.diagnosis is None and d.work.kind == "work" and d.work.local == "12.12.2026 16:30"
-    assert sorted(i.amount for i in d.items) == ["100.00", "200.00", "300.00"] and d.engine == "ai" and d.ai_fallback is False
+    assert sorted(i.amount for i in d.items) == (["200.00", "300.00"] if drop_first else ["100.00", "200.00", "300.00"]) and d.engine == "ai" and d.ai_fallback is False
 
 
 def _messy(text, raw, **want):
@@ -214,3 +214,56 @@ def test_unsure_fields_stay_empty_and_the_card_line_names_them():
     assert d.customer_phone.value is None and d.work is None and d.diagnosis is None and d.items == [] and d.question is None
     assert d.unsure_note == "לא הייתי בטוח: טלפון, פריטים, ביקור. השלימו" and d.customer_name.value == "מירב"
     assert ProposeData.model_validate(run(Fake({**GOOD, "unsure": ["bogus"]}))["data"]).unsure_note is None  # an unknown name is ignored
+
+
+def test_model_decides_alone_no_rule_merge():  # the rule parser would find 100 and the phone; the model answered, so nothing is added
+    raw = {**GOOD, "customer_phone": None, "items": []}
+    d = run(Fake(raw), text="דנה 052-1234567 ברז, חלק 100")["data"]
+    assert d["customer_phone"]["value"] is None and d["items"] == []
+
+
+def test_internal_note_is_carried_and_capped():
+    d = ProposeData.model_validate(run(Fake({**GOOD, "internal_note": "לא לשכוח מברגה"}))["data"])
+    assert d.internal_note == "לא לשכוח מברגה"
+    assert len(run(Fake({**GOOD, "internal_note": "ש" * 900}))["data"]["internal_note"]) == 500
+    assert run(Fake(GOOD))["data"]["internal_note"] is None
+
+
+def test_eval_bank_runner_with_fake_answers():
+    import asyncio as a
+    from tests.live import eval_bank as B
+    from tests.live.eval_opening import run_bank
+    from datetime import datetime, timezone
+    now = datetime(*B.NOW, tzinfo=timezone.utc)
+    text_to_raw = {c["text"]: c["raw"] for c in B.BANK}
+    assert len(text_to_raw) == 20
+    async def call(t):
+        return await OpenAIEngine(client=Fake(text_to_raw[t])).run("propose_work_order", {"text": t, "now": now})
+    ok, fails = a.run(run_bank(call))
+    assert ok >= B.PASS_LINE, fails
+    async def bad(t):  # a model that returns nothing fails the line
+        return await OpenAIEngine(client=Fake(B.E)).run("propose_work_order", {"text": t, "now": now})
+    assert a.run(run_bank(bad))[0] < B.PASS_LINE
+
+
+def test_field_text_words_to_digits(client):
+    from tests.conftest import A, hdr
+    from tests.helpers import API
+    def ft(kind, text):
+        r = client.post(f"{API}/ai/field-text", json={"kind": kind, "text": text}, headers=hdr(A))
+        assert r.status_code == 200, r.text
+        return r.json()["value"]
+    assert ft("phone", "אפס חמש ארבע אחד שתיים שלוש ארבע חמש שש שבע") == "054-1234567"
+    assert ft("phone", "לא ברור") == "לא ברור" and ft("amount", "מאה וחמישים שקל") == "150" and ft("amount", "120.50") == "120.5"
+    assert ft("amount", "בלה") == "בלה" and ft("text", "<b>x</b>") == "<b>x</b>"
+    assert client.post(f"{API}/ai/field-text", json={"kind": "phone", "text": "1"}).status_code == 401
+
+
+def test_internal_note_event_never_reaches_the_portal(client):
+    from tests.helpers import link, open_wo, post, view
+    from tests.test_records import EV
+    w = open_wo(client)
+    SECRET = "לא לשכוח מברגה-פנימי"
+    r = post(client, f"/work-orders/{w['id']}/events", {**EV, "event_type": "system", "visibility": "internal", "description": SECRET, "source_reference": "opening_note"})
+    assert r.status_code == 201, r.text
+    assert SECRET not in json.dumps(view(client, link(client, w)), ensure_ascii=False)

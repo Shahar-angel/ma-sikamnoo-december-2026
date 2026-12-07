@@ -43,7 +43,8 @@ const has = (s, sub, what) => { if (!String(s).includes(sub)) throw new Error(`$
 
 const browser = await puppeteer.launch({ executablePath: process.env.A11Y_CHROME || DEFAULT_CHROME, headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
-await page.evaluateOnNewDocument(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; }); // WhatsApp: recorded, never opened
+await page.evaluateOnNewDocument(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; };
+  window.SpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: window.__say }]] }); this.onend?.(); }, 10); } stop() {} }; }); // WhatsApp: recorded, never opened; a stub recognizer says window.__say // WhatsApp: recorded, never opened
 const PHONE = { width: 375, height: 700, deviceScaleFactor: 1 };
 await page.setViewport(PHONE);
 page.setDefaultTimeout(25000);
@@ -473,6 +474,25 @@ await step('job file: itemised bill equals the engine\'s (100 + 200 + VAT 54 + c
   for (const x of ['₪100.00', '₪200.00', '₪54.00', '₪59.00']) has(t, x, 'line ' + x);
   has(t, 'מה קרה, לפי הסדר', 'timeline'); has(t, 'הורדה כ-PDF / הדפסה', 'print'); await shot('job');
   const bad = await go('/pages/job.html?id=nope'); has(await text('#content'), 'העבודה לא נמצאה', 'bad id');
+});
+
+await step('opening card: re-record ONE field (phone words -> digits, price words -> digits, a name as said), internal note field, mics have names; nothing else changes', async () => {
+  await say(HOME_OPEN); await waitCard();
+  const before = await page.$eval('#f-addr', (n) => n.value), title0 = await page.$eval('#f-title', (n) => n.value);
+  const mic = (l) => `button[aria-label="הקלטה מחדש: ${l}"]`;
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'הוספת פריט').click()); // the sentence had no item
+  for (const l of ['שם הלקוח', 'טלפון', 'כתובת', 'הבעיה', 'הערה פנימית', 'תיאור פריט 1', 'מחיר פריט 1']) await page.waitForSelector(mic(l));
+  await page.evaluate(() => { window.__say = 'אפס חמש שתיים אחד שתיים שלוש ארבע חמש שש שבע'; }); await page.click(mic('טלפון'));
+  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 }); eq((await active()).id, 'f-phone', 'focus back on the field');
+  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 });
+  await page.evaluate(() => { window.__say = 'מאה וחמישים'; }); await page.click(mic('מחיר פריט 1'));
+  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 });
+  await page.evaluate(() => { window.__say = '<b>דן</b> כהן'; }); await page.click(mic('שם הלקוח'));
+  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 });
+  eq(await page.$eval('#f-addr', (n) => n.value), before, 'other fields untouched'); eq(await page.$eval('#f-title', (n) => n.value), title0, 'title untouched');
+  await type('#f-name', 'דנה כהן'); await type('#f-note', 'לא לשכוח מברגה'); await nav(() => page.click('#yes'));
+  has(await text('#content'), 'הערה פנימית', 'note row'); has(await text('#content'), 'לא לשכוח מברגה', 'note text');
 });
 
 await step('opening, step by step: nothing saved before "נכון" and before the last button; the existing Dana is offered, never chosen', async () => {

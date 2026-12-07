@@ -27,6 +27,7 @@ const KINDS = { part: "חלק", labor: "עבודה", other: "אחר" };
 function said(p) {
   const rows = [row("בעיה", p.title || "לא נאמר")];
   if (p.address) rows.push(row("כתובת", p.address));
+  if (p.internal_note) rows.push(row("הערה פנימית", p.internal_note));
   for (const i of p.items || []) rows.push(row(`${KINDS[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
   if ((p.items || []).length) rows.push(row("מע\"מ", p.add_vat ? "יתווסף" : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
   if (draft.work) rows.push(row("ביקור עבודה", bdi(draft.work.local)));
@@ -129,6 +130,7 @@ function step2(who) {
       made.wo ||= (await post("/work-orders", { customer_id: made.customer, title: p.title || "עבודה חדשה", ...(p.description ? { description: p.description } : {}), ...(p.address || who.fresh?.address ? { address: p.address || who.fresh.address } : {}) })).id;
       if (!made.open) { await api(`/work-orders/${made.wo}`, { method: "PATCH", body: { status: "open" } }); made.open = true; } // a visit needs an open job
       if (p.description && !made.said) { await post(`/work-orders/${made.wo}/events`, { event_type: "system", description: p.description, source_type: "original", source_reference: "opening", visibility: "internal" }); made.said = true; } // "מה נאמר בפתיחה": the first line of the timeline
+      if (p.internal_note && !made.note) { await post(`/work-orders/${made.wo}/events`, { event_type: "system", description: p.internal_note, source_type: "original", source_reference: "opening_note", visibility: "internal" }); made.note = true; } // for the professional only: never customer-visible
       if (v && !made.appt) made.appt = await post(`/work-orders/${made.wo}/appointments`, w ? { kind: "work", starts_at: w.starts_at } : { kind: "diagnosis", starts_at: d.starts_at, ...(d.net_amount ? { net_amount: d.net_amount, add_vat: d.add_vat } : {}) });
       if ((p.items || []).length && !made.est) made.est = (await post(`/work-orders/${made.wo}/agreements`, { items: p.items, add_vat: p.add_vat, is_estimate: true, terms: "הערכת מחיר שנאמרה בפתיחה. עוד לא אושרה על ידי הלקוח." })).id; // a DRAFT: it is not submitted
       sessionStorage.removeItem("ms.open");
