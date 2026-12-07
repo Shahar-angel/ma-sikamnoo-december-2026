@@ -2,6 +2,7 @@
 // Every amount comes from the server (agreement / bill routes); this file never adds. Each part is a closed disclosure (details/summary: keyboard and screen-reader friendly).
 import { api } from "./api.js";
 import { el } from "./dom.js";
+import { rescheduleSheet } from "./jobactions.js";
 import { APPT_KIND, APPT_STATUS, bdi, fmtDT, money, row } from "./ui.js";
 
 const BASIS = { approved: "אושר", within_overrun: "בתוך החריגה", rejected: "נדחה", pending: "ממתין ללקוח" };
@@ -14,6 +15,7 @@ export const det = (title, kids, open = false) => el("details", { class: "disc",
 
 export function eventLine(e) {
   if (e.source_reference === "opening") return "נפתחה העבודה";
+  if (e.source_reference?.startsWith("visit_note:")) return `מה היה בביקור${e.visibility === "internal" ? " (פנימי)" : ""}: ${e.description}`;
   const t = EVENT[e.event_type] || "עדכון";
   return e.event_type === "approval" || e.event_type === "appointment" ? e.description : `${t}: ${e.description}`;
 }
@@ -49,19 +51,28 @@ function billPart(bill, sum, open) {
     sum.pending_total !== "0.00" ? el("p", { class: "tag" }, "ממתין לאישור הלקוח: ", money(sum.pending_total)) : null], open);
 }
 
+function moveBtn(w, a, cust, again) {
+  const b = el("button", { type: "button", class: "btn secondary", id: `move-${a.id}` }, "שינוי מועד");
+  b.addEventListener("click", () => rescheduleSheet({ w, appt: a, cust, address: w.address || cust.address, opener: b, saved: again }));
+  return b;
+}
+
 // -> { parts: [nodes], bill, sum, events }
-export async function jobParts(w, { open = false } = {}) {
+// cust + again: the customer and a reload callback; with them each upcoming visit gets "שינוי מועד"
+export async function jobParts(w, { open = false, cust = null, again = null } = {}) {
   const id = w.id, enc = (p) => api(`/work-orders/${id}${p}`);
   const [bill, sum, ev, ag, ap, up] = await Promise.all([enc("/bill"), enc("/summary"), enc("/events?limit=100"), enc("/agreements?limit=5"), enc("/appointments?limit=50"), enc("/updates?limit=50")]);
+  const canMove = (a) => !!(cust && again) && a.status !== "cancelled" && Date.parse(a.starts_at) > Date.now() && !["completed", "closed"].includes(w.status);
   const parts = [openingPart(w, ev.items, ag.items, ap.items, open), billPart(bill, sum, open)];
   parts.push(ap.items.length ? det("פגישות", [el("ul", { class: "list" }, ...ap.items.map((a) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, APPT_KIND[a.kind] || a.kind),
-    el("span", { class: "sub" }, bdi(fmtDT(a.starts_at)), " · ", APPT_STATUS[a.status] || a.status), a.fee_total ? el("span", { class: "sub" }, "עלות הביקור, בנפרד: ", money(a.fee_total)) : null))))]) : null);
+    el("span", { class: "sub" }, bdi(fmtDT(a.starts_at)), " · ", APPT_STATUS[a.status] || a.status), a.fee_total ? el("span", { class: "sub" }, "עלות הביקור, בנפרד: ", money(a.fee_total)) : null),
+    canMove(a) ? moveBtn(w, a, cust, again) : null)))], open || ap.items.some(canMove)) : null); // a visit with "שינוי מועד" is shown open: a closed disclosure hides its button
   parts.push(up.items.length ? det("עדכונים ללקוח", [el("ul", { class: "list" }, ...up.items.map((u) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, `נשלח ${fmtDT(u.created_at)}`),
     el("span", { class: "sub" }, u.seen_at ? `נקרא ${fmtDT(u.seen_at)}` : "עוד לא נקרא"), u.question ? el("span", { class: "sub" }, "שאלת הלקוח: ", u.question) : null))))]) : null);
   parts.push(bill.summary_text ? det("סיכום העבודה", [el("p", {}, bill.summary_text)], open) : null);
   parts.push(det("מה קרה, לפי הסדר", [ev.items.length ? el("ol", { class: "timeline" }, ...ev.items.map((e) => el("li", {}, el("span", { class: "when" }, fmtDT(e.created_at)), el("p", {}, eventLine(e)))))
     : el("p", { class: "mut" }, "עוד לא קרה כלום.")]));
-  return { parts: parts.filter(Boolean), bill, sum };
+  return { parts: parts.filter(Boolean), bill, sum, events: ev.items, appts: ap.items };
 }
 
 // disclosures are opened for printing (a closed one does not print), then restored

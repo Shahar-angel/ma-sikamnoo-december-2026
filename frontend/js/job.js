@@ -4,8 +4,9 @@ import { api } from "./api.js";
 import { $, el, put, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
 import { jobParts, printOpen } from "./jobview.js";
+import { changeSheet, estimateSheet, finishSheet, noteForm } from "./jobactions.js";
 import { visitSheet } from "./visit.js";
-import { boot, WO_STATUS, UUID, fmtD, guard, q } from "./ui.js";
+import { boot, APPT_KIND, WO_STATUS, UUID, fmtD, guard, q } from "./ui.js";
 
 const id = new URLSearchParams(location.search).get("id") || "";
 const content = $("#content");
@@ -21,17 +22,24 @@ async function load() {
   const w = await api(`/work-orders/${id}`);
   const cust = await api(`/customers/${w.customer_id}`);
   const when = fmtD(w.completed_at || w.opened_at || w.created_at);
-  const { parts, bill } = await jobParts(w, { open: true });
+  const again = () => guard(content, load);
+  const { parts, sum, events, appts } = await jobParts(w, { open: true, cust, again });
   $("#h1").textContent = w.title;
   document.title = `${cust.full_name} – ${w.title} – ${when}`; // the PDF's file name
   const print = el("button", { type: "button", class: "btn secondary block noprint", id: "print" }, "הורדה כ-PDF / הדפסה");
   print.addEventListener("click", () => window.print());
-  const set = el("button", { type: "button", class: "btn secondary block noprint", id: "set-visit" }, "קביעת ביקור");
-  set.addEventListener("click", () => visitSheet({ woId: w.id, phone: cust.phone, name: cust.full_name, address: w.address || cust.address, opener: set, saved: () => guard(content, load) }));
+  const set = el("button", { type: "button", class: "btn secondary block noprint", id: "set-visit" }, "ביקור נוסף");
+  set.addEventListener("click", () => visitSheet({ woId: w.id, phone: cust.phone, name: cust.full_name, address: w.address || cust.address, opener: set, saved: again }));
+  const live = !["completed", "closed"].includes(w.status);
+  const btn = (id, text, sheet) => { const b = el("button", { type: "button", class: "btn secondary block noprint", id }, text); b.addEventListener("click", () => sheet({ w, cust, opener: b, saved: again })); return b; };
+  // a visit whose time has passed and has no note yet: "מה היה בביקור?"
+  const notes = live ? appts.filter((a) => a.status !== "cancelled" && Date.parse(a.starts_at) < Date.now() && !events.some((e) => e.source_reference === `visit_note:${a.id}`))
+    .map((appt) => noteForm({ w, appt, kindName: APPT_KIND[appt.kind] || "ביקור", saved: again })) : [];
+  const next = live ? el("div", { class: "form", role: "group", "aria-label": "מה הלאה" }, set, btn("next-estimate", "הצעת מחיר", estimateSheet), btn("next-change", "תוספת", changeSheet), btn("next-finish", "סיום", finishSheet)) : null;
   put(content,
     el("p", {}, el("a", { href: `/pages/customer.html?${q({ id: w.customer_id })}` }, cust.full_name), " · ", WO_STATUS[w.status] || w.status, " · ", when),
     w.address ? el("p", { class: "mut" }, w.address) : null,
     el("p", { class: "print-only" }, `${cust.full_name} · ${w.title} · ${when}`),
-    ...parts, ["completed", "closed"].includes(w.status) ? null : set, print);
-  void bill;
+    sum.pending_total !== "0.00" ? el("p", { class: "tag", id: "waiting" }, `ממתין לתשובה של ${cust.full_name}`) : null,
+    ...notes, ...parts, next, print);
 }

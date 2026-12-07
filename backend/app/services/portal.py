@@ -240,7 +240,7 @@ async def portal_view(request) -> dict:
     prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
     sh = shown(v)
     sh["work_order"] = {k: sh["work_order"][k] for k in ("title", "address")}  # the free description is what the professional said at the opening (prices, notes for himself): never sent to the customer; the hash still covers it
-    return {**sh, "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone")},
+    return {**sh, "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")},
             "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
             "bill": build_bill(v["agreements"], v["changes"], appts, v["events"]),
             "agreements": _items(Kind.agreement, v["agreements"], v),

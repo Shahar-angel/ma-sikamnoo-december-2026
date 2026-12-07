@@ -47,7 +47,7 @@ def test_portal_shows_the_estimate_and_hides_the_internal_note(client, fake):
     est = v["agreements"][0]
     assert [i["amount"] for i in est["items"]] == ["100.00", "200.00"] and est["add_vat"] is True and est["vat_amount"] == "54.00"
     assert est["total_amount"] == "354.00" and est["overrun_cap"] == "100.00" and est["is_estimate"] and est["awaiting_decision"]
-    assert {"business_name", "full_name", "phone"} == set(v["professional"]) and v["work_order"]["title"] and "description" not in v["work_order"]
+    assert {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"} == set(v["professional"]) and v["work_order"]["title"] and "description" not in v["work_order"]
     blob = json.dumps(v, ensure_ascii=False)
     assert "סודית" not in blob and "מברגה" not in blob and SECRET not in blob and "בדקתי את הצנרת" in blob
     # the approval is bound to the version and the view that were shown

@@ -58,7 +58,7 @@ def appointment_story(c, a, b, w, ok):
     ok(c.get(wo("/appointments"), headers=b), 404, "isolation list")
     item = mine(visit["id"])
     assert item["actions"] == ["confirm", "decline", "other_time"] and item["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"}, "portal item"
-    assert portal()["professional"].keys() == {"business_name", "full_name", "phone"}, "professional contact"
+    assert portal()["professional"].keys() == {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}, "professional contact"
     agreed("after proposal")
 
     # 2. the customer: a tampered page, a stale version, then the real confirm; a replay changes nothing
