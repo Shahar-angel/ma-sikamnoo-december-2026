@@ -151,12 +151,11 @@ def test_texts_have_the_content_and_nothing_else(audience, kind, status):
             build_text({**ROW, "audience": audience, "kind": kind, "appointment_status": status})
         return
     t = build_text({**ROW, "audience": audience, "kind": kind, "appointment_status": status})
-    assert "16.06.2027 בשעה 10:00" in t and "\n" not in t and len(t) <= 201 and t.startswith("מה סיכמנו: ")
+    assert "16.06.2027 בשעה 10:00" in t and len(t) <= 300 and t.startswith("מה סיכמנו: ")
     assert not [w for w in FORBIDDEN if w in t]
     if audience == "customer":
-        assert ("אינסטלציה דוד" in t or (kind, status) == ("changed", "confirmed")) and "דנה" not in t
-        if kind != "changed" or status == "confirmed":
-            assert "050-000-0000" in t
+        assert ("אינסטלציה דוד" in t) and t.startswith("מה סיכמנו: שלום דנה כהן, כאן ")
+        assert t.endswith("\nטלפון: 050-000-0000")  # the phone closes every customer message
     else:
         assert "דנה כהן" in t and "אינסטלציה" not in t and "050" not in t
 
@@ -165,7 +164,7 @@ def test_changed_text_wording():
     pending = build_text({**ROW, "kind": "changed", "appointment_status": "proposed"})
     assert "בקישור שכבר קיבלתם" in pending and "ממתינה לאישור" in pending
     delayed = build_text({**ROW, "kind": "changed", "appointment_status": "confirmed"})
-    assert delayed.startswith("מה סיכמנו: המועד של פגישת עבודה עודכן ל-16.06.2027 בשעה 10:00. אין צורך באישור נוסף.") and "התעכבה" not in delayed and "קישור" not in delayed
+    assert delayed.startswith("מה סיכמנו: שלום דנה כהן, כאן אינסטלציה דוד. המועד של פגישת עבודה עודכן ל-16.06.2027 בשעה 10:00. אין צורך באישור נוסף.") and "התעכבה" not in delayed and "קישור" not in delayed
     assert "בוטלה" in build_text({**ROW, "kind": "cancelled", "appointment_status": "cancelled"})
     p = {**ROW, "audience": "professional", "kind": "response"}
     assert "אישר" in build_text({**p, "appointment_status": "confirmed"})
@@ -427,7 +426,7 @@ def test_get_defaults_and_copy_text(client, fake):
     assert not [x for x in ("רחוב", "הרצל", "050-123-4567", "http", "₪") if x in t]  # no address, no customer phone, no link
     fake.tables["profiles"][0].update(business_name="אינסטלציה\n<b>דוד</b>", phone="052-111-2222")
     t = rem(client, ap["id"]).json()["copy_text"]
-    assert "\n" not in t and "<" not in t and "אינסטלציה b דוד b" in t and "052-111-2222" in t
+    assert "<" not in t and "אינסטלציה b דוד b" in t and "052-111-2222" in t
     fake.by_id("appointments", ap["id"])["starts_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     assert rem(client, ap["id"]).json()["copy_text"] is None  # only for a future appointment
 

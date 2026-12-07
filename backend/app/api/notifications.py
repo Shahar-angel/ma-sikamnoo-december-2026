@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
 from app.schemas.base import In
 from app.services import audit, portal
+from app.services.wrap import wrap
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(tags=["notifications"])
@@ -43,8 +44,10 @@ async def create_notification(work_order_id: UUID, body: NotificationIn, request
     await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "notification_manual_copy",
                        {"notification_id": row["id"], "type": body.type.value})
     title = wo["title"]
-    message = (f"שלום {name}, העבודה \"{title}\" הושלמה. הסיכום והפרטים בקישור:" if body.type == Kind.completion
-               else f"שלום {name}, בעבודה \"{title}\" יש עדכון לצפייה ולאישור בקישור:")
+    prof = (await sb.select("profiles", {"id": eq(user.id)}) or [None])[0]
+    wrapped = wrap(f"העבודה \"{title}\" הושלמה. הסיכום והפרטים בקישור:" if body.type == Kind.completion
+                   else f"בעבודה \"{title}\" יש עדכון לצפייה ולאישור בקישור:", name, prof)
+    message, _, tail = wrapped.partition("\nטלפון: ")  # the phone line closes the copied text, after the link
     url = link["url"]  # shown once, here only
     return {"notification_id": row["id"], "status": row["status"], "destination": phone, "message": message, "url": url,
-            "copy_text": f"{message}\n{url}", "expires_at": link["expires_at"]}
+            "copy_text": f"{message}\n{url}" + (f"\nטלפון: {tail}" if tail else ""), "expires_at": link["expires_at"]}

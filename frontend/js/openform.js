@@ -3,6 +3,7 @@
 import { el, setError, showErrors } from "./dom.js";
 import { fmtDT } from "./ui.js";
 import { visitFields } from "./visit.js";
+import { vatMode } from "./wrap.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const MONEY_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
@@ -39,8 +40,10 @@ export function openForm(d) {
   const addBtn = el("button", { type: "button", class: "btn secondary" }, "הוספת פריט");
   addBtn.addEventListener("click", () => { addItem(); rows[rows.length - 1].desc.focus(); });
 
-  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...(d.add_vat || d.diagnosis?.add_vat ? { checked: true } : {}) });
-  const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && d.add_vat_source !== "original" ? " (לא נאמר, בדקו)" : "")));
+  const said = d.add_vat_source === "original", exempt = vatMode() === "exempt"; // words in the text beat the profile's default
+  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...((said ? d.add_vat || d.diagnosis?.add_vat : !exempt && (d.add_vat || d.diagnosis?.add_vat)) ? { checked: true } : {}) });
+  const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
+    ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
   const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : null, iso: (d.diagnosis || d.work)?.starts_at, id: "o" });
   const fee = el("input", { id: "f-fee", name: "f-fee", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.diagnosis?.net_amount || "" });

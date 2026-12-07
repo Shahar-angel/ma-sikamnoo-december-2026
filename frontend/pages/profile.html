@@ -24,6 +24,10 @@
 <div class="field"><label for="full_name">שם מלא</label><input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="120" required aria-required="true"><span class="error" id="full_name-err"></span></div>
 <div class="field"><label for="business_name">שם העסק</label><span class="hint" id="business_name-hint">לא חובה</span><input id="business_name" name="business_name" type="text" autocomplete="organization" maxlength="120" aria-describedby="business_name-hint"><span class="error" id="business_name-err"></span></div>
 <div class="field"><label for="phone">טלפון</label><span class="hint" id="phone-hint">לא חובה. למשל 050-1234567</span><input id="phone" name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" aria-describedby="phone-hint"><span class="error" id="phone-err"></span></div>
+<fieldset class="choices"><legend>מע"מ</legend>
+<div class="opt"><input type="radio" id="vat_add" name="vat_mode" value="add" checked><label for="vat_add">עוסק מורשה: מוסיפים מע"מ למחירים</label></div>
+<div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
+</fieldset>
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>

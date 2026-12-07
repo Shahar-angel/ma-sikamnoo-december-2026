@@ -60,7 +60,7 @@ async def _copy_text(sb: Supabase, a: dict) -> str | None:
     prof = (await sb.select("profiles", {"id": eq(UUID(a["owner_id"]))}))[0]
     return build_text({"audience": "customer", "kind": "hours_before", "appointment_kind": a["kind"], "appointment_status": a["status"],
                        "local_starts_at": local_text(datetime.fromisoformat(a["starts_at"])),
-                       "business_name": prof.get("business_name") or prof["full_name"], "professional_phone": prof.get("phone"),
+                       "business_name": prof.get("business_name") or "", "professional_name": prof["full_name"], "professional_phone": prof.get("phone"),
                        "customer_name": cust["full_name"]})
 
 

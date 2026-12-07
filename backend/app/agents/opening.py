@@ -20,16 +20,17 @@ FIXTURES = {"ניאגרה", "ברז", "כיור", "אסלה", "דוד", "צינ�
 PROBLEM = {"נזילה", "נזילות", "סתימה", "סתום", "סתומה", "סתומים", "תקלה", "תקלות", "עובד", "עובדת", "עובדים", "פועל", "פועלת", "להחליף", "לתקן", "להתקין",
            "לפתוח", "לבדוק", "לאטום", "שבור", "שבורה", "נשבר", "נשברה", "מטפטף", "מטפטפת", "דולף", "דולפת", "טפטוף", "פיצוץ", "התפוצץ", "עובש", "רטיבות", "חסימה",
            "תקוע", "תקועה", "נתקע", "נסתם", "מציף", "מוצף", "הצפה", "ריח", "מדווח", "מדווחת", "להרכיב", "לנקות", "קלקול", "מקולקל", "מקולקלת"}
-REPORT = {"מדווח", "מדווחת", "מבקש", "מבקשת", "מתקשר", "מתקשרת", "התקשר", "התקשרה", "אומר", "אומרת", "צריך", "צריכה", "רוצה", "דיווח", "דיווחה", "סיפר", "סיפרה"}
+REPORT = {"מדווח", "מדווחת", "מבקש", "מבקשת", "מתקשר", "מתקשרת", "התקשר", "התקשרה", "אומר", "אומרת", "צריך", "צריכה", "רוצה", "דיווח", "דיווחה", "סיפר", "סיפרה",
+          "רוצים", "צריכים", "מבקשים", "ביקש", "ביקשה", "ביקשו", "גר", "גרה", "גרים"}
 STOP = {"מתחת", "מעל", "ליד", "אצל", "על", "את", "של", "עם", "בלי", "ללא", "בעוד", "עבור", "כי", "אם", "גם", "זה", "זאת", "יש", "אין", "לא", "כל", "או", "אבל", "מאז",
         "לפני", "אחרי", "עד", "מן", "לי", "לו", "לה", "אני", "הוא", "היא", "שעה", "שעת", "יום", "ביום", "תאריך", "מספר", "ב", "ל", "ו", "ש", "כ", "מ", "ה", "בבית", "בבקשה", "וגם", "ועוד", "עוד", "פלוס", "הערכה", "הצעה", "מחיר", "סכום", "עלות", "סהכ"}
 UNIT = {"קומה", "דירה", "כניסה", "קומת", "דירת"}  # floor / apartment: part of the address, never the problem
 STREET = {"רחוב", "רח", "דרך", "שדרות", "שד", "שדרת", "כיכר", "סמטת", "סמטה", "מבוא"}
 PREFIX = {"בן", "בר", "אבן", "אבא", "הרב", "רבי", "שמואל", "יהודה", "שלמה", "חיים", "דוד", "משה", "יוסף", "אברהם", "שאול", "אליהו", "יצחק", "ד"}
-NOT_NAME = STOP | VERBS | DAYWORDS | LABOUR | FIXTURES | PROBLEM | REPORT | STREET | OTHER | {"הלקוח", "הלקוחה", "טלפון", "נייד", "כתובת", "אבחון", "אבחן"}
+NOT_NAME = STOP | VERBS | DAYWORDS | LABOUR | FIXTURES | PROBLEM | REPORT | STREET | OTHER | {"הלקוח", "הלקוחה", "טלפון", "נייד", "כתובת", "אבחון", "אבחן", "סלולרי", "פלאפון", "טל"}
 WEEK = set(H.WEEKDAYS)
 MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8, "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
-LABELS = {"כתובת", "טלפון", "נייד", "נדרשת", "נדרש", "פגישת", "פגישה", "אבחון"}  # words about the fields themselves, never part of the problem
+LABELS = {"כתובת", "טלפון", "נייד", "סלולרי", "פלאפון", "טל", "גר", "גרה", "נדרשת", "נדרש", "פגישת", "פגישה", "אבחון"}  # words about the fields themselves, never part of the problem
 
 _CITIES = ("ירושלים תל אביב חיפה ראשון לציון פתח תקווה אשדוד נתניה באר שבע בני ברק חולון רמת גן אשקלון רחובות בת ים בית שמש כפר סבא הרצליה חדרה מודיעין לוד רמלה רעננה "
            "רמת השרון הוד השרון גבעתיים קריית אונו קרית אונו נס ציונה ראש העין יבנה גדרה נהריה עכו טבריה צפת עפולה אילת כרמיאל נשר טירת כרמל קרית גת קריית גת "
@@ -42,7 +43,7 @@ for _p in re.split(r"(?<=[֐-׿]) (?=(?:ירושלים|תל|חיפה|ראשון|
 for _v in CITY.values():
     _v.sort(key=len, reverse=True)
 
-PHONE = re.compile(r"(?<![0-9])0[0-9]{1,2}-?[0-9]{7}(?![0-9])")
+PHONE = re.compile(r"(?<![0-9])0[0-9]{1,2}[- ]?[0-9]{3}[- ]?[0-9]{4}(?![0-9])")  # 0541234567, 054-123-4567, 054 123 4567
 DATE = re.compile(r"^([0-9]{1,2})\.([0-9]{1,2})(?:\.([0-9]{2,4}))?$")
 SLASH = re.compile(r"(?<![0-9.,:/])([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{2,4}))?(?![0-9:/])")
 HEB = re.compile(r"[֐-׿]")
@@ -109,7 +110,7 @@ def parse(text: str, now: datetime | None) -> dict:
     # ---- phone: written, or a run of digits (spoken or not) that starts with "אפס" / 0, consumed even when partial ----
     phone = None
     m = PHONE.search(text)
-    phone = m.group(0) if m else None
+    phone = (m.group(0) if " " not in m.group(0) and m.group(0).count("-") < 2 else H.phone_from_speech(re.sub(r"[ -]", " ", m.group(0)).split())) if m else None
     phone = phone or H.phone_from_speech(flat_vat)
     for li, ts in enumerate(T):
         i = 0
@@ -118,7 +119,7 @@ def parse(text: str, now: datetime | None) -> dict:
                 j = i
                 while j < len(ts) and (ts[j] in H.DIGIT_WORDS or (ts[j].isascii() and ts[j].isdigit()) or (ts[j] == "-" and j + 1 < len(ts) and (ts[j + 1] in H.DIGIT_WORDS or ts[j + 1].isdigit()))):
                     j += 1
-                if j - i >= 3 or (j - i >= 1 and ts[i][0] == "0" and len(ts[i]) >= 9):
+                if j - i >= 3 or (j - i >= 1 and ts[i][0] == "0" and len(ts[i]) >= 9) or (ts[i][0] == "0" and sum(len(x) for x in ts[i:j] if x.isdigit()) >= 9):
                     mark(li, i, j)
                 i = max(j, i + 1)
             else:
@@ -272,7 +273,7 @@ def parse(text: str, now: datetime | None) -> dict:
                 if w:
                     name = " ".join(w); mark(li, i - (i > 0 and ts[i - 1] == "שם"), k)
                     break
-            if t in REPORT and t not in ("צריך", "צריכה") and 1 <= i <= 3 and all(okname(x) and x not in used[li] for x in ts[:i]) and li == 0:
+            if t in REPORT and t not in ("צריך", "צריכה", "צריכים") and 1 <= i <= 3 and all(okname(x) and x not in used[li] for x in ts[:i]) and li == 0:
                 name = " ".join(ts[:i]); mark(li, 0, i)
                 break
 
