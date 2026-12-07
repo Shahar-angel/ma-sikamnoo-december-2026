@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.api.ai import field_text_limit
 from app.api.deps import db, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
@@ -46,7 +47,7 @@ async def add_visits(sb: Supabase, items: list) -> None:
         jobs[UUID(r["work_order_id"])].next_visit_at = datetime.fromisoformat(r["starts_at"].replace("Z", "+00:00"))
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(field_text_limit)])  # search runs up to ~11 queries: same per-user cap as field-text
 async def list_customers(p: dict = Depends(page), q: str | None = Query(None, max_length=500), sb: Supabase = Depends(db)):
     if q is not None:
         return {"items": await search(sb, q), "limit": 10, "offset": 0}

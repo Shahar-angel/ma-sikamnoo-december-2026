@@ -320,3 +320,8 @@ Sonnet ביצע:
 - `backend/serve.py`: כניסה לענן. API ודפים באותו מקור על `0.0.0.0:$PORT`, משתני סביבה בלבד, Host מותר: הדומיין של Railway ו-`ALLOWED_HOSTS`. `run_local.mount_frontend` מקבל `hosts`.
 - `Dockerfile` בשורש: מעתיק רק `backend/app` והתיקיות המוגשות של `frontend`.
 - בדיקות: `test_serve.py` + `test_run_local.py`, 35 עברו. הבנייה ב-Railway לא נבדקה עדיין.
+
+## [2026-12-07] decision | סקירת אבטחה לסבבים 3-4 ותיקונים; Railway הוקם
+- סקירה עצמאית על `origin/main..origin/dev`: אין חמור. בינוני: נתיבי מודל בלי מגבלה למשתמש (estimate, change, completion, reschedule, lookup) - תוקן עם `ai_limit`. נמוך: חיפוש לקוחות עד ~11 שאילתות - נוספה מגבלה למשתמש (60 לדקה). נמוך: שם בעל המקצוע מוצג בפורטל - מכוון.
+- בדיקות: 1110 שרת עברו (`test_voice` מבטל את המגבלה לסיפור היום כולו; המגבלה נבדקת ב-`test_auth`).
+- Railway: פרויקט `ma-sikamnoo`, סביבת `dev` עם שירות `app` מענף `dev` (Dockerfile), דומיין ציבורי. המפתחות הסודיים מוזנים על ידי בעל המוצר. סביבת production תוגדר אחרי בדיקת הטלפון.
