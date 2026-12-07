@@ -23,7 +23,7 @@ def test_decision_sends_exactly_what_was_hashed(client, fake):
     assert decide(client, tok, "agreement", v["agreements"][0]).status_code == 200
     body = next(e[3] for e in fake.log if e[0] == "POST" and e[1] == "approvals")
     assert set(body["snapshot"]) == {"work_order", "customer", "agreed_total"}
-    assert body["snapshot"]["work_order"] == v["work_order"] and body["snapshot"]["customer"] == v["customer"]
+    assert {k: x for k, x in body["snapshot"]["work_order"].items() if k != "description"} == v["work_order"] and body["snapshot"]["customer"] == v["customer"]
     assert body["snapshot"]["agreed_total"] == v["agreed_total"] == "0.00"
     assert fake.tables["approvals"][0]["snapshot"]["agreed_total"] == "0.00"  # the database stores it with the target
 

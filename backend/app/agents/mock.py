@@ -228,6 +228,9 @@ class MockEngine:
         m = re.search(r"(?<![֐-׿])(?:אצל|עם|של|על)\s+([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
         m = m or intent == "period_sum" and re.search(r"(?:גביתי\s+מ|(?:שילם|שילמה)\s+(?:לי\s+)?)([֐-׿][֐-׿'\" ]{1,40}?)\s*[?.!,]*$", text)
         name = re.sub(r"^(?:הלקוחה|הלקוח|לקוחה|לקוח)\s+", "", m.group(1)) if m else text.rstrip("?.! ") if len(text.split()) <= 3 and HE.match(text.rstrip("?.! ")) and text.split()[0] not in ASKING else None
+        if not name and not phone:  # general phrasing ("תביא לי את הלקוח לחמי", "הלקוח מהגפן 5"): what is left after the filler words
+            left = H.query_terms(text)
+            name = " ".join(left) if 1 <= len(left) <= 4 else None
         query = phone or name
         if not query or len(query) < 2:
             return 0.3, "אצל איזה לקוח?", {}

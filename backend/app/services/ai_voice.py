@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from app.agents.hebrew import to_local  # a pure helper; services may use the agents, never the reverse
+from app.agents import hebrew as H  # a pure helper; services may use the agents, never the reverse
+from app.agents.hebrew import to_local
 from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiTask
 from app.schemas.profile import ProfileIn
@@ -34,13 +35,32 @@ def local(utc: datetime) -> str:
     return to_local(utc).strftime("%d.%m.%Y %H:%M")
 
 
-async def find_customers(sb: Supabase, query: str, limit: int) -> list[dict]:
-    """The professional's own customers (the search function runs as the user, under RLS). The text is one bound argument."""
+async def find_rows(sb: Supabase, query: str, limit: int) -> list[dict]:
+    """The professional's own customers (the search function runs as the user, under RLS). The text is one bound argument.
+    Tolerant: the whole text first; else each word alone (filler words dropped, then without a ה/ו/ב/ל/מ/ש prefix), the customers that match more words first."""
     q = "".join(ch for ch in query if unicodedata.category(ch) != "Cc").strip()[:60]
     if len(q) < 2:
         return []
     rows = await sb.rpc_rows("search_customers", {"p_q": q})
-    return [{"id": r["id"], "full_name": r["full_name"], "address": r["address"]} for r in rows[:limit]]  # only what the choice needs
+    if rows:
+        return rows[:limit]
+    seen: dict[str, dict] = {}
+    score: dict[str, int] = {}
+    for t in H.query_terms(q)[:5]:
+        ids: set[str] = set()
+        for cands in ([t] if t != q else [], H.term_variants(t)[1:]):  # the word as said; only when it found nobody, the word without its prefix
+            for cand in [c for c in cands if len(c) >= 2] if not ids else []:
+                for r in await sb.rpc_rows("search_customers", {"p_q": cand}):
+                    seen.setdefault(r["id"], r); ids.add(r["id"])
+        for i in ids:
+            score[i] = score.get(i, 0) + 1
+    best = max(score.values(), default=0)
+    keep = [r for r in seen.values() if best < 2 or score[r["id"]] == best]  # someone matches several words: only those; else everyone who matched one
+    return sorted(keep, key=lambda r: -score[r["id"]])[:limit]  # stable: the database's order within the same score
+
+
+async def find_customers(sb: Supabase, query: str, limit: int) -> list[dict]:
+    return [{"id": r["id"], "full_name": r["full_name"], "address": r["address"]} for r in await find_rows(sb, query, limit)]  # only what the choice needs
 
 
 async def enrich_propose(sb: Supabase, data: dict) -> dict:
@@ -57,7 +77,7 @@ async def enrich_propose(sb: Supabase, data: dict) -> dict:
 async def enrich_lookup(sb: Supabase, data: dict) -> dict:
     found = await find_customers(sb, data["query"], 5)
     if not found:
-        raise Ask("לא מצאתי לקוח כזה. אפשר לנסות שם אחר או טלפון")
+        raise Ask(f"לא מצאתי לקוח בשם {data['query']}" if sum(ch.isdigit() for ch in data["query"]) <= len(data["query"]) // 2 else "לא מצאתי לקוח עם הטלפון הזה")
     q = data["query"]
     return {**data, "query": "לפי טלפון" if sum(ch.isdigit() for ch in q) > len(q) // 2 else q, "candidates": found, "question": "מי מהן?" if len(found) > 1 else None}
 

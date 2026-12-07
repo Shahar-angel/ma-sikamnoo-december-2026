@@ -349,3 +349,29 @@ def period(text: str, now: datetime) -> tuple[tuple[datetime, datetime] | None, 
         if rx.search(text):
             return _range(*spans[kind]), None, rx.sub(" ", text, 1)
     return None, None, text
+
+
+# ---- customer lookup: the words that are not part of a name, phone or address; prefixes ----
+QUERY_STOP = frozenset("""מה מי איך איפה כמה האם יש עם אצל של על את לי לו לה תביא תביאי הבא תבוא תראה תראי הראה הראי תגיד תגידי ספר תספר
+קורה המצב מצב הלקוח לקוח הלקוחה לקוחה אני רוצה רוצים לראות פרטים בבקשה נא תמצא תמצאי חפש חפשי תחפש
+גביתי שילם שילמה עשיתי סכום היסטוריה היסטוריית העבודות העבודה האחרונה הקודמת בפעם השנה החודש השבוע שעבר שעברה כל בשנה בחודש""".split())
+
+
+def query_terms(q: str) -> list[str]:
+    """The words of a customer question that can name someone: punctuation and filler words removed."""
+    out = []
+    for w in q.split():
+        w = w.strip("?.!,;:()\"")
+        if (len(w) >= 2 or w.isdigit()) and w not in QUERY_STOP and w not in out:
+            out.append(w)
+    return out
+
+
+def term_variants(t: str) -> list[str]:
+    """The word, then the word without a one-letter prefix (ה/ו/ב/ל/מ/ש) or a two-letter one (מה/בה/לה/וה/שה), as long as 3 letters stay."""
+    v = [t]
+    if len(t) >= 4 and t[0] in "הובלמש":
+        v.append(t[1:])
+    if len(t) >= 5 and t[:2] in ("מה", "בה", "לה", "וה", "שה"):
+        v.append(t[2:])
+    return v

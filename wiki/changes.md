@@ -747,3 +747,25 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 22:10] feature/screens-r3
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- נוסף: ` backend/tests/test_screens_r3.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/route.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/route.test.mjs `
+- עודכן: ` wiki/log.md `

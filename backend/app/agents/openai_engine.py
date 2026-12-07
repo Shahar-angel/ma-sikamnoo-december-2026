@@ -20,9 +20,9 @@ class OpenAIEngine(LLMEngine):
         from openai import AsyncOpenAI
         return AsyncOpenAI(api_key=key, timeout=15, max_retries=1)
 
-    async def _call(self, system: str, user: str) -> str:
+    async def _call(self, system: str, user: str, schema: dict = SCHEMA, name: str = "opening") -> str:
         kw = dict(model=self._model, max_output_tokens=1500, instructions=system, input=user,
-                  text={"format": {"type": "json_schema", "name": "opening", "schema": SCHEMA, "strict": True}})
+                  text={"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}})
         if self._model.startswith(REASONING):
             kw["reasoning"] = {"effort": "minimal"}
         r = await self._client.responses.create(**kw)
