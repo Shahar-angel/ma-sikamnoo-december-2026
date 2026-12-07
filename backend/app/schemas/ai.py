@@ -79,6 +79,7 @@ class ProposeData(Strict):
     add_vat_source: Source = "ai_inference"
     customer_matches: list[Match] = Field(default=[], max_length=3)
     question: str | None = Field(default=None, max_length=300)
+    internal_note: str | None = Field(default=None, max_length=500)  # a reminder for the professional only: saved as an internal event, never shown to the customer
     unsure_note: str | None = Field(default=None, max_length=200)  # "לא הייתי בטוח: ..." one line on the card
     engine: Literal["ai", "rules"] | None = None  # which engine understood the text (the card says so)
     ai_fallback: bool = False  # the smart understanding was unavailable: the rule parser answered (the screen says so)
@@ -215,6 +216,15 @@ class ProposeIn(In):
 
 class VoiceIn(In):
     text: Block(2000)
+
+
+class FieldTextIn(In):  # one re-recorded field: words become digits (phone, amount) with the same helpers the agent uses
+    kind: Literal["phone", "amount", "text"]
+    text: Block(300)
+
+
+class FieldTextOut(BaseModel):
+    value: str
 
 
 class ConfirmIn(In):

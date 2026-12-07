@@ -8,7 +8,8 @@ from app.api.deps import db, get_work_order
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiStatus, AiTask
-from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, ProposeIn, TaskOut, VoiceIn
+from app.agents import hebrew as H
+from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ProposeIn, TaskOut, VoiceIn
 from app.services import ai_voice as voice, audit, ai
 from app.services.supabase import Supabase, eq
 
@@ -27,6 +28,18 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
     # the text itself is never stored as an input; only its length is referenced
     return await ai.run_task(request, sb, user, AiTask.propose_work_order, None, f"text:{len(body.text)}", {"text": body.text, "now": voice.now()},
                              lambda d: voice.enrich_propose(sb, d))
+
+
+@router.post("/ai/field-text", response_model=FieldTextOut, dependencies=[Depends(ai_limit)])
+async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
+    """One re-recorded card field: "אפס חמש ארבע..." -> 054-..., "מאה וחמישים" -> 150. Not understood: the text as said. Nothing stored, no model."""
+    toks = H.tokens(body.text)
+    if body.kind == "phone":
+        return {"value": H.phone_from_speech(toks) or body.text}
+    if body.kind == "amount":
+        v = next((a["value"] for a in H.amounts(toks) if a["value"] is not None), None)
+        return {"value": f"{v.normalize():f}" if v is not None else body.text}
+    return {"value": body.text}
 
 
 @router.post("/ai/propose-visit", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])

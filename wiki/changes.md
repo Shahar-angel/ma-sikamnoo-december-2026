@@ -701,3 +701,17 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/database.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 17:19] feature/opening-ai-first
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- נוסף: ` backend/tests/live/eval_bank.py `
+- עודכן: ` backend/tests/live/eval_opening.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
