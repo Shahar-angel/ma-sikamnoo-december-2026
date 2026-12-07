@@ -769,3 +769,30 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` frontend/tests/route.test.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 22:59] feature/mvp-finish
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_mvp_finish.py `
+- עודכן: ` backend/tests/test_screens_r3.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/job.js `
+- נוסף: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261207140000_profile_a11y_contact.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

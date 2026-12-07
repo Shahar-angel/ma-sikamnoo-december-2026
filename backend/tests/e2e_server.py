@@ -53,7 +53,7 @@ def seed(fake: FakeSupabase, sub: str) -> dict:
     items = [{"kind": "part", "description": "חלק", "amount": Decimal("100.00")}, {"kind": "labor", "description": "עבודה", "amount": Decimal("200.00")}]
     cur = job(dana, "נזילה מתחת לכיור", "in_progress", now, "354.00", items, True)  # the newest job: the card's "current" one (the newest that is not closed)
     fake.tables["change_requests"].append({"id": str(uuid.uuid4()), "owner_id": sub, "work_order_id": cur["id"], "description": "החלפת צינור", "additional_amount": Decimal("59.00"),
-                                           "status": "approved", "version": 1, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
+                                           "status": "approved", "version": 1, "covered_by_permission_id": None, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
     job(dana, "החלפת ברז", "completed", datetime(y, 1, 2, 10, 0, tzinfo=timezone.utc), "1180.00", summary="הוחלף ברז")
     job(dana, "פתיחת סתימה", "completed", datetime(y - 1, 6, 1, 10, 0, tzinfo=timezone.utc), "500.00")
     month = job(dana, "תיקון דוד", "completed", datetime(now.year, now.month, 1, 8, 0, tzinfo=timezone.utc), "250.00")
@@ -102,6 +102,11 @@ def build(port: int):
         elif what == "seed":
             u = fake.users.get(value)
             return PlainTextResponse(json.dumps(seed(fake, u["id"])) if u else "no such user", status_code=200 if u else 404)
+        elif what == "past":  # a confirmed visit that started two hours ago on this work order (the API refuses a past start)
+            w = fake.by_id("work_orders", value)
+            t = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+            a = fake.post("appointments", "user", w["owner_id"], {"owner_id": w["owner_id"], "work_order_id": value, "kind": "work", "starts_at": (t + timedelta(hours=1)).isoformat()})
+            a.update(status="confirmed", starts_at=(t - timedelta(hours=2 + len([x for x in fake.tables["appointments"] if x["work_order_id"] == value]))).isoformat())
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":

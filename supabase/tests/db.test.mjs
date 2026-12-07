@@ -377,6 +377,14 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
+test('profile a11y contact: nullable, the owner can set it, length is bounded', async () => {
+  assert.equal((await pro(B, 'select a11y_contact_name from profiles where id=$1', [B]))[0].a11y_contact_name, null)
+  await pro(B, `update profiles set a11y_contact_name='רכז בדוי', a11y_contact_phone='050-0000000', a11y_contact_email='a11y@example.test' where id=$1`, [B])
+  assert.equal((await pro(B, 'select a11y_contact_email from profiles where id=$1', [B]))[0].a11y_contact_email, 'a11y@example.test')
+  await denied(pro(B, `update profiles set a11y_contact_name=$2 where id=$1`, [B, 'x'.repeat(121)]), /check constraint/)
+  await pro(B, `update profiles set a11y_contact_name=null, a11y_contact_phone=null, a11y_contact_email=null where id=$1`, [B])
+})
+
 test('positive path: every normal professional action still works', async () => {
   await pro(A, `update profiles set full_name='ישראל', phone='1', business_name='ב', vat_mode='exempt' where id=$1`, [A])
   const [{ id: c }] = await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'ל','1','a@b.c','כתובת') returning id`, [A])

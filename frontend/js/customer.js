@@ -22,7 +22,7 @@ async function card() {
   const w = s.current_work, nodes = [el("p", {}, el("a", { href: `tel:${s.customer.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, s.customer.phone), " · ", s.customer.address)];
   if (w) {
     const a = w.next_appointment;
-    const { parts } = await jobParts(await api(`/work-orders/${w.id}`)); // the whole current job: nothing the owner needs is hidden, only closed
+    const { parts } = await jobParts(await api(`/work-orders/${w.id}`), { cust: s.customer, again: () => guard(content, card) }); // the whole current job: nothing the owner needs is hidden, only closed
     nodes.push(el("div", { class: "card", role: "group", "aria-labelledby": "cur-h" }, el("h2", { id: "cur-h" }, "העבודה הנוכחית"),
       el("ul", { class: "receipt" }, row("עבודה", w.title), row("מצב", WO_STATUS[w.status] || w.status),
         a ? row("הפגישה הבאה", bdi(`${APPT_KIND[a.kind] || ""} ${fmtDT(a.starts_at)}`)) : row("הפגישה הבאה", "אין"),

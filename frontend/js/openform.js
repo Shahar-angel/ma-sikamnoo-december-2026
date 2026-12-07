@@ -14,7 +14,7 @@ const money = (v) => (MONEY_RE.test(v) && Number(v) > 0 ? Number(v).toFixed(2) :
 
 // Per-field re-record: the recognized text REPLACES the field. Phone and price words become digits on the server (the agent's own helpers); hidden when the browser has no recognizer.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function micFor(input, label, kind) {
+export function micFor(input, label, kind) {
   if (!SR) return null;
   const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": `הקלטה מחדש: ${label}` }, micIcon());
   let rec = null;

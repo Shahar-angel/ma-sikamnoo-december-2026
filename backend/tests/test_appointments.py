@@ -216,7 +216,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     change(client, c, "cancel")
     tok = link(client, w)
     v = view(client, tok)
-    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone"}
+    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
     ia, ib, ic = v["appointments"]
     assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline", "other_time"]
     assert ia["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"} and ib["fee"] is None

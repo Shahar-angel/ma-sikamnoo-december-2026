@@ -28,6 +28,11 @@
 <div class="opt"><input type="radio" id="vat_add" name="vat_mode" value="add" checked><label for="vat_add">עוסק מורשה: מוסיפים מע"מ למחירים</label></div>
 <div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
 </fieldset>
+<fieldset class="choices"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
+<div class="field"><label for="a11y_contact_name">שם איש הקשר</label><input id="a11y_contact_name" name="a11y_contact_name" type="text" autocomplete="off" maxlength="120" required aria-required="true"><span class="error" id="a11y_contact_name-err"></span></div>
+<div class="field"><label for="a11y_contact_phone">טלפון</label><input id="a11y_contact_phone" name="a11y_contact_phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" required aria-required="true"><span class="error" id="a11y_contact_phone-err"></span></div>
+<div class="field"><label for="a11y_contact_email">אימייל</label><input id="a11y_contact_email" name="a11y_contact_email" type="email" dir="ltr" autocomplete="off" maxlength="254" required aria-required="true"><span class="error" id="a11y_contact_email-err"></span></div>
+</fieldset>
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>

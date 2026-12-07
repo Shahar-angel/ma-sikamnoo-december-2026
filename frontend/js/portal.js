@@ -46,8 +46,10 @@ async function load(message) {
     ...v.changes.filter((c) => c.awaiting_decision).map((c) => addition(c, asked)),
     ...v.permissions.filter((p) => p.awaiting_decision).map((p) => permission(p)),
     ...(v.updates.length ? [updates(v)] : []),
-    ...(v.bill && v.bill.lines.length ? [bill(v.bill)] : []),
-    ...(visits.length || v.agreements.length || v.changes.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]));
+    ...(v.events.some((e) => e.event_type === "work_progress") ? [progress(v.events)] : []),
+    ...(v.bill && (v.bill.lines.length || v.bill.summary_text) ? [bill(v.bill)] : []),
+    ...(visits.length || v.agreements.length || v.changes.length || v.bill?.summary_text ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
+    ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   if (message) announce(message);
 }
 
@@ -128,6 +130,19 @@ function updates(v) {
       u.seen ? el("p", { class: "tag" }, "✓ ראיתם") : el("div", { class: "row" }, seen, u.question ? null : qopen), u.seen || u.question ? null : qform));
   }
   return card;
+}
+
+// notes the professional chose to show (internal ones never come from the server)
+function progress(events) {
+  return el("div", { class: "card portal-progress", role: "group", "aria-labelledby": "pg-h" }, el("h2", { id: "pg-h" }, "עדכונים מהעבודה"),
+    el("ul", { class: "list" }, ...events.filter((e) => e.event_type === "work_progress").map((e) => el("li", {}, el("span", { class: "sub" }, bdi(fmtDT(e.created_at))), el("p", {}, e.description)))));
+}
+
+// the professional's accessibility contact (the statement itself is linked in the footer)
+function a11y(prof) {
+  const { a11y_contact_name: n, a11y_contact_phone: p, a11y_contact_email: m } = prof;
+  return el("div", { class: "card portal-a11y", role: "group", "aria-labelledby": "a11y-h" }, el("h2", { id: "a11y-h" }, "נגישות"),
+    el("p", {}, "איש קשר לנגישות: ", n || "", p ? [" · ", el("a", { href: `tel:${p.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, p)] : "", m ? [" · ", el("a", { href: `mailto:${m}`, dir: "ltr" }, m)] : ""));
 }
 
 function bill(b) {
