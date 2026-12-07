@@ -315,3 +315,8 @@ Sonnet ביצע:
 - E2E: תוקן שלב הקישור לאיפוס סיסמה (השוואת הטוקן לפי הסיומת ולא לפי הקידומת המשותפת לכל JWT).
 - קבצים: frontend/js/{jobactions,jobview,job,customer,portal,profile,openform}.js, pages/profile.html, backend/app/{schemas/profile,api/profile,services/portal}.py, tests/test_mvp_finish.py, e2e.mjs, e2e_server.py (ctl past).
 - פתוח: אין בקשת "ביקור נוסף" אוטומטית, שינוי מועד בלי החלפת סוג ביקור, הקלטה אמיתית והעלאה (סבב 4). הטופס המלא מחייב איש קשר לנגישות בצד הלקוח בלבד (השרת מקבל חלקי).
+
+## [2026-12-07] build | הכנה לעלייה ל-Railway
+- `backend/serve.py`: כניסה לענן. API ודפים באותו מקור על `0.0.0.0:$PORT`, משתני סביבה בלבד, Host מותר: הדומיין של Railway ו-`ALLOWED_HOSTS`. `run_local.mount_frontend` מקבל `hosts`.
+- `Dockerfile` בשורש: מעתיק רק `backend/app` והתיקיות המוגשות של `frontend`.
+- בדיקות: `test_serve.py` + `test_run_local.py`, 35 עברו. הבנייה ב-Railway לא נבדקה עדיין.
