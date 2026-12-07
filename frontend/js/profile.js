@@ -42,6 +42,7 @@ async function load() {
   try {
     const p = await api("/profile");
     name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? "";
+    $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
@@ -63,7 +64,7 @@ form.addEventListener("submit", async (ev) => {
   if (errors.length) return;
   busy = true; $("#submit").setAttribute("aria-disabled", "true");
   try {
-    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null } });
+    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, vat_mode: $("#vat_exempt").checked ? "exempt" : "add" } });
     if (first) { location.replace("/pages/home.html"); return; }
     announce("✓ הפרטים נשמרו");
   } catch (e) {

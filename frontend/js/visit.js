@@ -3,6 +3,7 @@
 import { api } from "./api.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
+import { loadProfile, wrapText } from "./wrap.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const post = (path, body) => api(path, { method: "POST", body });
@@ -82,7 +83,7 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // Creates the customer's portal link and opens WhatsApp with a short message. Returns the wa.me link (shown too, in case the browser blocks the new tab).
 export async function sendForApproval({ woId, phone, name, appt, address }) {
   const { url } = await post(`/work-orders/${woId}/portal-link`);
-  const text = `שלום ${name}, קבענו ${VISIT_KIND[appt.kind] || "ביקור"} ב-${fmtDT(appt.starts_at)}${address ? `, ${address}` : ""}. לאישור, לבקשת מועד אחר או לדחייה: ${url}`;
+  const text = wrapText(`קבענו ${VISIT_KIND[appt.kind] || "ביקור"} ב-${fmtDT(appt.starts_at)}${address ? `, ${address}` : ""}. לאישור, לבקשת מועד אחר או לדחייה: ${url}`, name, await loadProfile());
   const link = waUrl(phone, text);
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener");

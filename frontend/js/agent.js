@@ -6,6 +6,7 @@ import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
 import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
 import { routeText } from "./route.js";
 import { openForm } from "./openform.js";
+import { loadProfile } from "./wrap.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export function micIcon() {
@@ -121,7 +122,7 @@ const KIND_LABEL = { part: "חלק", labor: "עבודה", other: "אחר" };
 export function proposeFlow(extra = {}) {
   return {
     kind: "propose", label: "מה לומר על העבודה?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר, מאה ועוד מע\"מ", ...extra,
-    ask: (t) => post("/ai/propose-work-order", { text: t }),
+    ask: async (t) => { await loadProfile(); return post("/ai/propose-work-order", { text: t }); }, // the profile (VAT default) is ready before the card
     form: (task) => openForm(task.result.data),
     describe(task) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),

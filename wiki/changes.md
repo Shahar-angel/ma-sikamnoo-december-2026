@@ -674,3 +674,30 @@
 ## [2026-12-06 17:57] dev
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 16:25] feature/vat-profile-wrap
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/notifications.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/reminders.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/reminders.py `
+- נוסף: ` backend/app/services/wrap.py `
+- עודכן: ` backend/tests/conftest.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- נוסף: ` backend/tests/test_wrap_vat.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/wrap.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261207100000_profile_vat_mode.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/log.md `

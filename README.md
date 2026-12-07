@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-538-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-545-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -245,26 +245,26 @@ pie showData
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 11 |
+| קבצי migration | 12 |
 | טבלאות במסד | 23 |
 | נקודות קצה ב-API | 73 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 446 |
-| בדיקות מסד נתונים | 92 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 452 |
+| בדיקות מסד נתונים | 93 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-07` טלפון מטקסט חופשי, מע"מ בפרופיל, הודעות עטופות בפרטי בעל המקצוע
 - `2026-12-06` דף המצב אחרי תיקוני הפתיחה
 - `2026-12-06` תיקוני פתיחה 2: טלפון, אבחון שלילי, סכומים שנפלו, מנוע, קלט מבולגן
 - `2026-12-05` יציבות E2E, ביקור בקול דרך המודל, תיקוני סקירת אבטחה
 - `2026-12-05` פתיחה עם מודל שפה (OpenAI), אישור ביקור בוואטסאפ, דף הבית
 - `2026-12-05` תיקון הערות בעל המוצר על סבב 2
-- `2026-12-04` הערות בעל המוצר על סבב 2, תיקון בביצוע
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-06
+2026-12-07
 <!-- /AUTO:updated -->
 
 ## ענפים

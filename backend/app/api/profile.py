@@ -19,7 +19,9 @@ async def get_profile(user: AuthUser = Depends(current_user), sb: Supabase = Dep
 
 @router.put("", response_model=ProfileOut)
 async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
-    data = body.model_dump()
+    data = body.model_dump(exclude_none=False)
+    if data["vat_mode"] is None:
+        del data["vat_mode"]
     rows = await sb.update("profiles", {"id": eq(user.id)}, data)  # no upsert: PATCH first, then INSERT
     # a concurrent first PUT loses the insert race with 409, which is safe to retry
     return rows[0] if rows else await sb.insert("profiles", {"id": str(user.id), **data})

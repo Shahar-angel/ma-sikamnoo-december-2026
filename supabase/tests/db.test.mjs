@@ -369,8 +369,16 @@ test('meta: authenticated has no write privilege on protected columns', async ()
   assert.deepEqual(rows.filter(r => r.t === 'work_events' && r.p === 'UPDATE'), [])
 })
 
+test('profile vat_mode: default add, only add/exempt, the owner can change it', async () => {
+  assert.equal((await pro(B, 'select vat_mode from profiles where id=$1', [B]))[0].vat_mode, 'add')
+  await denied(pro(B, `update profiles set vat_mode='other' where id=$1`, [B]), /check constraint/)
+  await pro(B, `update profiles set vat_mode='exempt' where id=$1`, [B])
+  assert.equal((await pro(B, 'select vat_mode from profiles where id=$1', [B]))[0].vat_mode, 'exempt')
+  await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
+})
+
 test('positive path: every normal professional action still works', async () => {
-  await pro(A, `update profiles set full_name='ישראל', phone='1', business_name='ב' where id=$1`, [A])
+  await pro(A, `update profiles set full_name='ישראל', phone='1', business_name='ב', vat_mode='exempt' where id=$1`, [A])
   const [{ id: c }] = await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'ל','1','a@b.c','כתובת') returning id`, [A])
   await pro(A, `update customers set full_name='ל2', phone='2', email='d@e.f', address='x' where id=$1`, [c])
   const [{ id: w }] = await pro(A, `insert into work_orders (owner_id, customer_id, title, description, address, status) values ($1,$2,'t','d','a','draft') returning id`, [A, c])

@@ -4,7 +4,7 @@
 
 | טבלה | תפקיד | הרשאות בעל מקצוע (שורות שלו, insert ו-update ברמת עמודה) |
 |---|---|---|
-| profiles | פרופיל, `id` = auth.users | select, insert, update |
+| profiles | פרופיל, `id` = auth.users; `vat_mode` (`add` = עוסק מורשה, `exempt` = עוסק פטור; ברירת מחדל `add`) קובע את ברירת המחדל של כל תיבת מע"מ | select, insert, update |
 | customers | לקוחות | select, insert, update |
 | work_orders | עבודות | select, insert, update |
 | work_agreements | הסכם בגרסאות | select, insert, update |

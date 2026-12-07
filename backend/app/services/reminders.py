@@ -10,6 +10,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 from app.core.errors import AppError
 from app.services import messaging
+from app.services.wrap import opening
 
 log = logging.getLogger("app")
 
@@ -58,20 +59,22 @@ def build_text(row: dict) -> str:
     biz, cust = clean(row.get("business_name")), clean(row.get("customer_name"))
     raw = str(row.get("professional_phone") or "").strip()
     phone = raw if _PHONE.fullmatch(raw) else ""  # anything else is left out
-    call = f" לשינוי מועד אפשר להתקשר: {phone}." if phone else ""
     k = row["kind"]
     if row["audience"] == "customer":
         if k in ("day_before", "hours_before"):
-            text = f"תזכורת מ{biz}: {kind} ב-{at}.{call}"
+            text = f"תזכורת: {kind} ב-{at}."
         elif k == "changed" and row["appointment_status"] == "confirmed":
-            text = f"המועד של {kind} עודכן ל-{at}. אין צורך באישור נוסף.{call}"
+            text = f"המועד של {kind} עודכן ל-{at}. אין צורך באישור נוסף."
         elif k == "changed":
-            text = (f"{biz}: מועד {kind} עודכן ל-{at}. אם הפגישה עדיין ממתינה לאישור, אשרו אותה בקישור שכבר קיבלתם."
-                    f"{' לשאלות: ' + phone + '.' if phone else ''}")
+            text = f"מועד {kind} עודכן ל-{at}. אם הפגישה עדיין ממתינה לאישור, אשרו אותה בקישור שכבר קיבלתם."
         elif k == "cancelled":
-            text = f"{biz}: {kind} שנקבעה ל-{at} בוטלה.{' לבירור: ' + phone + '.' if phone else ''}"
+            text = f"{kind} שנקבעה ל-{at} בוטלה."
         else:
             raise ValueError("kind")
+        # the professional's name and phone wrap every customer message; the DB row carries only the business (its name when there is none)
+        text = opening(cust or "לקוח", clean(row.get("professional_name")) or biz, biz if row.get("professional_name") else "") + " " + text
+        tail = f"\nטלפון: {phone}" if phone else ""
+        return (PREFIX + text)[:SMS_MAX - len(tail)] + tail
     else:
         who = cust or "הלקוח"
         if k in ("day_before", "hours_before"):
