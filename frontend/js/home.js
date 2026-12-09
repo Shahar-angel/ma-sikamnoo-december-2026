@@ -66,7 +66,8 @@ function newsBox() {
       known = ids; items = fresh; render();
       if (!initial && added.length) {
         announce(added.map((n) => `${n.customer_name}: ${n.text}`).join(". "));
-        if (canNotify && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name}: ${n.text}`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
+        // the system notification never carries customer-written text (it would look like it comes from the app); the page shows it
+        if (canNotify && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
       }
     } catch { /* a missed poll is fine: the next one tries again */ } finally { busy = false; }
   }

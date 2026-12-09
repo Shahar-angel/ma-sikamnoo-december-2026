@@ -1044,7 +1044,7 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   // 1. a note: empty is refused; by the mic it is internal by default
   await page.click('[id^=n-save-]'); has(await text('[id^=n-][id$=-err]'), 'יש לכתוב', 'empty note refused'); eq(await count('work_events') > 0, true, 'events exist');
   await page.evaluate(() => { window.__say = 'הדוד <b>דלף</b> מהברז'; }); await page.click('.mic-btn[aria-label*="מה היה בביקור"]');
-  await page.waitForFunction(() => document.querySelector('textarea[id^="n-"]').value.includes('הדוד')); await page.click('[id^=n-save-]');
+  await page.waitForFunction(() => document.querySelector('textarea[id^="n-"]').value.includes('הדוד')); await page.$eval('[id^=n-save-]', (b) => b.click()); // a DOM click: the error line above may vanish mid-click and move the button
   await waitText('#content', 'מה היה בביקור (פנימי): הדוד <b>דלף</b> מהברז'); has(await text('#content'), 'מה היה בביקור (פנימי): הדוד <b>דלף</b> מהברז', 'internal note, HTML as text');
   eq(await page.$$eval('#content b', (n) => n.length), 0, 'no injected elements');
   // a second visit, a note shown to the customer

@@ -851,3 +851,13 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-09 15:15] feature/flow-focus
+- עודכן: ` .claude/hooks/memory-check.mjs `
+- עודכן: ` CLAUDE.md `
+- נוסף: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
