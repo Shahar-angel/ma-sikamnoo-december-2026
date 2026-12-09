@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { msgAddition, msgCompletion, msgEstimate, msgOpened, msgReschedule, msgStarted, msgVisit, wrapText } from "../js/messages.js";
+import { fullText, msgAddition, msgCompletion, msgEstimate, msgOpened, msgReschedule, msgStarted, msgVisit, wrapText } from "../js/messages.js";
 
 const prof = { full_name: "יוסי בדוי", business_name: "אינסטלציה בדויה", phone: "050-000-0000" };
 const URL = "https://example.test/portal.html#abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
-const bill = { lines: [{ kind: "labor", description: "צינור", amount: "300.00" }], vat: { rate: "18.00", amount: "54.00" }, vat_total: "108.00", estimate_total: "354.00", total: "708.00", grand_total: "708.00", summary_text: "החלפתי צינור וברז",
-  changes: [{ basis: "approved", lines: [{ kind: "part", description: "ברז", amount: "200.00" }, { kind: "labor", description: "עבודה", amount: "100.00" }] }] };
+const bill = { lines: [{ kind: "labor", description: "צינור", amount: "300.00" }], vat: { rate: "18.00", amount: "54.00" }, vat_total: "108.00", visit_fee: { net: "100.00", vat_rate: "18.00", vat_amount: "18.00", amount: "118.00" }, estimate_total: "354.00", total: "708.00", grand_total: "708.00", summary_text: "החלפתי צינור וברז",
+  changes: [{ basis: "approved", vat_rate: "18.00", lines: [{ kind: "part", description: "ברז", amount: "200.00" }, { kind: "labor", description: "עבודה", amount: "100.00" }] }] };
 const at = "2026-12-20T08:00:00Z", at2 = "2026-12-21T10:30:00Z";
 const all = {
   opened: msgOpened({ title: "נזילה", said: "נזילה בכיור", address: "הגפן 5", visit: { kind: "diagnosis", starts_at: at }, items: [{ kind: "labor", description: "עבודה", amount: "300.00" }], total: "354.00" }),
@@ -12,6 +12,9 @@ const all = {
   estimate: msgEstimate({ items: bill.lines, vat_rate: "18.00", vat_amount: "54.00", total: "354.00" }),
   started: msgStarted({ bill }),
   addition: msgAddition({ items: [{ kind: "part", description: "ברז", amount: "200.00" }, { kind: "labor", description: "עבודה", amount: "100.00" }], gross: "354.00", vat_rate: "18.00", vat_amount: "54.00", grand_total: "708.00" }),
+  estimateVisit: msgEstimate({ items: bill.lines, vat_rate: "18.00", vat_amount: "54.00", total: "354.00", visit: { starts_at: at } }),
+  estimateNow: msgEstimate({ items: bill.lines, total: "354.00", now: true }),
+  additionApproved: msgAddition({ items: [{ kind: "part", description: "ברז", amount: "200.00" }], gross: "236.00", approved: true }),
   reschedule: msgReschedule({ kind: "work", oldAt: at, newAt: at2 }),
   completion: msgCompletion({ bill, title: "נזילה" }),
 };
@@ -39,6 +42,10 @@ assert.ok(add.includes("ברז") && add.includes("₪200") && add.includes("₪1
 assert.ok(full("reschedule").includes("המועד הקודם") && full("reschedule").includes("המועד החדש") && full("reschedule").includes("שינינו את מועד"));
 const done = full("completion");
 assert.ok(done.includes("חשבון סופי") && done.indexOf("החלפתי צינור וברז") < done.indexOf("הפירוט:") && done.includes("₪708"), "final bill, summary before the bill");
+assert.ok(done.includes("פירוט נוסף מבעל המקצוע:") && !done.includes("מה עשינו"), "the professional's words under their own heading");
+assert.ok(done.indexOf("תוספת:") > done.indexOf("צינור") && done.indexOf("תוספת:") < done.indexOf("מע\"מ 18%") && done.indexOf("מע\"מ 18%") < done.indexOf("סך הכול לתשלום: ₪708"), "base rows, תוספת, VAT, one total");
+assert.ok(done.indexOf("ביקור אבחון (חשבון נפרד):") > done.indexOf("סך הכול לתשלום") && done.includes("סך הכול לביקור ₪118") && done.includes("מע\"מ 18%: ₪18"), "the diagnosis visit is a separate bill with its own VAT");
+assert.ok(full("estimateVisit").includes("ביקור טיפול נקבע") && full("estimateNow").includes("מטפלים בזה כבר עכשיו"));
 assert.ok(done.includes("יוסי בדוי: עבורנו זו זכות לתת לך שירות. נשמח לעמוד לרשותך שוב."), "the warm closing with the name");
 for (const k of ["opened", "estimate", "addition"]) assert.ok(!full(k).includes("חשבון סופי"), `${k} is not a final bill`);
 // an empty profile never breaks the sentence

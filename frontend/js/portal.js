@@ -34,32 +34,35 @@ async function load(message) {
   }
   const prof = v.professional || {}, biz = prof.business_name || prof.full_name || "בעל המקצוע";
   const visits = v.appointments.filter((a) => a.status !== "cancelled");
-  const open = v.agreements.filter((a) => a.awaiting_decision), rest = v.agreements.filter((a) => !a.awaiting_decision);
+  const open = v.agreements.filter((a) => a.awaiting_decision);
   const asked = (what) => ask(prof, v.work_order?.title, what);
-  const decisions = [...open, ...v.changes.filter((c) => c.awaiting_decision), ...v.permissions.filter((p) => p.awaiting_decision)];
-  const needs = decisions.length > 0 || visits.some((a) => a.status === "proposed" && (a.actions || []).length);
+  const askVisit = visits.filter((a) => a.status === "proposed" && (a.actions || []).length), askAdd = v.changes.filter((c) => c.awaiting_decision), askPerm = v.permissions.filter((p) => p.awaiting_decision);
+  const curVisits = visits.filter((a) => (a.status === "proposed" && (a.actions || []).length) || a.status === "change_requested"); // the visit that is being settled, answered or not
+  const needs = open.length + askAdd.length + askPerm.length + askVisit.length > 0;
   const final = !!(v.can_feedback || v.feedback);
-  const showBill = v.bill && (hasBill(v.bill) || v.bill.summary_text);
-  const first = [ // the moment that needs the customer comes first, one card per moment
-    ...visits.filter((a) => a.status === "proposed" && (a.actions || []).length).map((a) => visit(a, v)),
-    ...open.map((a) => estimate(a, v, asked)),
-    ...(v.changes.some((c) => c.awaiting_decision) && showBill ? [bill(v.bill, final, prof, biz)] : []),
-    ...v.changes.filter((c) => c.awaiting_decision).map((c) => addition(c, asked)),
-    ...v.permissions.filter((p) => p.awaiting_decision).map((p) => permission(p))];
-  const billAt = first.length && v.changes.some((c) => c.awaiting_decision) ? [] : showBill ? [bill(v.bill, final, prof, biz)] : [];
+  const showBill = v.bill && (hasBill(v.bill) || v.bill.summary_text || v.bill.visit_fee);
+  const first = (v.customer?.full_name || "").trim().split(/\s+/)[0];
+  // ONE stage at a time, never the history: the headline, the cards of that stage, nothing older
+  let head, cards;
+  if (final) { head = "העבודה הסתיימה, תודה שבחרת בנו"; cards = [bill(v.bill, true), closing(biz, prof), feedbackCard(v)]; }
+  else if (askAdd.length) { head = "עדכון קטן בעבודה שלך"; cards = [...(showBill ? [bill(v.bill, false)] : []), ...askAdd.map((c) => addition(c, asked)), ...askPerm.map((p) => permission(p)), ...(v.updates.some((u) => !u.seen) ? [updates({ ...v, updates: v.updates.filter((u) => !u.seen) }, biz)] : [])]; }
+  else if (open.length) { head = curVisits.length ? `היי ${first || "שלום"}, תודה שפנית אלינו` : "הצעת המחיר שלך מוכנה"; cards = [...curVisits.map((a) => visit(a, v)), ...open.map((a) => estimate(a, v, asked)), ...askPerm.map((p) => permission(p))]; }
+  else if (curVisits.length || askPerm.length) { head = v.bill?.lines?.length ? "עדכון קטן בעבודה שלך" : `היי ${first || "שלום"}, תודה שפנית אלינו`; cards = [...curVisits.map((a) => visit(a, v)), ...askPerm.map((p) => permission(p)), ...(showBill ? [bill(v.bill, false)] : [])]; }
+  else {
+    const next = visits.filter((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))[0];
+    const unseen = v.updates.filter((u) => !u.seen);
+    head = next || showBill || unseen.length ? "תודה, הכול מעודכן אצלנו" : `היי ${first || "שלום"}, תודה שפנית אלינו`;
+    cards = [...(next ? [visit(next, v)] : []), ...(showBill ? [bill(v.bill, false)] : []), ...(unseen.length ? [updates({ ...v, updates: unseen }, biz)] : [])];
+  }
+  if (!final && v.events.some((e) => e.event_type === "work_progress")) cards.push(progress(v.events)); // notes the professional chose to show
+  $("#h1").textContent = head; document.title = `${head} – מה סיכמנו`;
   content.replaceChildren(
     el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("div", { class: "ph-top" }, el("h2", { id: "biz-h" }, biz), needs ? el("span", { class: "pill" }, "עכשיו תורך") : null),
       prof.business_name && prof.full_name ? el("p", {}, prof.full_name) : null,
       prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
-    ...first, ...billAt,
-    ...visits.filter((a) => !(a.status === "proposed" && (a.actions || []).length)).map((a) => visit(a, v)),
-    ...rest.filter((a) => a.status !== "approved").map((a) => estimate(a, v, asked)), // an approved estimate is part of the one bill
-    ...(v.updates.length ? [updates(v, biz)] : []),
-    ...(v.events.some((e) => e.event_type === "work_progress") ? [progress(v.events)] : []),
-    ...(final ? [closing(biz, prof)] : []),
-    ...(v.can_feedback || v.feedback ? [feedbackCard(v)] : []),
-    ...(visits.length || v.agreements.length || v.changes.length || v.bill?.summary_text ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
+    ...cards,
+    ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   if (message) announce(message);
 }
@@ -181,18 +184,17 @@ function feedbackCard(v) {
   return card;
 }
 
-// ONE bill (docs/images/4-final-bill.png): the approved lines, additions marked pending or approved, one total; the diagnosis visit apart; "מה נעשה:" at the end.
+// ONE bill: base rows, "תוספת" with its rows, VAT, one total; the diagnosis visit in its own table; the professional's words under their own heading
 function bill(b, final) {
-  return el("div", { class: "card portal-bill", role: "group", "aria-labelledby": "bill-h" }, el("h2", { id: "bill-h" }, final ? "העבודה הסתיימה" : "החשבון המעודכן"),
-    final ? el("p", { class: "mut" }, "החשבון הסופי") : null, billList(b, { customer: true, summary: true }));
+  return el("div", { class: "card portal-bill", role: "group", "aria-labelledby": "bill-h" }, el("h2", { id: "bill-h" }, final ? "החשבון הסופי" : "החשבון המעודכן"), billList(b, { customer: true, summary: true }));
 }
 
-// the end: the professional's warm closing line in his name, and a single filled "תודה"
+// the end: one filled "תודה" (the warm line is the headline)
 function closing(biz, prof) {
   const name = (prof.full_name || biz).trim();
   const thanks = el("button", { type: "button", class: "btn primary block", id: "thanks" }, "תודה");
   thanks.addEventListener("click", () => { thanks.hidden = true; announce(`תודה רבה! ${name} ישמח לעמוד לרשותך שוב`); });
-  return el("div", { class: "card portal-closing", role: "group", "aria-label": "תודה" }, el("p", { class: "closing-line" }, `${name}: עבורנו זו זכות לתת לך שירות. נשמח לעמוד לרשותך שוב.`), thanks);
+  return el("div", { class: "card portal-closing", role: "group", "aria-label": "תודה" }, thanks);
 }
 
 function visit(a, v) {

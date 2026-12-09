@@ -16,6 +16,8 @@ VERBS = {"יתבצע", "יבוצע", "אבוא", "אגיע", "נקבע", "נקב
 DAYWORDS = {"מחר", "מחרתיים", "היום", "בשעה", "שעה", "בבוקר", "בערב", "בצהריים", 'אחה"צ', "הצהריים", "אחר"}
 LABOUR = {"עבודה", "העבודה", "עבודת", "שעת", "שעות", "התקנה", "התקנת", "תיקון", "הרכבה", "פירוק", "טיפול", "ביקור"}
 OTHER = {"אחר", "שונות", "אחרים"}
+BARE = {"עבודה", "העבודה", "התקנה", "הרכבה", "פירוק", "חלק", "חלקים", "חומר", "חומרים", "ניאגרה", "ברז", "כיור", "אסלה", "צינור", "סיפון", "מקלחת", "אמבטיה"}  # a number right after one of these is its price, even with no ₪
+UNITS = {"אינץ", "אינץ'", 'ס"מ', "סמ", "מטר", "מ'", "ליטר", "ל'", "יחידות", "יחידה", "מ\"מ", "מילימטר"}
 FIXTURES = {"ניאגרה", "ברז", "כיור", "אסלה", "דוד", "צינור", "סיפון", "מקלחת", "אמבטיה", "שירותים", "ישרותים", "חלק", "חלקים", "חומר", "חומרים", "כלים"}
 PROBLEM = {"נזילה", "נזילות", "סתימה", "סתום", "סתומה", "סתומים", "תקלה", "תקלות", "עובד", "עובדת", "עובדים", "פועל", "פועלת", "להחליף", "לתקן", "להתקין",
            "לפתוח", "לבדוק", "לאטום", "שבור", "שבורה", "נשבר", "נשברה", "מטפטף", "מטפטפת", "דולף", "דולפת", "טפטוף", "פיצוץ", "התפוצץ", "עובש", "רטיבות", "חסימה",
@@ -75,6 +77,20 @@ def city_at(toks: list[str], i: int) -> int:
             if ok:
                 return len(phrase)
     return 0
+
+
+_PRICED = re.compile(r"(?<![֐-׿])(?:[והב]?)(" + "|".join(sorted(map(re.escape, LABOUR | FIXTURES | OTHER), key=len, reverse=True)) + r")\s+([0-9]{1,6})(?![0-9])")
+
+
+def split_priced(address: str | None) -> tuple[str | None, list[tuple[str, str]]]:
+    """An address is never a thing with a price: "ברז 199", "עבודה 100 הגפן 5" -> the street part stays, each "<thing> <number>" is returned as (word, amount)
+    for the caller to make an item. Used by BOTH paths (the model's output and the rules): a part word plus a number looks like a street plus a house number."""
+    if not address:
+        return address, []
+    moved = [(m.group(1), m.group(2)) for m in _PRICED.finditer(address)]
+    rest = _PRICED.sub(" ", address)
+    rest = re.sub(r"\s*,\s*(?=,|$)|^\s*,\s*", "", re.sub(r"\s+", " ", rest)).strip(" ,")
+    return rest or None, moved
 
 
 def okname(t: str) -> bool:
@@ -188,7 +204,8 @@ def parse(text: str, now: datetime | None) -> dict:
             v = a["value"]
             nxt = ts[a["end"]:a["end"] + 2]
             vat_next = bool(nxt) and (nxt[0] == 'מע"מ' or (nxt[0] in VAT_JOIN and nxt[1:2] == ['מע"מ']) or (nxt[0] == "ו" and nxt[1:2] == ["עוד"]))
-            if v is not None and (a["currency"] or vat_next) and not (a["start"] in used[li] and not vat_next and not a["currency"]):
+            bare = a["start"] > 0 and a["end"] == a["start"] + 1 and ts[a["start"] - 1] in BARE and ts[a["start"]].isascii() and ts[a["start"]].isdigit() and not ts[a["start"]].startswith("0") and len(ts[a["start"]]) <= 6 and not (nxt and nxt[0] in UNITS)
+            if v is not None and (a["currency"] or vat_next or bare) and not (a["start"] in used[li] and not vat_next and not a["currency"]):
                 if mk[a["start"]][0].isdigit() and mk[a["start"]].startswith("0") and len(mk[a["start"]]) > 1:
                     continue  # a phone part
                 amts.append((li, a["start"], a["end"], v))
@@ -248,7 +265,8 @@ def parse(text: str, now: datetime | None) -> dict:
         while j >= 0 and ts[j] in (":", "-", "–", "ב", "של", "עלות", "בסך") and j not in used[li]:
             j -= 1
         words = []
-        while j >= 0 and len(words) < 2 and j not in used[li] and okword(ts[j]) and ts[j] not in SEP:
+        thing = end == b and start == a and a > 0 and ts[a - 1] in BARE and not (b < len(ts) and ts[b] in H.CURRENCY)  # a bare "ברז 199": the one word before the number is the thing
+        while j >= 0 and len(words) < (1 if thing else 2) and j not in used[li] and okword(ts[j]) and ts[j] not in SEP:
             words.insert(0, ts[j])
             j -= 1
         if not words and end < len(ts):  # "50 ש"ח לניאגרה" / "מאה על העבודה"
@@ -367,6 +385,10 @@ def parse(text: str, now: datetime | None) -> dict:
             joined.append([li, s_, w])
         joined[-1][1] = e_
     address = ", ".join(w for _, _, w in joined[:3]) or None
+    address, moved = split_priced(address)  # the last guard: whatever the finder took, an address is never a priced thing
+    for word, amount in moved:
+        if not any(it["amount"] == money(H.Decimal(amount)) for it in items):
+            items.append({"kind": "labor" if word in LABOUR else "other" if word in OTHER else "part", "description": word, "amount": money(H.Decimal(amount)), "source": "ai_extracted"})
 
     # ---- lead name ----
     if name is None and T:

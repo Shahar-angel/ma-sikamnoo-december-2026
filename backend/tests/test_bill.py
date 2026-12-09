@@ -129,7 +129,7 @@ def test_visit_fee_is_separate_and_only_while_confirmed(client):
     assert bill(client, w)["visit_fee"] is None  # proposed: not owed yet
     confirm(client, tok, ap)
     b = same(client, w, tok)
-    assert b["visit_fee"] == {"amount": "118.00", "vat_included": True, "note": "separate"}
+    assert b["visit_fee"] == {"amount": "118.00", "net": "100.00", "vat_rate": "18.00", "vat_amount": "18.00", "vat_included": True, "note": "separate"}
     assert b["total"] == "354.00"  # never added to the agreed total
     assert post(client, f"/appointments/{ap['id']}/cancel", {"version": 2}).status_code == 200
     assert same(client, w, tok)["visit_fee"] is None

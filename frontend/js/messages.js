@@ -34,8 +34,10 @@ export const msgVisit = ({ kind, starts_at, address }) => () => ({
   body: text(`קבענו ${VISIT[kind] || "ביקור"} ב-${when(starts_at)}${address ? `, ${address}` : ""}.`), label: LABEL.visit });
 
 // an estimate went out for approval: the items and the total
-export const msgEstimate = ({ items, vat_rate, vat_amount, total, total_amount, has_unknown }) => () => ({
-  body: text("שלחנו לך הצעת מחיר:", ...itemLines(items), vatLine(vat_rate, vat_amount), `סך הכול ${sh(total ?? total_amount)}`, has_unknown ? "(חלק מהסכומים עוד לא ידועים)" : null), label: LABEL.approve });
+// visit: a treatment visit set together with the estimate; now: the professional treats it in the same visit
+export const msgEstimate = ({ items, vat_rate, vat_amount, total, total_amount, has_unknown, visit = null, now = false }) => () => ({
+  body: text("שלחנו לך הצעת מחיר:", ...itemLines(items), vatLine(vat_rate, vat_amount), `סך הכול ${sh(total ?? total_amount)}`, has_unknown ? "(חלק מהסכומים עוד לא ידועים)" : null,
+    visit ? `ביקור טיפול נקבע ל-${when(visit.starts_at)}.` : null, now ? "אנחנו מטפלים בזה כבר עכשיו, בכפוף לאישור ההצעה." : null), label: LABEL.approve });
 
 // the work started: a short summary of the approved estimate, and whether anything changed since
 export const msgStarted = ({ bill }) => () => {
@@ -55,11 +57,16 @@ export const msgAddition = ({ items, description, vat_rate, vat_amount, gross, g
 export const msgReschedule = ({ kind, oldAt, newAt, address }) => () => ({
   body: text(`שינינו את מועד ה${VISIT[kind] || "ביקור"}.`, oldAt ? `המועד הקודם: ${when(oldAt)}` : null, `המועד החדש: ${when(newAt)}${address ? `, ${address}` : ""}`, "נשמח שתאשרו את המועד החדש."), label: LABEL.answer });
 
-// the end: "חשבון סופי", the professional's summary first, the one itemised bill, a warm closing with the professional's name
+// the end: "חשבון סופי": the professional's own words first, then the one bill (base lines, "תוספת" with its lines, VAT, ONE total), the paid diagnosis visit as a separate small bill, a warm closing
 export const msgCompletion = ({ bill, title }) => (prof) => {
   const name = (prof?.full_name || prof?.business_name || "").trim();
   const adds = (bill?.changes || []).filter((c) => c.basis === "approved" || c.basis === "within_overrun");
-  return { body: text(`חשבון סופי${title ? ` - ${title}` : ""}`, bill?.summary_text ? `מה עשינו: ${bill.summary_text}` : null, "", "הפירוט:",
-    itemLines(bill?.lines), ...adds.map((c) => itemLines(c.lines)), vatLine(bill?.vat?.rate, bill?.vat_total), `סך הכול לתשלום: ${sh(bill?.total)}`, "",
+  const f = bill?.visit_fee;
+  return { body: text(`חשבון סופי${title ? ` - ${title}` : ""}`, bill?.summary_text ? ["", "פירוט נוסף מבעל המקצוע:", bill.summary_text] : null, "", "הפירוט:",
+    itemLines(bill?.lines), adds.length ? ["תוספת:", ...adds.map((c) => itemLines(c.lines))] : null, vatLine(bill?.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate, bill?.vat_total), `סך הכול לתשלום: ${sh(bill?.grand_total ?? bill?.total)}`,
+    f ? ["", "ביקור אבחון (חשבון נפרד):", `עלות ${sh(f.net)}`, vatLine(f.vat_rate, f.vat_amount), `סך הכול לביקור ${sh(f.amount)}`] : null, "",
     `${name ? `${name}: ` : ""}עבורנו זו זכות לתת לך שירות. נשמח לעמוד לרשותך שוב.`), label: LABEL.final };
 };
+
+// the whole text of a message as it is sent (greeting, body, the professional's phone, the label and the link ALONE on the last line): sendWa and the test use this one function
+export const fullText = (m, customer, prof, url) => wrapText(m.body, customer, prof, compose(m, url));

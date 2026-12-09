@@ -911,3 +911,40 @@
 
 ## [2026-12-09 19:00] feature/msg-bill
 - עודכן: ` wiki/log.md `
+
+## [2026-12-10 00:42] feature/final-fixes
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/services/bill.py `
+- עודכן: ` backend/tests/test_bill.py `
+- נוסף: ` backend/tests/test_final_fixes.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/billview.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/itemsedit.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- נוסף: ` frontend/js/menu.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/labels.test.mjs `
+- עודכן: ` frontend/tests/messages.test.mjs `
+- עודכן: ` wiki/log.md `

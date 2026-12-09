@@ -4,8 +4,8 @@ import { api } from "./api.js";
 import { micIcon } from "./agent.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
-import { compose, msgVisit } from "./messages.js";
-import { loadProfile, wrapText } from "./wrap.js";
+import { fullText, msgVisit } from "./messages.js";
+import { loadProfile } from "./wrap.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const post = (path, body) => api(path, { method: "POST", body });
@@ -44,10 +44,11 @@ function speechButton(label, onText) {
 }
 
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
-export function visitFields({ kind = null, iso = null, none = true, id = "v" } = {}) {
+export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
   const opts = [["diagnosis", VISIT_KIND.diagnosis], ["work", VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
-  const cur = kind || (none ? "none" : "diagnosis");
+  if (only) opts.splice(0, opts.length, ...opts.filter(([v]) => v === only)); // one kind only (a treatment visit): a single radio, already chosen
+  const cur = only || kind || (none ? "none" : "diagnosis");
   const fs = el("fieldset", { class: "choices" }, el("legend", {}, "ביקור"),
     ...opts.map(([v, t], i) => el("div", { class: "opt" }, el("input", { type: "radio", name: id + "-kind", id: `${id}-kind${i}`, value: v, ...(v === cur ? { checked: true } : {}) }), el("label", { for: `${id}-kind${i}` }, t))));
   const date = el("input", { id: id + "-date", name: id + "-date", type: "date", value: parts.date }), time = el("input", { id: id + "-time", name: id + "-time", type: "time", value: parts.time });
@@ -124,12 +125,11 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // Creates the customer's portal link and opens WhatsApp with a ready message. Returns the wa.me link (shown too, in case the browser blocks the new tab).
 // body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
-  const { url } = await post(`/work-orders/${woId}/portal-link`);
-  const prof = await loadProfile();
-  const m = await body(prof);
-  const link = waUrl(phone, wrapText(m.body, name, prof, compose(m, url)));
+  // the link and the profile are fetched together with the message body: the shorter the wait after the press, the likelier the browser still lets WhatsApp open
+  const [{ url }, m, prof] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile()]);
+  const link = waUrl(phone, fullText(m, name, prof, url));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
-  window.open(link, "_blank", "noopener");
+  window.open(link, "_blank", "noopener"); // with noopener the browser returns null even when it opened: a refusal cannot be seen, so the result sheet always shows the button too
   return link;
 }
 

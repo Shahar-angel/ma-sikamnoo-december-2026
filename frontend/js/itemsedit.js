@@ -1,6 +1,7 @@
 // The editable rows of an estimate or an addition: description, kind, amount; add a row, remove a row. What the AI proposed is only a first fill:
 // the professional corrects it here (or re-records / retypes above and parses again) before anything is saved or sent.
 import { el, setError } from "./dom.js";
+import { micFor } from "./openform.js";
 
 export const MONEY_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
 export const KINDS = [["part", "חלק"], ["labor", "עבודה"], ["other", "אחר"]];
@@ -16,8 +17,8 @@ export function itemsEditor(prefix, first = []) {
     const desc = el("input", { id: `${k}-desc`, type: "text", maxlength: 200, autocomplete: "off", value: it.description || "" });
     const amount = el("input", { id: `${k}-amt`, type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: it.amount ?? "" });
     const rm = el("button", { type: "button", class: "btn secondary" }, "הסרת פריט");
-    const f = (i, l) => el("div", { class: "field" }, el("label", { for: i.id }, l), i, el("span", { class: "error", id: i.id + "-err" }));
-    const box = el("fieldset", { class: "choices item-edit" }, el("legend", {}, "פריט"), f(kind, "סוג"), f(desc, "תיאור"), f(amount, "סכום ב-₪ לפני מע\"מ (ריק = עוד לא ידוע)"), rm);
+    const f = (i, l, kind) => el("div", { class: "field" }, el("label", { for: i.id }, l), i, kind ? micFor(i, l, kind) : null, el("span", { class: "error", id: i.id + "-err" }));
+    const box = el("fieldset", { class: "choices item-edit" }, el("legend", {}, "פריט"), f(kind, "סוג"), f(desc, "תיאור", "text"), f(amount, "סכום ב-₪ לפני מע\"מ (ריק = עוד לא ידוע)", "amount"), rm);
     const r = { kind, desc, amount, box }; rows.push(r); list.append(box);
     rm.addEventListener("click", () => { rows.splice(rows.indexOf(r), 1); box.remove(); addBtn.focus(); });
   };

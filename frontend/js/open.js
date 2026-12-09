@@ -6,12 +6,16 @@ import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
 import { boot, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
-import { sendForApproval, waLinkNode, waOption } from "./visit.js";
+import { sendWa, waLinkNode, waOption } from "./visit.js";
 
 const content = $("#content");
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 let draft = null;
 try { draft = JSON.parse(sessionStorage.getItem("ms.open")); } catch { draft = null; }
+const forcedId = new URLSearchParams(location.search).get("customer"); // "עבודה חדשה" from a customer's card
+if (forcedId && draft?.forced !== forcedId) draft = null;
+const same = (a, b) => !!a && !!b && a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
+const SAME_Q = "יש כבר לקוח בשם הזה: אותו לקוח (עבודה חדשה) או לקוח אחר?";
 
 
 
@@ -60,6 +64,14 @@ function step1() {
   const go = el("button", { type: "submit", class: "btn primary block", id: "go1" }, "המשך");
   const dupBox = el("div", { id: "dup-box" });
   form.append(fs, fresh, finder, dupBox, go);
+  const twins = matches.filter((m) => same(m.full_name, p.customer_name)); // the sentence names a customer that already exists: ask BEFORE anything is created
+  if (twins.length) {
+    const yes = twins.map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `same-${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}${c.address ? `, ${c.address}` : ""}`); b.addEventListener("click", () => step2({ id: c.id, label: c.full_name })); return b; });
+    const other = el("button", { type: "button", class: "btn secondary", id: "other-cust" }, "לקוח אחר");
+    const q1 = el("div", { class: "warn", id: "same-q", role: "group", "aria-labelledby": "same-t", tabindex: "-1" }, el("p", { id: "same-t" }, SAME_Q), el("div", { class: "row" }, ...yes, other));
+    other.addEventListener("click", () => { q1.remove(); const nw = fs.querySelector("#who99"); nw.checked = true; nw.dispatchEvent(new Event("change", { bubbles: true })); name.focus(); });
+    form.prepend(q1);
+  }
   content.replaceChildren(
     el("div", { class: "card ai" }, el("span", { class: "tag" }, "אושר: מה לפתוח"), said(p), fixBtn()),
     form);
@@ -95,14 +107,15 @@ function step1() {
     busy = true; go.setAttribute("aria-disabled", "true");
     try { // the same phone may be the same customer: a warning with two buttons, never a block (a family can share one number)
       dupBox.replaceChildren();
-      const dup = (await api(`/customers?${q({ q: phone.value.trim() })}`)).items;
+      const byName = (await api(`/customers?${q({ q: name.value.trim() })}`)).items.filter((c) => same(c.full_name, name.value));
+      const dup = [...byName, ...(await api(`/customers?${q({ q: phone.value.trim() })}`)).items.filter((c) => !byName.some((b) => b.id === c.id))];
       const mine = { full_name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim() };
       if (dup.length) {
-        const pickBtns = dup.slice(0, 3).map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `dup-pick${i}` }, `לבחור את ${c.full_name}`); b.addEventListener("click", () => step2({ id: c.id, label: c.full_name })); return b; });
-        const other = el("button", { type: "button", class: "btn secondary", id: "dup-new" }, "זה לקוח אחר, ליצור בכל זאת");
+        const pickBtns = dup.slice(0, 3).map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `dup-pick${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}`); b.addEventListener("click", () => step2({ id: c.id, label: c.full_name })); return b; });
+        const other = el("button", { type: "button", class: "btn secondary", id: "dup-new" }, "לקוח אחר, ליצור בכל זאת");
         other.addEventListener("click", () => step2({ fresh: mine, label: mine.full_name }));
-        dupBox.append(el("div", { class: "warn", id: "dup-warn", role: "group", "aria-labelledby": "dup-t", tabindex: "-1" }, el("p", { id: "dup-t" }, `כבר קיים לקוח עם הטלפון הזה: ${dup.map((c) => c.full_name).join(", ")}. מה לעשות?`), el("div", { class: "row" }, ...pickBtns, other)));
-        announce("כבר קיים לקוח עם הטלפון הזה. בחרו אותו, או צרו לקוח אחר בכל זאת.", { error: true });
+        dupBox.append(el("div", { class: "warn", id: "dup-warn", role: "group", "aria-labelledby": "dup-t", tabindex: "-1" }, el("p", { id: "dup-t" }, byName.length ? SAME_Q : `כבר קיים לקוח עם הטלפון הזה: ${dup.map((c) => c.full_name).join(", ")}. מה לעשות?`), el("div", { class: "row" }, ...pickBtns, other)));
+        announce(byName.length ? SAME_Q : "כבר קיים לקוח עם הטלפון הזה. בחרו אותו, או צרו לקוח אחר בכל זאת.", { error: true });
         dupBox.querySelector("#dup-warn").focus();
         return;
       }
@@ -117,12 +130,14 @@ function step2(who) {
   const visitRow = v ? el("p", {}, d ? `ביקור אבחון: ${d.local}${d.net_amount ? `, בתשלום ₪${d.net_amount}${d.add_vat ? " + מע\"מ" : ""}` : ", בלי תשלום"}` : `ביקור עבודה: ${w.local}`)
     : el("p", { class: "warn" }, "לא נקבע מועד לביקור");
   const phone = who.fresh?.phone || "";
-  const wa = waOption({ phone, hasVisit: !!v, id: "wa" });
-  if (who.id) api(`/customers/${who.id}`).then((c) => { who.phone = c.phone; wa.update(!!v, c.phone); }).catch(() => {}); // an existing customer: the phone is read from the card
+  const hasEst = (p.items || []).length > 0, can = !!v || (hasEst && !d); // with no diagnosis the estimate goes out with the opening message
+  const wa = waOption({ phone, hasVisit: can, id: "wa" });
+  const est = d && hasEst ? el("div", { class: "opt" }, el("input", { type: "checkbox", id: "send-est", name: "send-est" }), el("label", { for: "send-est" }, "לשלוח גם הצעת מחיר")) : null; // after a diagnosis the estimate waits, unless asked
+  if (who.id) api(`/customers/${who.id}`).then((c) => { who.phone = c.phone; wa.update(can, c.phone); }).catch(() => {}); // an existing customer: the phone is read from the card
   const go = el("button", { type: "submit", class: "btn primary block", id: "go2" }, "פתיחת העבודה");
   const back = el("button", { type: "button", class: "link" }, "חזרה לבחירת הלקוח");
   back.addEventListener("click", step1);
-  const form = el("form", { class: "form", novalidate: true, method: "post" }, visitRow, wa.node, go, back);
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, visitRow, est, wa.node, go, back);
   content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "לקוח"), el("p", {}, who.label), said(p)), form);
   $("#h1").textContent = d ? "ביקור אבחון" : "סיכום ופתיחה";
   go.focus();
@@ -132,7 +147,7 @@ function step2(who) {
     ev.preventDefault();
     if (busy) return;
     busy = true; go.setAttribute("aria-disabled", "true"); clearAnnounce();
-    const sendWa = wa.on;
+    const sendOut = wa.on, withEst = hasEst && (!d || !!est?.querySelector("input").checked);
     try {
       made.customer ||= who.id || (await post("/customers", who.fresh)).id;
       made.wo ||= (await post("/work-orders", { customer_id: made.customer, title: p.title || "עבודה חדשה", ...(p.description ? { description: p.description } : {}), ...(p.address || who.fresh?.address ? { address: p.address || who.fresh.address } : {}) })).id;
@@ -142,10 +157,10 @@ function step2(who) {
       if (v && !made.appt) made.appt = await post(`/work-orders/${made.wo}/appointments`, w ? { kind: "work", starts_at: w.starts_at } : { kind: "diagnosis", starts_at: d.starts_at, ...(d.net_amount ? { net_amount: d.net_amount, add_vat: d.add_vat } : {}) });
       if ((p.items || []).length && !made.estRow) { made.estRow = await post(`/work-orders/${made.wo}/agreements`, { items: p.items, add_vat: p.add_vat, is_estimate: true, terms: "הערכת מחיר שנאמרה בפתיחה. עוד לא אושרה על ידי הלקוח." }); made.est = made.estRow.id; } // a DRAFT until the visit is sent
       sessionStorage.removeItem("ms.open");
-      if (sendWa && made.appt && !made.link) {
+      if (sendOut && (made.appt || withEst) && !made.link) {
         try {
-          if (made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendForApproval({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, appt: made.appt, address: p.address || who.fresh?.address, message: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
+          if (withEst && made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
+          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);
@@ -158,7 +173,7 @@ function step2(who) {
 
 function done(made) {
   $("#h1").textContent = "העבודה נפתחה";
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, הביקור ממתין לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
+  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
     made.waError ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${made.waError}. אפשר לשלוח מכרטיס הלקוח.`) : null,
     made.appt ? null : el("p", { class: "warn" }, "לא נקבע מועד לביקור")),
     made.link ? waLinkNode(made.link) : null,
@@ -170,6 +185,9 @@ function done(made) {
 
 // started last: every const above is initialised before the first screen runs
 if (boot("open")) {
-  if (!draft || !draft.prefill) talk(content, proposeFlow()); // opened directly: start from the sentence
+  if (!draft || !draft.prefill) { // opened directly: start from the sentence; from a customer's card, that customer is already chosen
+    if (forcedId) api(`/customers/${forcedId}`).then((c) => talk(content, proposeFlow({ customer: c })), () => talk(content, proposeFlow()));
+    else talk(content, proposeFlow());
+  } else if (draft.forced && draft.matches?.[0]) step2({ id: draft.matches[0].id, label: draft.matches[0].full_name });
   else step1();
 }
