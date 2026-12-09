@@ -900,3 +900,8 @@
 - עודכן: ` frontend/tests/package.json `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-09 18:57] feature/msg-bill
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` wiki/log.md `

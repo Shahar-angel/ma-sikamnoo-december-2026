@@ -253,7 +253,7 @@ class LLMEngine:
             local = H.to_local(data["now"])
             clock = f"\n\nCurrent date and time in Israel (Asia/Jerusalem): {WEEKDAY[local.weekday()]} {local:%Y-%m-%d %H:%M}"  # after the stable part
             safe = data["text"].replace("<", "‹").replace(">", "›")
-            prev = f"<previous>\n{json.dumps(data['previous'], ensure_ascii=False)}\n</previous>\n" if data.get("previous") else ""
+            prev = f"<previous>\n{json.dumps(data['previous'], ensure_ascii=False).replace('<', '‹').replace('>', '›')}\n</previous>\n" if data.get("previous") else ""
             if task == "reschedule":  # a delay in minutes or a new date and time
                 raw = json.loads(await self._call(RESCHEDULE_SYSTEM + clock, f"<text>\n{safe}\n</text>", RESCHEDULE_SCHEMA, "reschedule"))
                 late = raw.get("delay_minutes")
