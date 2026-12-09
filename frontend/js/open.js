@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
 import { boot, q, row, bdi } from "./ui.js";
+import { msgOpened } from "./messages.js";
 import { sendForApproval, waLinkNode, waOption } from "./visit.js";
 
 const content = $("#content");
@@ -144,7 +145,7 @@ function step2(who) {
       if (sendWa && made.appt && !made.link) {
         try {
           if (made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendForApproval({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, appt: made.appt, address: p.address || who.fresh?.address, estimate: !!made.submitted });
+          made.link = await sendForApproval({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, appt: made.appt, address: p.address || who.fresh?.address, message: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);

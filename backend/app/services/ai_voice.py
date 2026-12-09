@@ -131,7 +131,7 @@ def change_enricher(sb: Supabase, wo_id: UUID):
         rate = dec(rows[0]["vat_rate"])
         agreement, changes, perms = await load_rows(sb, wo_id)
         remaining, perm_id = remaining_overrun(perms, summarize(agreement, changes, perms)["permissions"])
-        net = dec(data["net_amount"]) if data["net_amount"] else sum((dec(i["amount"]) for i in data["items"]), Decimal(0))
+        net = dec(data["net_amount"]) if data["net_amount"] else sum((dec(i["amount"]) for i in data["items"] if i["amount"] is not None), Decimal(0))
         gross = (net * (1 + rate / 100) if data["add_vat"] else net).quantize(CENT, ROUND_HALF_UP)  # rounded as the database does
         within = remaining is not None and gross <= remaining
         if within:

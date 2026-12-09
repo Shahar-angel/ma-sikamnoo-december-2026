@@ -4,18 +4,34 @@ import { api } from "./api.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { micFor } from "./openform.js";
 import { fmtDT, money } from "./ui.js";
-import { sendForApproval, sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
+import { itemsEditor, amt } from "./itemsedit.js";
+import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted } from "./messages.js";
+import { sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
 import { loadProfile, vatMode } from "./wrap.js";
 
 const post = (path, body) => api(path, { method: "POST", body });
-const MONEY_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
-const KINDS = [["part", "חלק"], ["labor", "עבודה"], ["other", "אחר"]];
-const amt = (v) => (MONEY_RE.test(v) && Number(v) > 0 ? Number(v).toFixed(2) : null);
+const billOf = (w) => api(`/work-orders/${w.id}/bill`);
 
 // a textarea with its own mic
 function talkBox(id, label, value = "") {
   const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.value = value;
   return { i, node: el("div", { class: "field" }, el("label", { for: id }, label), i, micFor(i, label, "text"), el("span", { class: "error", id: id + "-err" })) };
+}
+// A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet go to the agent with the sentence; it returns the rows after the correction.
+// Nothing is saved or sent from here: the owner still reads the rows and confirms.
+function correctionBox(id, ed, path, redraw) {
+  const t = talkBox(id, "תיקון במילים (אפשר להקליד או להקליט)");
+  const go = el("button", { type: "button", class: "btn secondary block", id: id + "-go" }, "תיקון השורות");
+  press(go, async () => {
+    if (!t.i.value.trim()) { showErrors([t.i], [{ input: t.i, message: "יש לכתוב או להקליט את התיקון" }]); return; }
+    const previous = ed.read().items.filter((i) => i.description).map((i) => ({ kind: i.kind, description: i.description, amount: i.amount === null || i.amount === undefined ? null : String(i.amount) }));
+    const task = await post(path, { text: t.i.value.trim(), previous });
+    const d = task.result?.data;
+    if (task.status !== "completed" || !d) { unclear(task); return; }
+    redraw(d);
+    announce("השורות עודכנו. בדקו אותן לפני השמירה");
+  });
+  return el("div", { class: "form" }, t.node, go);
 }
 // one press at a time; a failure is announced, the sheet stays
 function press(btn, fn) {
@@ -49,6 +65,7 @@ export function noteForm({ w, appt, kindName, saved }) {
 }
 
 // ---- estimate ----
+// Say or type the price, "פענוח" fills editable rows, the professional corrects them (or says it again and parses again), and only then saves and sends.
 export function estimateSheet({ w, cust, opener, saved }) {
   const t = talkBox("es-say", "מה מחיר העבודה? אפשר להקליט או להקליד");
   const calc = el("button", { type: "button", class: "btn primary block", id: "es-calc" }, "חישוב ההצעה");
@@ -61,63 +78,42 @@ export function estimateSheet({ w, cust, opener, saved }) {
     await loadProfile();
     const task = await post(`/work-orders/${w.id}/ai/estimate`, { text: t.i.value.trim() });
     const d = task.result?.data;
-    if (task.status !== "completed" || !d) return unclear(task);
+    if (task.status !== "completed" || !d) { unclear(task); card({ items: [], add_vat_source: "ai_inference" }); return; } // not understood: the question, and empty rows to type into
     card(d);
-    announce("ההצעה מוכנה לבדיקה");
+    announce("ההצעה מוכנה לבדיקה. אפשר לתקן כל שורה");
   });
   function card(d) {
-    const rows = [], list = el("div", { class: "items-edit" });
-    const add = (it = { kind: "part", description: "", amount: "" }) => {
-      const k = rows.length + Math.random().toString(36).slice(2, 5);
-      const kind = el("select", { id: `e${k}-kind` }, ...KINDS.map(([v, x]) => el("option", { value: v, ...(v === it.kind ? { selected: true } : {}) }, x)));
-      const desc = el("input", { id: `e${k}-desc`, type: "text", maxlength: 200, autocomplete: "off", value: it.description || "" });
-      const amount = el("input", { id: `e${k}-amt`, type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: it.amount || "" });
-      const rm = el("button", { type: "button", class: "btn secondary" }, "הסרת פריט");
-      const f = (i, l) => el("div", { class: "field" }, el("label", { for: i.id }, l), i, el("span", { class: "error", id: i.id + "-err" }));
-      const box = el("fieldset", { class: "choices item-edit" }, el("legend", {}, "פריט"), f(kind, "סוג"), f(desc, "תיאור"), f(amount, "סכום ב-₪ לפני מע\"מ (ריק = עוד לא ידוע)"), rm);
-      const r = { kind, desc, amount, box }; rows.push(r); list.append(box);
-      rm.addEventListener("click", () => { rows.splice(rows.indexOf(r), 1); box.remove(); addBtn.focus(); });
-    };
-    const addBtn = el("button", { type: "button", class: "btn secondary" }, "הוספת פריט");
-    addBtn.addEventListener("click", () => { add(); rows[rows.length - 1].desc.focus(); });
-    for (const it of d.items) add(it);
+    const ed = itemsEditor("es", d.items.length ? d.items : [{ kind: "part", description: "", amount: "" }]);
     const said = d.add_vat_source === "original";
     const vat = el("input", { type: "checkbox", id: "es-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const cap = el("input", { id: "es-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.overrun_cap || "" });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "es-wa" });
     const go = el("button", { type: "button", class: "btn primary block", id: "es-save" }, "שמירה ושליחה ללקוח");
-    out.replaceChildren(el("h3", {}, "פריטים ומחירים"), list, addBtn,
+    out.replaceChildren(ed.node, correctionBox("es-fix", ed, `/work-orders/${w.id}/ai/estimate`, (n) => card({ ...n, overrun_cap: n.overrun_cap || cap.value.trim() })),
       el("div", { class: "opt" }, vat, el("label", { for: "es-vat" }, "להוסיף מע\"מ")),
       el("div", { class: "field" }, el("label", { for: "es-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, el("span", { class: "error", id: "es-cap-err" })), wa.node, go);
     press(go, async () => {
-      const errs = [], items = [];
-      for (const r of rows) {
-        setError(r.desc, ""); setError(r.amount, "");
-        const dsc = r.desc.value.trim(), a = r.amount.value.trim().replace(",", ".");
-        if (!dsc && !a) continue;
-        if (!dsc) errs.push({ input: r.desc, message: "יש להזין תיאור לפריט" });
-        else if (a && !amt(a)) errs.push({ input: r.amount, message: "יש להזין סכום תקין, למשל 120 או 120.50" });
-        else items.push({ kind: r.kind.value, description: dsc, amount: a ? amt(a) : null });
-      }
+      const { items, errs } = ed.read();
       const c = cap.value.trim().replace(",", ".");
       setError(cap, "");
       if (c && !amt(c)) errs.push({ input: cap, message: "יש להזין סכום תקין, או להשאיר ריק" });
-      if (!items.length && !errs.length) errs.push({ input: rows[0]?.desc || addBtn, message: "יש להוסיף לפחות פריט אחד" });
-      if (errs.length) { showErrors([cap, ...rows.flatMap((r) => [r.desc, r.amount])], errs); return; }
+      if (errs.length) { showErrors([cap, ...ed.inputs()], errs); return; }
       const ag = await post(`/work-orders/${w.id}/agreements`, { items, add_vat: vat.checked, is_estimate: true, ...(c ? { overrun_cap: amt(c) } : {}), terms: "הצעת מחיר" });
       await post(`/agreements/${ag.id}/submit`, { version: ag.version });
       did = true;
       let link = null, failed = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `שלחנו לך הצעת מחיר. לאישור, לשאלה או לדחייה: ${url}` }); } catch (e) { failed = e.message; } }
+      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate(ag) }); } catch (e) { failed = e.message; } }
       out.replaceChildren(el("p", { class: "tag" }, "✓ ההצעה נשמרה והוגשה ללקוח לאישור"),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
       announce("✓ ההצעה נשמרה");
     });
+    ed.focusFirst();
   }
   return dlg;
 }
 
 // ---- an addition ----
+// The same editor as the estimate. Each press of "פענוח" proposes rows from the text; the figures (VAT, the total, the overrun that is left) come from the server when it is saved.
 export function changeSheet({ w, cust, opener, saved }) {
   const t = talkBox("ch-say", "מה התוספת ומה מחירה? אפשר להקליט או להקליד");
   const calc = el("button", { type: "button", class: "btn primary block", id: "ch-calc" }, "חישוב התוספת");
@@ -127,40 +123,48 @@ export function changeSheet({ w, cust, opener, saved }) {
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
     if (!needText(t)) return;
+    await loadProfile();
     const task = await post(`/work-orders/${w.id}/ai/change`, { text: t.i.value.trim() });
     const d = task.result?.data;
-    if (task.status !== "completed" || !d) return unclear(task);
-    const within = d.suggestion === "within_overrun" && !!d.permission_id;
-    const desc = el("input", { id: "ch-desc", type: "text", maxlength: 300, autocomplete: "off", value: d.description });
+    if (task.status !== "completed" || !d) { unclear(task); card(null); return; }
+    card(d);
+    announce("התוספת מוכנה לבדיקה. אפשר לתקן כל שורה");
+  });
+  function card(d) {
+    const first = d?.items?.length ? d.items : d?.net_amount ? [{ kind: "other", description: d.description, amount: d.net_amount }] : [{ kind: "part", description: "", amount: "" }];
+    const ed = itemsEditor("ch", first), within = d?.suggestion === "within_overrun" && !!d.permission_id;
+    const desc = el("input", { id: "ch-desc", type: "text", maxlength: 300, autocomplete: "off", value: d?.description || "" });
+    const said = d?.add_vat_source === "original";
+    const vat = el("input", { type: "checkbox", id: "ch-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "ch-wa" });
     const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
-    out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, el("span", { class: "error", id: "ch-desc-err" })),
-      el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(d.gross_total))),
-      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${d.overrun_remaining}.`
-        : "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור."), wa.node, go);
-    announce("התוספת מוכנה לבדיקה");
+    out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, el("span", { class: "error", id: "ch-desc-err" })), ed.node, correctionBox("ch-fix", ed, `/work-orders/${w.id}/ai/change`, card),
+      el("div", { class: "opt" }, vat, el("label", { for: "ch-vat" }, "להוסיף מע\"מ")),
+      d ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
+      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${d.overrun_remaining}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
+      el("p", { class: "mut" }, "שיניתם שורות? הסכום הסופי והבדיקה מול החריגה מחושבים מחדש בשמירה."), wa.node, go);
     press(go, async () => {
-      const description = desc.value.trim();
-      if (!description) { showErrors([desc], [{ input: desc, message: "יש להזין תיאור" }]); return; }
-      const money2 = d.items?.length ? { items: d.items.map(({ kind, description: x, amount }) => ({ kind, description: x, amount })) } : { net_amount: d.net_amount };
-      const ch = await post(`/work-orders/${w.id}/changes`, { description, ...money2, add_vat: d.add_vat });
+      const { items, errs } = ed.read(), description = desc.value.trim() || items.map((i) => i.description).join(", ");
+      if (!description && !errs.length) errs.push({ input: desc, message: "יש להזין תיאור" });
+      if (errs.length) { showErrors([desc, ...ed.inputs()], errs); return; }
+      if (items.some((i) => i.amount === null)) { showErrors(ed.inputs(), [{ input: ed.inputs()[1], message: "בתוספת צריך סכום לכל פריט" }]); return; }
+      const ch = await post(`/work-orders/${w.id}/changes`, { description, items, add_vat: vat.checked });
       did = true;
-      if (within) {
-        await post(`/changes/${ch.id}/apply-permission`, { permission_id: d.permission_id, version: ch.version, scope_confirmed: true });
-        let link = null, failed = null;
-        if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `עדכנו תוספת לעבודה בתוך החריגה המוסכמת (₪${d.gross_total}). אפשר לראות בקישור: ${url}` }); } catch (e) { failed = e.message; } }
-        out.replaceChildren(el("p", { class: "tag" }, "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה."),
-          failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}`) : null, link ? waLinkNode(link) : null);
-        announce("✓ התוספת נוספה"); return;
-      }
-      await post(`/changes/${ch.id}/submit`, { version: ch.version });
+      // inside the agreed overrun only when the server's own figure fits what is left (the route checks again)
+      const applied = !!d?.permission_id && d.overrun_remaining !== null && Number(ch.additional_amount) <= Number(d.overrun_remaining);
+      if (applied) await post(`/changes/${ch.id}/apply-permission`, { permission_id: d.permission_id, version: ch.version, scope_confirmed: true });
+      else await post(`/changes/${ch.id}/submit`, { version: ch.version });
       let link = null, failed = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `יש תוספת לעבודה (₪${d.gross_total}) שממתינה לאישור שלך: ${url}` }); } catch (e) { failed = e.message; } }
-      out.replaceChildren(el("p", { class: "tag" }, `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
+      if (wa.on) {
+        try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgAddition({ items: ch.items || items, description, vat_rate: ch.vat_rate, vat_amount: ch.vat_amount, gross: ch.additional_amount, grand_total: (await billOf(w)).grand_total, approved: applied })() }); } catch (e) { failed = e.message; }
+      }
+      out.replaceChildren(el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
+        el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(ch.additional_amount))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}`) : null, link ? waLinkNode(link) : null);
-      announce("✓ התוספת נשלחה ללקוח");
+      announce(applied ? "✓ התוספת נוספה" : "✓ התוספת נשלחה ללקוח");
     });
-  });
+    ed.focusFirst();
+  }
   return dlg;
 }
 
@@ -180,7 +184,7 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
     const moved = await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at: v.starts_at });
     did = true;
     let link = null, failed = null;
-    if (wa.on) { try { link = await sendForApproval({ woId: w.id, phone: cust.phone, name: cust.full_name, appt: moved, address, changed: true }); } catch (e) { failed = e.message; } }
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ kind: moved.kind, oldAt: appt.starts_at, newAt: moved.starts_at, address }) }); } catch (e) { failed = e.message; } }
     form.replaceChildren(el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
       el("p", {}, link ? "וואטסאפ נפתח עם המועד החדש לאישור הלקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ המועד שונה");
@@ -219,7 +223,7 @@ export function finishSheet({ w, cust, opener, saved }) {
       await post(`/work-orders/${w.id}/completion-summary`, { text });
       const bill = await api(`/work-orders/${w.id}/bill`);
       let link = null, failed = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `העבודה הסתיימה. הסיכום והחשבון, ואפשר גם לכתוב לנו איך היה השירות: ${url}` }); } catch (e) { failed = e.message; } }
+      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgCompletion({ bill, title: w.title }) }); } catch (e) { failed = e.message; } }
       out.replaceChildren(el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}. אפשר לשלוח את הסיכום שוב מכרטיס הלקוח.`) : null, link ? waLinkNode(link) : null);
       announce("✓ העבודה הושלמה");
@@ -240,7 +244,7 @@ export function startSheet({ w, cust, opener, saved }) {
     await api(`/work-orders/${w.id}`, { method: "PATCH", body: { status: "in_progress" } });
     did = true;
     let link = null, failed = null;
-    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `התחלנו בעבודה. אפשר לעקוב בקישור: ${url}` }); } catch (e) { failed = e.message; } }
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgStarted({ bill: await billOf(w) })() }); } catch (e) { failed = e.message; } }
     form.replaceChildren(el("p", { class: "tag" }, "✓ העבודה בביצוע"),
       el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ העבודה בביצוע");
@@ -258,5 +262,5 @@ export function resendButton({ id, text, w, cust, body }) {
   });
   return out;
 }
-export const ESTIMATE_MSG = (url) => `שלחנו לך הצעת מחיר. לאישור, לשאלה או לדחייה: ${url}`;
-export const SUMMARY_MSG = (url) => `העבודה הסתיימה. הסיכום והחשבון, ואפשר גם לכתוב לנו איך היה השירות: ${url}`;
+// the same messages again, built from the LATEST data
+export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await billOf(w), title: w.title })(prof);

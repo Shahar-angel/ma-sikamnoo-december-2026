@@ -4,8 +4,9 @@
 // Every answer is bound to the version and the view_hash that were shown. The internal note and the internal events never come from the server.
 import { ApiError, MSG, readJson, send } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
-import { APPT_KIND, bdi, fmtDT, guard, money, row } from "./ui.js";
-import { toInstant, waUrl } from "./visit.js";
+import { billList, hasBill } from "./billview.js";
+import { bdi, fmtDT, guard, money, row } from "./ui.js";
+import { VISIT_KIND, toInstant, waUrl } from "./visit.js";
 
 const token = decodeURIComponent(location.hash.slice(1));
 history.replaceState(null, "", location.pathname + location.search); // the token stays in this variable only, not in the address bar or history
@@ -13,7 +14,6 @@ const content = $("#content");
 const STATUS = { proposed: "ממתין לתשובה שלכם", confirmed: "אישרתם", declined: "דחיתם", change_requested: "ביקשתם מועד אחר", cancelled: "בוטל" };
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
 const DECIDED = { approved: "אישרתם", rejected: "דחיתם", pending: "ממתין לתשובה שלכם" };
-const BASIS = { approved: "אושר", within_overrun: "בתוך החריגה המוסכמת", rejected: "לא אושר", pending: "ממתין לאישור" };
 const BAD_LINK = "הקישור פג תוקף או אינו תקין. בקשו מבעל המקצוע קישור חדש.";
 
 async function call(path, method = "GET", body) {
@@ -36,18 +36,28 @@ async function load(message) {
   const visits = v.appointments.filter((a) => a.status !== "cancelled");
   const open = v.agreements.filter((a) => a.awaiting_decision), rest = v.agreements.filter((a) => !a.awaiting_decision);
   const asked = (what) => ask(prof, v.work_order?.title, what);
+  const decisions = [...open, ...v.changes.filter((c) => c.awaiting_decision), ...v.permissions.filter((p) => p.awaiting_decision)];
+  const needs = decisions.length > 0 || visits.some((a) => a.status === "proposed" && (a.actions || []).length);
+  const final = !!(v.can_feedback || v.feedback);
+  const showBill = v.bill && (hasBill(v.bill) || v.bill.summary_text);
+  const first = [ // the moment that needs the customer comes first, one card per moment
+    ...visits.filter((a) => a.status === "proposed" && (a.actions || []).length).map((a) => visit(a, v)),
+    ...open.map((a) => estimate(a, v, asked)),
+    ...(v.changes.some((c) => c.awaiting_decision) && showBill ? [bill(v.bill, final, prof, biz)] : []),
+    ...v.changes.filter((c) => c.awaiting_decision).map((c) => addition(c, asked)),
+    ...v.permissions.filter((p) => p.awaiting_decision).map((p) => permission(p))];
+  const billAt = first.length && v.changes.some((c) => c.awaiting_decision) ? [] : showBill ? [bill(v.bill, final, prof, biz)] : [];
   content.replaceChildren(
-    el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("h2", { id: "biz-h" }, biz),
+    el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("div", { class: "ph-top" }, el("h2", { id: "biz-h" }, biz), needs ? el("span", { class: "pill" }, "עכשיו תורך") : null),
       prof.business_name && prof.full_name ? el("p", {}, prof.full_name) : null,
       prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
-    ...visits.map((a) => visit(a, v)),
-    ...[...open, ...rest].map((a) => estimate(a, v, asked)),
-    ...v.changes.filter((c) => c.awaiting_decision).map((c) => addition(c, asked)),
-    ...v.permissions.filter((p) => p.awaiting_decision).map((p) => permission(p)),
-    ...(v.updates.length ? [updates(v)] : []),
+    ...first, ...billAt,
+    ...visits.filter((a) => !(a.status === "proposed" && (a.actions || []).length)).map((a) => visit(a, v)),
+    ...rest.filter((a) => a.status !== "approved").map((a) => estimate(a, v, asked)), // an approved estimate is part of the one bill
+    ...(v.updates.length ? [updates(v, biz)] : []),
     ...(v.events.some((e) => e.event_type === "work_progress") ? [progress(v.events)] : []),
-    ...(v.bill && (v.bill.lines.length || v.bill.summary_text) ? [bill(v.bill)] : []),
+    ...(final ? [closing(biz, prof)] : []),
     ...(v.can_feedback || v.feedback ? [feedbackCard(v)] : []),
     ...(visits.length || v.agreements.length || v.changes.length || v.bill?.summary_text ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
@@ -77,7 +87,7 @@ function decisionButtons(type, it, labels, extraNodes = []) {
     } finally { busy = false; for (const b of [ok, no]) b.removeAttribute("aria-disabled"); }
   };
   ok.addEventListener("click", () => run("approved")); no.addEventListener("click", () => run("rejected"));
-  return el("div", { class: "row" }, ok, no, ...extraNodes);
+  return el("div", { class: "actions" }, ok, no, ...extraNodes);
 }
 
 function lines(it) {
@@ -98,7 +108,7 @@ function estimate(a, v, asked) {
 
 function addition(c, asked) {
   return el("div", { class: "card portal-change", role: "group", "aria-labelledby": `c-${c.id}` }, el("h2", { id: `c-${c.id}` }, "תוספת שממתינה לאישור"),
-    el("p", {}, c.description), el("ul", { class: "receipt" }, ...(c.items ? lines(c) : []), row("תוספת", money(c.additional_amount), "total")),
+    el("p", {}, c.description), el("p", {}, "סכום התוספת כולל מע\"מ: ", money(c.additional_amount), ". הפירוט מופיע בחשבון למעלה, מסומן \"ממתין לאישור\"."),
     c.additional_time ? el("p", { class: "mut" }, "זמן נוסף: " + c.additional_time) : null,
     decisionButtons("change_request", c, ["מאשר/ת את התוספת", "לא מאשר/ת"], [asked("התוספת")]));
 }
@@ -110,12 +120,11 @@ function permission(p) {
 }
 
 // updates inside the agreed overrun: informational ("ראיתי"), never an approval; the question goes to the professional
-function updates(v) {
-  const o = v.overrun;
-  const card = el("div", { class: "card portal-updates", role: "group", "aria-labelledby": "up-h" }, el("h2", { id: "up-h" }, "עדכונים בתוך החריגה המוסכמת"),
-    o ? el("p", { class: "mut" }, `החריגה המוסכמת: עד ₪${o.maximum}. נוצלו ₪${o.used}, נשארו ₪${o.remaining}.`) : null);
+function updates(v, biz) {
+  const o = v.overrun, total = v.bill?.grand_total || v.agreed_total;
+  const wrap = el("div", { class: "updates-wrap" });
   for (const u of v.updates) {
-    const seen = el("button", { type: "button", class: "btn", id: `seen-${u.id}` }, "ראיתי");
+    const seen = el("button", { type: "button", class: "btn primary", id: `seen-${u.id}` }, "ראיתי");
     const qin = el("textarea", { id: `q-${u.id}`, name: "q", rows: 2, maxlength: 1000 }), qsend = el("button", { type: "button", class: "btn primary" }, "שליחת השאלה");
     const qform = el("div", { class: "form", hidden: true }, el("div", { class: "field" }, el("label", { for: qin.id }, "מה השאלה?"), qin, el("span", { class: "error", id: qin.id + "-err" })), qsend);
     const qopen = el("button", { type: "button", class: "btn secondary", id: `qopen-${u.id}` }, "יש לי שאלה");
@@ -126,11 +135,13 @@ function updates(v) {
     seen.addEventListener("click", () => act(`/portal/updates/${u.id}/seen`, undefined, "✓ סומן שראיתם"));
     qopen.addEventListener("click", () => { qform.hidden = !qform.hidden; if (!qform.hidden) qin.focus(); });
     qsend.addEventListener("click", () => { if (!qin.value.trim()) { showErrors([qin], [{ input: qin, message: "יש לכתוב את השאלה" }]); return; } act(`/portal/updates/${u.id}/question`, { question: qin.value.trim() }, "✓ השאלה נשלחה"); });
-    card.append(el("div", { class: "update" }, el("p", {}, `${u.description}: `, money(u.amount), " · ", bdi(fmtDT(u.created_at))),
+    wrap.append(el("div", { class: "card portal-updates", role: "group", "aria-labelledby": `up-h-${u.id}` }, el("h2", { id: `up-h-${u.id}` }, `עדכון מ${biz}`), el("p", { class: "mut" }, "לא צריך לאשר"),
+      el("ul", { class: "receipt" }, el("li", { class: "rrow addition" }, el("span", {}, u.description, el("small", { class: "sub-label" }, bdi(fmtDT(u.created_at)))), el("span", {}, "+", money(u.amount))), total ? row("סה״כ", money(total), "total") : null),
+      o ? el("p", { class: "mut" }, `החריגה המוסכמת: עד ₪${o.maximum}. נוצלו ₪${o.used}, נשארו ₪${o.remaining}.`) : null,
       u.question ? el("p", { class: "mut" }, "השאלה שלכם: " + u.question) : null,
-      u.seen ? el("p", { class: "tag" }, "✓ ראיתם") : el("div", { class: "row" }, seen, u.question ? null : qopen), u.seen || u.question ? null : qform));
+      u.seen ? el("p", { class: "tag" }, "✓ ראיתם") : el("div", { class: "actions" }, seen, u.question ? null : qopen), u.seen || u.question ? null : qform));
   }
-  return card;
+  return wrap;
 }
 
 // notes the professional chose to show (internal ones never come from the server)
@@ -170,21 +181,24 @@ function feedbackCard(v) {
   return card;
 }
 
-function bill(b) {
-  const rows = b.lines.map((l) => row(`${KIND[l.kind] || l.kind}: ${l.description}`, l.amount === null ? "עוד לא ידוע" : money(l.amount)));
-  if (b.vat) rows.push(row(`מע"מ ${b.vat.rate}%`, money(b.vat.amount)));
-  for (const c of b.changes) rows.push(row(`${c.description} (${BASIS[c.basis] || c.basis})`, c.basis === "rejected" || c.basis === "pending" ? el("span", {}, "לא נכלל: ", money(c.amount)) : money(c.amount)));
-  return el("div", { class: "card portal-bill", role: "group", "aria-labelledby": "bill-h" }, el("h2", { id: "bill-h" }, "החשבון"),
-    el("ul", { class: "receipt" }, ...rows, row("סך הכול", money(b.total), "total")),
-    b.visit_fee ? el("p", {}, "ביקור אבחון, בנפרד: ", money(b.visit_fee.amount), b.visit_fee.vat_included ? " (כולל מע\"מ)" : "") : null,
-    b.partial ? el("p", { class: "mut" }, "חלק מהסכומים עוד לא ידועים.") : null,
-    b.summary_text ? el("p", {}, b.summary_text) : null);
+// ONE bill (docs/images/4-final-bill.png): the approved lines, additions marked pending or approved, one total; the diagnosis visit apart; "מה נעשה:" at the end.
+function bill(b, final) {
+  return el("div", { class: "card portal-bill", role: "group", "aria-labelledby": "bill-h" }, el("h2", { id: "bill-h" }, final ? "העבודה הסתיימה" : "החשבון המעודכן"),
+    final ? el("p", { class: "mut" }, "החשבון הסופי") : null, billList(b, { customer: true, summary: true }));
+}
+
+// the end: the professional's warm closing line in his name, and a single filled "תודה"
+function closing(biz, prof) {
+  const name = (prof.full_name || biz).trim();
+  const thanks = el("button", { type: "button", class: "btn primary block", id: "thanks" }, "תודה");
+  thanks.addEventListener("click", () => { thanks.hidden = true; announce(`תודה רבה! ${name} ישמח לעמוד לרשותך שוב`); });
+  return el("div", { class: "card portal-closing", role: "group", "aria-label": "תודה" }, el("p", { class: "closing-line" }, `${name}: עבורנו זו זכות לתת לך שירות. נשמח לעמוד לרשותך שוב.`), thanks);
 }
 
 function visit(a, v) {
   const where = a.location || v.work_order?.address || "";
   const card = el("div", { class: "card portal-visit", role: "group", "aria-labelledby": `v-${a.id}` },
-    el("h2", { id: `v-${a.id}` }, APPT_KIND[a.kind] || "ביקור"),
+    el("h2", { id: `v-${a.id}` }, VISIT_KIND[a.kind] || "ביקור"),
     el("ul", { class: "receipt" }, el("li", { class: "rrow" }, el("span", {}, "מועד"), bdi(fmtDT(a.starts_at))), where ? el("li", { class: "rrow" }, el("span", {}, "כתובת"), el("span", {}, where)) : null,
       el("li", { class: "rrow" }, el("span", {}, "מצב"), el("span", {}, STATUS[a.status] || a.status))),
     a.requested_starts_at ? el("p", {}, "ביקשתם: ", bdi(fmtDT(a.requested_starts_at))) : null);
@@ -195,7 +209,7 @@ function visit(a, v) {
   const field = (i, t) => el("div", { class: "field" }, el("label", { for: i.id }, t), i, el("span", { class: "error", id: i.id + "-err" }));
   const send2 = el("button", { type: "button", class: "btn primary block" }, "שליחת המועד");
   const picker = el("div", { class: "form", hidden: true }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
-  card.append(el("div", { class: "row" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
+  card.append(el("div", { class: "actions" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
   let busy = false;
   const answer = async (response, extra = {}) => {
     if (busy) return;

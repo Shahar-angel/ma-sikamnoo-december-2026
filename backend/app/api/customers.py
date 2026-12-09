@@ -102,10 +102,13 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
     if await sb.select("customer_updates", {**scope, "seen_at": IS_NULL, "limit": "1"}):
         pending.append("unseen_update")
     nxt = future[0] if future else None
+    agr, chg, perms = await load_rows(sb, wo_id)
+    sm = summarize(agr, chg, perms)
     out["current_work"] = {
         "id": cur["id"], "title": cur["title"], "status": cur["status"], "pending": pending,
         "next_appointment": None if nxt is None else {k: nxt[k] for k in ("id", "starts_at", "kind", "status")},
-        "agreed_total": money(summarize(*await load_rows(sb, wo_id))["agreed_total"]),
+        "agreed_total": money(sm["agreed_total"]), "pending_total": money(sm["pending_total"]),
+        "additions": [{"description": c["description"], "amount": money(c["additional_amount"]), "status": c["status"]} for c in chg if c["status"] in (Status.approved, Status.pre_approved, Status.pending)],
     }
     return out
 

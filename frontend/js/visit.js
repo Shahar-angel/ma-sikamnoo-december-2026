@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { micIcon } from "./agent.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
+import { compose, msgVisit } from "./messages.js";
 import { loadProfile, wrapText } from "./wrap.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -121,17 +122,19 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 }
 
 // Creates the customer's portal link and opens WhatsApp with a ready message. Returns the wa.me link (shown too, in case the browser blocks the new tab).
+// body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
   const { url } = await post(`/work-orders/${woId}/portal-link`);
-  const link = waUrl(phone, wrapText(body(url), name, await loadProfile()));
+  const prof = await loadProfile();
+  const m = await body(prof);
+  const link = waUrl(phone, wrapText(m.body, name, prof, compose(m, url)));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener");
   return link;
 }
 
-// The visit (and, when the opening has an estimate, the price estimate) for the customer's approval. changed=true: the time was moved.
-export const sendForApproval = ({ woId, phone, name, appt, address, estimate = false, changed = false }) => sendWa({ woId, phone, name, body: (url) =>
-  `${changed ? `שינינו את מועד ה${VISIT_KIND[appt.kind] || "ביקור"} ל` : `קבענו ${VISIT_KIND[appt.kind] || "ביקור"} ב`}-${fmtDT(appt.starts_at)}${address ? `, ${address}` : ""}.${estimate ? " מצורפת גם הצעת מחיר." : ""} לאישור${estimate ? " הביקור וההצעה" : ""}, לבקשת מועד אחר או לדחייה: ${url}` });
+// A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
+export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address }) });
 
 export const waLinkNode = (link) => el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)");
 

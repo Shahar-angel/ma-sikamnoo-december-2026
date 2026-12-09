@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-582-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-592-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -248,19 +248,19 @@ pie showData
 | קבצי migration | 14 |
 | טבלאות במסד | 23 |
 | נקודות קצה ב-API | 77 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 487 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 497 |
 | בדיקות מסד נתונים | 95 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-09` הודעות וחשבון: ענף \`feature/msg-bill\` (המשך ה-MVP)
 - `2026-12-09` בדיקה סופית לפני ה-MVP: מדריך משתמש, הוק למדריך, סקירת אבטחה
 - `2026-12-09` מסלול מלא ומרוכז (ענף \`feature/flow-focus\`)
 - `2026-12-09` כתובת הניסיון ב-Railway עובדת
 - `2026-12-07` דף המצב: MVP הושלם והועלה לכתובת ניסיון
 - `2026-12-07` סקירת אבטחה לסבבים 3-4 ותיקונים; Railway הוקם
-- `2026-12-07` הכנה לעלייה ל-Railway
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
