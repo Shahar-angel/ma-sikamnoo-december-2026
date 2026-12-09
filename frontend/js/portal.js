@@ -37,7 +37,7 @@ async function load(message) {
   const open = v.agreements.filter((a) => a.awaiting_decision), rest = v.agreements.filter((a) => !a.awaiting_decision);
   const asked = (what) => ask(prof, v.work_order?.title, what);
   content.replaceChildren(
-    el("div", { class: "card", role: "group", "aria-labelledby": "biz-h" }, el("h2", { id: "biz-h" }, biz),
+    el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("h2", { id: "biz-h" }, biz),
       prof.business_name && prof.full_name ? el("p", {}, prof.full_name) : null,
       prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
@@ -48,6 +48,7 @@ async function load(message) {
     ...(v.updates.length ? [updates(v)] : []),
     ...(v.events.some((e) => e.event_type === "work_progress") ? [progress(v.events)] : []),
     ...(v.bill && (v.bill.lines.length || v.bill.summary_text) ? [bill(v.bill)] : []),
+    ...(v.can_feedback || v.feedback ? [feedbackCard(v)] : []),
     ...(visits.length || v.agreements.length || v.changes.length || v.bill?.summary_text ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   if (message) announce(message);
@@ -143,6 +144,30 @@ function a11y(prof) {
   const { a11y_contact_name: n, a11y_contact_phone: p, a11y_contact_email: m } = prof;
   return el("div", { class: "card portal-a11y", role: "group", "aria-labelledby": "a11y-h" }, el("h2", { id: "a11y-h" }, "נגישות"),
     el("p", {}, "איש קשר לנגישות: ", n || "", p ? [" · ", el("a", { href: `tel:${p.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, p)] : "", m ? [" · ", el("a", { href: `mailto:${m}`, dir: "ltr" }, m)] : ""));
+}
+
+// after the job: one optional free-text answer, sent once per job (the server refuses a second one); it is shown to the professional on the card and in the job file
+function feedbackCard(v) {
+  if (v.feedback) return el("div", { class: "card portal-feedback", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "איך היה השירות?"), el("p", { class: "tag" }, "✓ תודה! המשוב שלכם נשלח"), el("p", { class: "said" }, v.feedback.text));
+  const box = el("textarea", { id: "fb-text", name: "fb", rows: 4, maxlength: 1000, "aria-describedby": "fb-count fb-text-err" });
+  const count = el("p", { class: "counter", id: "fb-count" }, "עד 1000 תווים. אפשר לדלג."), send = el("button", { type: "button", class: "btn primary block", id: "fb-send" }, "שליחת המשוב");
+  const card = el("div", { class: "card portal-feedback", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "איך היה השירות?"),
+    el("div", { class: "field" }, el("label", { for: box.id }, "אפשר לכתוב כמה מילים לבעל המקצוע (לא חובה)"), box, el("span", { class: "error", id: "fb-text-err" })), count, send);
+  let busy = false;
+  box.addEventListener("input", () => { count.textContent = `${box.value.length} מתוך 1000 תווים`; });
+  send.addEventListener("click", async () => {
+    if (busy) return;
+    const text = box.value.trim();
+    if (!text) { showErrors([box], [{ input: box, message: "יש לכתוב משהו לפני השליחה" }]); return; }
+    busy = true; clearAnnounce(); send.setAttribute("aria-disabled", "true");
+    try { await call("/portal/feedback", "POST", { text }); await load("✓ תודה! המשוב נשלח"); }
+    catch (e) {
+      if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+      if (e.code === "already_sent") { await load(); announce("כבר שלחתם משוב על העבודה הזו.", { error: true }); return; }
+      announce(e.status === 409 ? "אפשר לכתוב משוב רק אחרי שהעבודה הסתיימה." : e.status === 422 ? "המשוב ארוך מדי או לא תקין. קצרו ונסו שוב." : e.message, { error: true });
+    } finally { busy = false; send.removeAttribute("aria-disabled"); }
+  });
+  return card;
 }
 
 function bill(b) {

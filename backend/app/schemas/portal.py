@@ -16,3 +16,7 @@ class DecisionIn(In):
 
 class QuestionIn(In):
     question: Block(1000)
+
+
+class FeedbackIn(In):
+    text: Block(1000)

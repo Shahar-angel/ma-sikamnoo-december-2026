@@ -107,6 +107,10 @@ def build(port: int):
             t = datetime.now(timezone.utc).replace(second=0, microsecond=0)
             a = fake.post("appointments", "user", w["owner_id"], {"owner_id": w["owner_id"], "work_order_id": value, "kind": "work", "starts_at": (t + timedelta(hours=1)).isoformat()})
             a.update(status="confirmed", starts_at=(t - timedelta(hours=2 + len([x for x in fake.tables["appointments"] if x["work_order_id"] == value]))).isoformat())
+        elif what == "expire":  # every portal link of this work order has expired a minute ago
+            for t in fake.tables["portal_tokens"]:
+                if t["work_order_id"] == value:
+                    t["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":

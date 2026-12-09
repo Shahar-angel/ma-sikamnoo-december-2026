@@ -137,7 +137,7 @@ export function changeSheet({ w, cust, opener, saved }) {
     out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, el("span", { class: "error", id: "ch-desc-err" })),
       el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(d.gross_total))),
       el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${d.overrun_remaining}.`
-        : "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור."), within ? null : wa.node, go);
+        : "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור."), wa.node, go);
     announce("התוספת מוכנה לבדיקה");
     press(go, async () => {
       const description = desc.value.trim();
@@ -147,7 +147,10 @@ export function changeSheet({ w, cust, opener, saved }) {
       did = true;
       if (within) {
         await post(`/changes/${ch.id}/apply-permission`, { permission_id: d.permission_id, version: ch.version, scope_confirmed: true });
-        out.replaceChildren(el("p", { class: "tag" }, "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה."));
+        let link = null, failed = null;
+        if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `עדכנו תוספת לעבודה בתוך החריגה המוסכמת (₪${d.gross_total}). אפשר לראות בקישור: ${url}` }); } catch (e) { failed = e.message; } }
+        out.replaceChildren(el("p", { class: "tag" }, "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה."),
+          failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}`) : null, link ? waLinkNode(link) : null);
         announce("✓ התוספת נוספה"); return;
       }
       await post(`/changes/${ch.id}/submit`, { version: ch.version });
@@ -215,12 +218,45 @@ export function finishSheet({ w, cust, opener, saved }) {
       }
       await post(`/work-orders/${w.id}/completion-summary`, { text });
       const bill = await api(`/work-orders/${w.id}/bill`);
-      let link = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `העבודה הסתיימה. הסיכום והחשבון: ${url}` }); } catch { /* the bill is on the page anyway */ } }
+      let link = null, failed = null;
+      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `העבודה הסתיימה. הסיכום והחשבון, ואפשר גם לכתוב לנו איך היה השירות: ${url}` }); } catch (e) { failed = e.message; } }
       out.replaceChildren(el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
-        link ? waLinkNode(link) : null);
+        failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}. אפשר לשלוח את הסיכום שוב מכרטיס הלקוח.`) : null, link ? waLinkNode(link) : null);
       announce("✓ העבודה הושלמה");
     });
   });
   return dlg;
 }
+
+// ---- start the work: the status becomes "בביצוע", the customer may be told ----
+export function startSheet({ w, cust, opener, saved }) {
+  const wa = waOption({ phone: cust.phone, hasVisit: true, id: "st-wa" });
+  const go = el("button", { type: "button", class: "btn primary block", id: "st-go" }, "התחלת העבודה");
+  const form = el("div", { class: "form" }, el("p", {}, "העבודה תסומן כ\"בביצוע\"."), wa.node, go);
+  const dlg = openSheet("התחלת העבודה", form, opener);
+  let did = false;
+  dlg.addEventListener("close", () => { if (did) saved(); });
+  press(go, async () => {
+    await api(`/work-orders/${w.id}`, { method: "PATCH", body: { status: "in_progress" } });
+    did = true;
+    let link = null, failed = null;
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: (url) => `התחלנו בעבודה. אפשר לעקוב בקישור: ${url}` }); } catch (e) { failed = e.message; } }
+    form.replaceChildren(el("p", { class: "tag" }, "✓ העבודה בביצוע"),
+      el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
+    announce("✓ העבודה בביצוע");
+  });
+  return dlg;
+}
+
+// ---- send the same thing again (a pending estimate, the completion summary): a button that opens WhatsApp with a fresh portal link ----
+export function resendButton({ id, text, w, cust, body }) {
+  const b = el("button", { type: "button", class: "btn secondary block", id }, text), out = el("div", { class: "form" }, b);
+  press(b, async () => {
+    const link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body });
+    out.append(waLinkNode(link));
+    announce("וואטסאפ נפתח עם הודעה ללקוח");
+  });
+  return out;
+}
+export const ESTIMATE_MSG = (url) => `שלחנו לך הצעת מחיר. לאישור, לשאלה או לדחייה: ${url}`;
+export const SUMMARY_MSG = (url) => `העבודה הסתיימה. הסיכום והחשבון, ואפשר גם לכתוב לנו איך היה השירות: ${url}`;
