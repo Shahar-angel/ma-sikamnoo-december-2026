@@ -21,4 +21,5 @@
 - `docs/PRD.md`, `docs/PHASES.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_SPEC.md`, `docs/DEPLOYMENT.md`, `docs/UX.md`, `docs/P4B_PLAN.md`
 - `backend/SPEC.md`, `frontend/SPEC.md`
 - `docs/status.html` – דף מצב לבעל המוצר
+- `docs/guide.html` – מדריך פשוט לבעל המקצוע (מתעדכן בכל שינוי מסכים; הוק `memory-check.mjs` אוכף)
 - `README.md` – חלקים מתעדכנים אוטומטית (התקדמות, מספרים, פעולות אחרונות) דרך `.githooks/update-readme.mjs`
