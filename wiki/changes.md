@@ -816,3 +816,7 @@
 ## [2026-12-07 23:08] feature/wiki-mvp
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-09 09:47] feature/status-live
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
