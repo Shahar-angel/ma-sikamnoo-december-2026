@@ -948,3 +948,6 @@
 - נוסף: ` frontend/tests/labels.test.mjs `
 - עודכן: ` frontend/tests/messages.test.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-10 00:44] feature/final-fixes
+- עודכן: ` wiki/log.md `
