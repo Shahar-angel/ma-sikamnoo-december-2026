@@ -234,3 +234,43 @@ dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgb
 @media (forced-colors:active){.st,.stages .dot{border-color:CanvasText}}
 @media print{.st{border:1px solid #000;color:#000;background:#fff}.stages::before{display:none}}
 .rrow.wrap{flex-wrap:wrap;align-items:flex-start}.rrow.wrap>:last-child{white-space:normal;text-align:end;max-width:100%}
+
+.summary-top{background:#f3f7fb;border-inline-start:4px solid #1a5fa8;padding:.5rem .75rem;margin:.5rem 0}.summary-top h3{margin:0 0 .25rem}.summary-top p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* the customer's page (docs/images): one focused card per moment, a receipt with dotted lines, buttons pinned at the bottom, a calm palette */
+.portal-hero .ph-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{background:#fff;color:var(--pri);border-radius:999px;padding:2px 14px;font-weight:800;font-size:16px}
+.portal-bill h2,.portal-estimate h2,.portal-change h2,.portal-updates h2{font-size:28px;font-weight:800;margin:0}
+.portal-bill .rrow,.portal-estimate .rrow,.portal-updates .rrow{border-bottom:2px dotted #b9b29b;align-items:flex-start}
+.portal-bill .receipt,.portal-estimate .receipt,.portal-updates .receipt{border-top:2px solid var(--ink)}
+.portal-bill .rrow.total,.portal-estimate .rrow.total,.portal-updates .rrow.total{font-size:30px;font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
+.rrow.subtotal{border-top:2px solid var(--ink);font-weight:800}
+.sub-label{display:block;font-size:15px;color:var(--mut);font-weight:400}
+.fee-line{display:flex;justify-content:space-between;gap:10px;color:var(--mut);margin:6px 0}
+.what-done{margin:6px 0}
+.actions{display:flex;gap:12px;position:sticky;bottom:0;padding:12px 0;background:var(--bg);z-index:2}
+.actions>.btn{flex:1 1 0;min-height:56px;border-radius:16px;font-size:18px}
+.closing-line{font-size:18px;margin:0}
+@media (max-width:360px){.actions{flex-wrap:wrap}.actions>.btn{flex:1 1 100%}}
+@media print{.actions{position:static}}
+
+/* the professional's side follows the concept (docs/images 1, 5, 6): white space, few elements, receipt rows, ONE primary button, small text links */
+.plain-rows{display:flex;flex-direction:column;gap:6px;border-top:2px solid var(--ink);padding-top:10px}
+.plain-rows h2{font-size:22px;margin:0}
+.plain-rows .receipt{border-top:0}
+.plain-rows .rrow{border-bottom:2px dotted #b9b29b}
+.cust-head{gap:6px}
+.cust-head .row .btn{min-height:44px;font-size:16px}
+section[aria-label="התקדמות"] .stages{opacity:.9}
+section[aria-label="התקדמות"] .stages li{font-size:13px}
+section[aria-label="התקדמות"] .stages .dot{width:26px;height:26px;font-size:13px}
+section[aria-label="התקדמות"] .stages::before{top:12px}
+.text-links{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin:8px 0}
+.text-links a{color:var(--pri);text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center;font-size:16px}
+.today-card{background:transparent;box-shadow:none;border:1px solid var(--card-line)}
+.news{padding:8px 12px}
+.news h2{font-size:17px}
+.card.ai .choices:last-child,.card.ai>.choice{position:sticky;bottom:0}
+#yes,#fix{min-height:56px;border-radius:16px;font-size:18px;font-weight:800}
+.card.ai>.choice{background:var(--aibg);padding:8px 0;z-index:2}
+.choice #yes{background:var(--pri);color:#fff}

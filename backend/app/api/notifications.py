@@ -45,9 +45,9 @@ async def create_notification(work_order_id: UUID, body: NotificationIn, request
                        {"notification_id": row["id"], "type": body.type.value})
     title = wo["title"]
     prof = (await sb.select("profiles", {"id": eq(user.id)}) or [None])[0]
-    wrapped = wrap(f"העבודה \"{title}\" הושלמה. הסיכום והפרטים בקישור:" if body.type == Kind.completion
-                   else f"בעבודה \"{title}\" יש עדכון לצפייה ולאישור בקישור:", name, prof)
-    message, _, tail = wrapped.partition("\nטלפון: ")  # the phone line closes the copied text, after the link
+    wrapped = wrap(f"העבודה \"{title}\" הושלמה. הסיכום והפרטים בקישור שלמטה." if body.type == Kind.completion
+                   else f"בעבודה \"{title}\" יש עדכון לצפייה ולאישור בקישור שלמטה.", name, prof)
+    message, _, tail = wrapped.partition("\nטלפון: ")  # the phone line comes before the link: the link is alone on the last line (WhatsApp makes it tappable)
     url = link["url"]  # shown once, here only
     return {"notification_id": row["id"], "status": row["status"], "destination": phone, "message": message, "url": url,
             "copy_text": f"{message}\n{url}" + (f"\nטלפון: {tail}" if tail else ""), "expires_at": link["expires_at"]}

@@ -3,18 +3,19 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
-import { det } from "./jobview.js";
-import { ESTIMATE_MSG, SUMMARY_MSG, changeSheet, estimateSheet, finishSheet, resendButton, rescheduleSheet, startSheet } from "./jobactions.js";
+import { billList, hasBill } from "./billview.js";
+import { det, visitBlocks } from "./jobview.js";
+import { summaryMsg, changeSheet, estimateSheet, finishSheet, resendButton, startSheet } from "./jobactions.js";
+import { msgEstimate } from "./messages.js";
 import { STAGES, stageOf } from "./stage.js";
 import { sendForApproval, visitSheet, waLinkNode, waUrl } from "./visit.js";
 import { loadProfile, wrapText } from "./wrap.js";
-import { boot, APPT_KIND, APPT_STATUS, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, money, q, row, stateTag } from "./ui.js";
+import { boot, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, liveRefresh, money, q, row, stateTag } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id") || "";
 const content = $("#content");
 const AGREEMENT = { draft: ["act", "טיוטה, עוד לא נשלחה ללקוח"], pending: ["hold", "ממתינה לתשובת הלקוח"], approved: ["ok", "הלקוח אישר"], rejected: ["act", "הלקוח דחה"] };
-const VISIT = { proposed: ["hold", "ממתינה לאישור הלקוח"], confirmed: ["ok", "הלקוח אישר"], declined: ["act", "הלקוח דחה"], change_requested: ["act", "הלקוח ביקש מועד אחר"] };
 
 const here = (view, extra = {}) => `/pages/customer.html?${q({ id, ...(view ? { view } : {}), ...extra })}`;
 
@@ -25,14 +26,12 @@ function stageLine(cur) {
     el("span", { class: "sr" }, i < cur ? " (הושלם)" : i === cur ? " (השלב הנוכחי)" : " (עוד לא)"))));
 }
 
-// the visit worth showing: the next live one, else the last one that was held
-function pickVisit(appts) {
-  const live = appts.filter((a) => a.status !== "cancelled").sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at));
-  return live.find((a) => Date.parse(a.starts_at) > Date.now()) || live.at(-1) || null;
-}
+const pickVisit = (appts) => { const live = appts.filter((a) => a.status !== "cancelled").sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at)); return live.find((a) => Date.parse(a.starts_at) > Date.now()) || live.at(-1) || null; };
 const pickEstimate = (ags) => ags.find((a) => a.status === "approved") || [...ags].filter((a) => a.status !== "superseded" && a.status !== "cancelled").sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0] || null;
 
-async function card() {
+let lastSig = "";
+// silent=true: a refresh while the page is open; it re-draws only when something the card shows has changed
+async function card(silent = false) {
   const s = await api(`/customers/${id}/summary`);
   const c = s.customer;
   $("#h1").textContent = c.full_name;
@@ -44,29 +43,42 @@ async function card() {
       chat ? el("a", { class: "btn secondary", id: "chat", href: chat, target: "_blank", rel: "noopener" }, "וואטסאפ") : null));
   const nodes = [head], w = s.current_work;
   if (!w) {
+    if (silent && JSON.stringify(s) === lastSig) return;
+    lastSig = JSON.stringify(s);
     nodes.push(stateBox("empty", "אין עבודה פעילה ללקוח הזה."));
     // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
   } else {
-    const [full, ag, ap, ev] = await Promise.all([api(`/work-orders/${w.id}`), api(`/work-orders/${w.id}/agreements?limit=5`), api(`/work-orders/${w.id}/appointments?limit=50`), api(`/work-orders/${w.id}/events?limit=100`)]);
+    const [full, ag, ap, ev, bill] = await Promise.all([api(`/work-orders/${w.id}`), api(`/work-orders/${w.id}/agreements?limit=5`), api(`/work-orders/${w.id}/appointments?limit=50`), api(`/work-orders/${w.id}/events?limit=100`), api(`/work-orders/${w.id}/bill`)]);
+    const sig = JSON.stringify([s, full.status, ag.items, ap.items, ev.items.length, bill]);
+    if (silent && sig === lastSig) return;
+    lastSig = sig;
     const stage = stageOf({ status: w.status, appts: ap.items, agreements: ag.items });
     const again = () => guard(content, card);
     const est = pickEstimate(ag.items), visit = pickVisit(ap.items);
     const upcoming = ap.items.filter((a) => a.status !== "cancelled" && Date.parse(a.starts_at) > Date.now());
     const feedback = ev.items.find((e) => e.source_reference === "feedback");
-    const rows = [];
-    if (est) { const [k, t] = AGREEMENT[est.status] || ["hold", est.status]; rows.push(el("li", { class: "rrow wrap" }, el("span", {}, est.status === "approved" ? "סכום מוסכם" : "הצעת מחיר"), el("span", {}, money(est.status === "approved" ? w.agreed_total : est.total_amount), " ", stateTag(k, t)))); }
-    if (visit) { const [k, t] = VISIT[visit.status] || ["hold", APPT_STATUS[visit.status] || visit.status]; rows.push(el("li", { class: "rrow wrap" }, el("span", {}, APPT_KIND[visit.kind] || "ביקור"), el("span", {}, bdi(fmtDT(visit.starts_at)), " ", stateTag(k, t)))); }
-    const where = el("div", { class: "card", role: "group", "aria-labelledby": "now-h" }, el("h2", { id: "now-h" }, "איפה אנחנו עכשיו"), el("p", { class: "mut" }, w.title),
-      rows.length ? el("ul", { class: "receipt" }, ...rows) : el("p", {}, stage === 3 ? "העבודה הסתיימה." : "עוד אין ביקור או הצעת מחיר."),
+    const rows = [row("מצב העבודה", WO_STATUS[w.status] || w.status)];
+    // ONE summary of the money: the estimate's state while it is not approved; then what is approved, what is pending, and the total if it is approved
+    if (est && est.status !== "approved") { const [k, t] = AGREEMENT[est.status] || ["hold", est.status]; rows.push(el("li", { class: "rrow wrap" }, el("span", {}, "הצעת מחיר"), el("span", {}, money(est.total_amount), " ", stateTag(k, t)))); }
+    if (hasBill(bill)) {
+      rows.push(el("li", { class: "rrow wrap" }, el("span", {}, "סכום מאושר"), el("span", {}, money(bill.total), " ", stateTag("ok", "הלקוח אישר"))));
+      for (const c of bill.changes.filter((x) => x.basis !== "rejected")) rows.push(el("li", { class: "rrow wrap" }, el("span", {}, `תוספת: ${c.description}`), el("span", {}, money(c.amount), " ", c.basis === "pending" ? stateTag("hold", "ממתין לאישור") : stateTag("ok", "אושר"))));
+      if (Number(bill.pending_total)) rows.push(row("סך הכול אם יאושר", money(bill.grand_total), "total"));
+    }
+    const where = el("section", { class: "plain-rows", role: "group", "aria-labelledby": "now-h" }, el("h2", { id: "now-h" }, "איפה אנחנו עכשיו"), el("p", { class: "mut" }, w.title),
+      el("ul", { class: "receipt" }, ...rows),
+      stage === 3 ? el("p", {}, "העבודה הסתיימה.") : !est && !ap.items.length ? el("p", {}, "עוד אין ביקור או הצעת מחיר.") : null,
       stage < 3 && !upcoming.length ? el("p", { class: "warn" }, "אין מועד לביקור") : null,
       w.pending.includes("unseen_update") ? el("p", {}, stateTag("hold", "עדכון שהלקוח עוד לא ראה")) : null);
-    nodes.push(el("section", { "aria-label": "התקדמות" }, stageLine(stage)), where);
+    const cust = { phone: c.phone, full_name: c.full_name, address: c.address };
+    const blocks = visitBlocks(full, ap.items, ev.items, { cust, again });
+    nodes.push(el("section", { "aria-label": "התקדמות" }, stageLine(stage)), where, ...blocks);
     if (stage === 3 && feedback) nodes.push(el("div", { class: "card", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "משוב הלקוח"), stateTag("ok", "הלקוח כתב"), el("p", { class: "said" }, feedback.description.replace(/^משוב הלקוח: /, ""))));
     else if (stage === 3) nodes.push(el("p", { class: "mut" }, "הלקוח עוד לא כתב משוב."));
     nodes.push(nextStep({ s, w: full, stage, est, visit, upcoming, again }),
-      el("a", { class: "btn primary block", id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"));
+      el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות")));
   }
-  nodes.push(el("a", { class: "btn secondary block", href: here("history") }, s.previous_count ? `פעמים קודמות (${s.previous_count})` : "פעמים קודמות"));
+  if (!w) nodes.push(el("p", { class: "text-links" }, el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות")));
   content.replaceChildren(...nodes);
 }
 
@@ -77,22 +89,19 @@ function nextStep({ s, w, stage, est, visit, upcoming, again }) {
   const out = el("div", { class: "form", role: "group", "aria-label": "מה הלאה" });
   const setVisit = () => { const b = el("button", { type: "button", class: "btn secondary block", id: "set-visit" }, "קביעת ביקור");
     b.addEventListener("click", () => visitSheet({ woId: w.id, phone: c.phone, name: c.full_name, address: c.address, opener: b, saved: again })); return b; };
-  const move = (a) => { const b = el("button", { type: "button", class: "btn secondary block", id: `move-${a.id}` }, "שינוי מועד");
-    b.addEventListener("click", () => rescheduleSheet({ w, appt: a, cust, address: w.address || c.address, opener: b, saved: again })); return b; };
   if (stage === 3) {
-    out.append(resendButton({ id: "resend-summary", text: "שליחת הסיכום ללקוח בוואטסאפ", w, cust, body: SUMMARY_MSG }));
+    out.append(resendButton({ id: "resend-summary", text: "שליחת הסיכום ללקוח בוואטסאפ", w, cust, body: summaryMsg(w) }));
     return out;
   }
   const noEstimate = !est || est.status === "draft" || est.status === "rejected";
   if (stage <= 1) {
     out.append(setVisit());
     if (noEstimate) out.append(btn("next-estimate", "הצעת מחיר", estimateSheet));
-    else if (est.status === "pending") out.append(resendButton({ id: "resend-estimate", text: "שליחה חוזרת של ההצעה", w, cust, body: ESTIMATE_MSG }));
+    else if (est.status === "pending") out.append(resendButton({ id: "resend-estimate", text: "שליחה חוזרת של ההצעה", w, cust, body: msgEstimate(est) }));
   } else {
     if (w.status !== "in_progress") out.append(btn("start-work", "התחלת העבודה", startSheet, "primary"));
     out.append(btn("next-change", "תוספת", changeSheet), btn("next-finish", "סיום", finishSheet), setVisit());
   }
-  if (visit && upcoming.includes(visit)) out.append(move(visit));
   const proposed = upcoming.find((a) => a.status === "proposed"); // any visit the customer has not answered yet can be sent again
   if (proposed) {
     const send = el("button", { type: "button", class: "btn secondary block", id: "send-wa" }, "שליחה ללקוח לאישור בוואטסאפ"), box = el("div", { class: "form" }, send);
@@ -103,6 +112,8 @@ function nextStep({ s, w, stage, est, visit, upcoming, again }) {
     });
     out.append(box);
   }
+  const first = out.querySelector(".btn.secondary:not(.link)"); // ONE big primary button for the next step; the rest stay quiet
+  if (first && !out.querySelector(".btn.primary")) first.classList.replace("secondary", "primary");
   return out;
 }
 
@@ -208,5 +219,5 @@ if (boot("customer")) {
   if (!UUID.test(id)) content.replaceChildren(stateBox("error", "הלקוח לא נמצא. חזרו לחיפוש.")); // nothing is requested with a malformed id
   else if (params.get("view") === "history") guard(content, () => history()); // no voice here: the history is read, not talked to
   else if (params.get("view") === "last_job") guard(content, lastJob);
-  else { voiceOn("customer"); guard(content, card); }
+  else { voiceOn("customer"); guard(content, card); liveRefresh(card); }
 }

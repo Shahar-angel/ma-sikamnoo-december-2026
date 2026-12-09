@@ -128,8 +128,10 @@ def test_html_and_hebrew_stay_plain_text_and_are_capped():
 
 def test_other_tasks_stay_on_the_mock_and_never_call_the_model():
     f = Fake(GOOD)
-    r = run(f, "אני מאחר ברבע שעה", task="reschedule")
-    assert r["engine"] == "mock" and not f.calls
+    r = run(f, "אני מאחר ברבע שעה", task="profile")
+    assert not f.calls
+    r = run(Fake(GOOD), "אני מאחר ברבע שעה", task="reschedule")  # model first: a reply with neither a delay nor a time asks
+    assert r["data"] is None and r["question"]  # the model understood nothing: one question
 
 
 def test_logs_never_contain_the_text_or_the_key(caplog):

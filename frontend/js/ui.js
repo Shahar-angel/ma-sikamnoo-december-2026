@@ -61,3 +61,17 @@ export function ilInstant(y, m, d, h, mi) {
   const off = dayStart(y, m, d).slice(-6);
   return new Date(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}:00${off}`).toISOString();
 }
+
+// Keeps a page current while it stays open: when the tab comes back to the front, when the page is restored from the back/forward cache, and about every 45 seconds.
+// It does nothing while a sheet is open or a field is being typed in; fn(true) should re-draw only when something changed.
+export function liveRefresh(fn, every = 45000) {
+  let busy = false;
+  const run = async () => {
+    if (busy || document.visibilityState !== "visible" || document.querySelector("dialog[open]") || document.activeElement?.matches?.("input, textarea, select")) return;
+    busy = true;
+    try { await fn(true); } catch { /* a missed refresh is fine: the next one tries again */ } finally { busy = false; }
+  };
+  document.addEventListener("visibilitychange", run);
+  addEventListener("pageshow", (e) => { if (e.persisted) run(); });
+  setInterval(run, every);
+}
