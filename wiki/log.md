@@ -330,3 +330,8 @@ Sonnet ביצע:
 - `docs/status.html`: שלב המסכים "גרסת MVP הושלמה, סקירת אבטחה עברה"; שלב העלייה "בעבודה".
 - Railway: הבנייה מה-Dockerfile עברה; השירות ממתין ל-`SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY` (בעל המוצר מזין). פריסה ידנית ב-`railway up` מ-worktree של dev, כי ל-Railway אין הרשאה לריפו ב-GitHub.
 - פתוח: בדיקה מהטלפון, סביבת production, "מאשר main".
+
+## [2026-12-09] build | כתובת הניסיון ב-Railway עובדת
+- בעל המוצר הזין את המפתחות ב-Railway (dev), הוסיף Redirect URL ב-Supabase DEV ומילא פרופיל. מפתח OpenAI חדש ל-30 יום (פג ~8.1.2027).
+- תקלה: שינוי משתנים הפעיל פריסה מהריפו (ענף ברירת המחדל, בלי Dockerfile) ונכשלה; השירות נותק מהריפו (`serviceDisconnect`), כך שהפריסות רק מ-`railway up`. האזור הועבר ל-europe-west4, קרוב ל-Supabase בפרנקפורט.
+- בדיקה: `/health` 200, דפים 200, API בלי התחברות 401. פתוח: משימה 5 (בדיקה מהטלפון), production, "מאשר main".
