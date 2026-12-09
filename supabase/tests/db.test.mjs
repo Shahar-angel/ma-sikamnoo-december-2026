@@ -2083,3 +2083,18 @@ test('search_customers: active work first, then the most recent activity, at mos
   assert.equal(rows[2].wo_id, null)
   assert.ok(rows.slice(3).every(r => r.wo_id === null))
 })
+
+// ---- flow focus: the "seen" mark on the profile, and one customer feedback per job ----
+test('flow focus: a professional marks only their own news as seen; the portal writes one feedback event per job', async () => {
+  const t = new Date().toISOString()
+  assert.equal((await pro(A, `update profiles set news_seen_at = $2 where id = $1 returning id`, [A, t])).length, 1)
+  assert.equal((await pro(B, `update profiles set news_seen_at = $2 where id = $1 returning id`, [A, t])).length, 0) // RLS: not another's profile
+  await denied(pro(A, `update profiles set full_name = full_name, created_at = now() where id = $1`, [A]), /permission denied/) // the grant is per column
+  await svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, source_reference)
+    values ($1,$2,'customer_communication','משוב הלקוח: מצוין','original','feedback')`, [A, woA])
+  await denied(svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, source_reference)
+    values ($1,$2,'customer_communication','משוב הלקוח: שוב','original','feedback')`, [A, woA]), /work_events_one_feedback|duplicate key/)
+  const mine = await pro(A, `select count(*)::int n from work_events where source_reference = 'feedback' and created_by is null`)
+  assert.equal(mine[0].n, 1)
+  assert.equal((await pro(B, `select count(*)::int n from work_events where source_reference = 'feedback'`))[0].n, 0) // never visible to another professional
+})

@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node route.test.mjs && node e2e.mjs"
+    "test": "node route.test.mjs && node stage.test.mjs && node e2e.mjs"
   }
 }

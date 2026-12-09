@@ -10,7 +10,7 @@ from uuid import UUID
 
 from app.core.errors import NOT_FOUND, UNAVAILABLE, AppError
 from app.core.ratelimit import client_ip
-from app.models.records import AppointmentStatus as AS, EventType, Kind, Status, Visibility
+from app.models.records import AppointmentStatus as AS, EventType, Kind, SourceType, Status, Visibility
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import check_future
 from app.services import audit, ics
@@ -246,7 +246,7 @@ async def portal_view(request) -> dict:
             "agreements": _items(Kind.agreement, v["agreements"], v),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),
-            "events": _events(v), "attachments": _files(v)}
+            "events": _events(v), "attachments": _files(v), **_feedback_state(v)}
 
 
 async def decide(request, body) -> dict:
@@ -272,6 +272,34 @@ async def decide(request, body) -> dict:
                               {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "version": body.version}):
         log.error("decision recorded without audit entry")  # the decision stands; needs follow-up
     return {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "recorded": True}
+
+
+# ---- feedback: one optional free-text answer per finished job, stored as a customer-authored event (created_by null) ----
+FEEDBACK_REF = "feedback"
+
+
+def _feedback_state(v: dict) -> dict:
+    ev = next((e for e in v["events"] if e["source_reference"] == FEEDBACK_REF), None)
+    done = v["wo"]["status"] in (WorkOrderStatus.completed, WorkOrderStatus.closed)
+    return {"feedback": None if ev is None else {"text": ev["description"].removeprefix(FEEDBACK_PREFIX), "created_at": ev["created_at"]},
+            "can_feedback": done and ev is None}
+
+
+FEEDBACK_PREFIX = "משוב הלקוח: "
+
+
+async def feedback(request, text: str) -> dict:
+    sv, t = await resolve(request)  # the same per-IP and per-token limits and the same single 404 as every portal call
+    v = await _load(sv, t)
+    if v["wo"]["status"] not in (WorkOrderStatus.completed, WorkOrderStatus.closed):
+        raise AppError(409, "not_completed", "אפשר לכתוב משוב רק אחרי שהעבודה הסתיימה")
+    if not _feedback_state(v)["can_feedback"]:
+        raise AppError(409, "already_sent", "כבר שלחתם משוב על העבודה הזו")
+    # the unique index work_events_one_feedback is the authority against two at once (23505, mapped to 409)
+    await sv.insert("work_events", {"owner_id": t["owner_id"], "work_order_id": t["work_order_id"], "event_type": EventType.customer_communication.value,
+                                    "description": FEEDBACK_PREFIX + text, "source_type": SourceType.original.value, "source_reference": FEEDBACK_REF})
+    await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "feedback_sent", {"length": len(text)})
+    return {"recorded": True}
 
 
 async def attachment_url(request, attachment_id: UUID) -> dict:

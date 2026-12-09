@@ -820,3 +820,34 @@
 ## [2026-12-09 09:47] feature/status-live
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-09 14:41] feature/flow-focus
+- נוסף: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_flow_focus.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/status.html `
+- נוסף: ` frontend/assets/heebo-OFL.txt `
+- נוסף: ` frontend/assets/heebo-hebrew-wght-normal.woff2 `
+- נוסף: ` frontend/assets/heebo-latin-wght-normal.woff2 `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/js/stage.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` frontend/tests/stage.test.mjs `
+- נוסף: ` supabase/migrations/20261209100000_flow_focus.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

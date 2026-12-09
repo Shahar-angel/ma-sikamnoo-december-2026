@@ -52,6 +52,9 @@
 | שיטה | נתיב | |
 |---|---|---|
 | GET | `/portal` | עבודה, הסכם, שינויים, אירועים גלויים, קבצים, בקשות ממתינות |
+| POST | `/portal/feedback` | `{text}` (עד 1000 תווים, פעם אחת לעבודה שהסתיימה; 409 `not_completed` / `already_sent`) ← `{recorded}`; `GET /portal` מחזיר גם `feedback`, `can_feedback` |
+| GET | `/customer-news` | החלטות לקוחות שטרם סומנו כנקראו (לבעל המקצוע) ← `{items:[{id, created_at, text, customer_id, customer_name, work_order_id, kind, needs_action}]}` |
+| POST | `/customer-news/seen` | `{up_to}` מסמן כנקרא עד הזמן הזה (עמודה `profiles.news_seen_at`) |
 | POST | `/portal/decisions` | `{type, id, version, decision, view_hash}` ← `{type, id, decision, recorded}` |
 | GET | `/portal/attachments/{id}/url` | `{url, expires_in}`, רק קבצים של אירוע גלוי ללקוח |
 

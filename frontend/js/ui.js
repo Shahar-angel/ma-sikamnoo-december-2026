@@ -25,6 +25,9 @@ export async function guard(box, fn) {
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const bdi = (s) => el("bdi", {}, s);
+// A status chip: a shape and words, never colour alone. kind: act (the professional must act) | ok (the customer answered) | hold (waiting for the customer)
+const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
+export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
 export const money = (v) => bdi(`₪${v}`);
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 

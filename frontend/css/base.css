@@ -1,9 +1,16 @@
 /* מה סיכמנו: tokens and shared components. Contrast pairs verified in docs/ACCESSIBILITY.md. No external fonts, no external requests. */
+@font-face{font-family:Heebo;font-weight:100 900;font-display:swap;src:url(/assets/heebo-hebrew-wght-normal.woff2) format("woff2-variations");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:Heebo;font-weight:100 900;font-display:swap;src:url(/assets/heebo-latin-wght-normal.woff2) format("woff2-variations");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{
-  --bg:#f7f5ef;--sf:#fff;--ink:#1d2730;--mut:#55606a;--pri:#0a6652;--wait:#9a4a00;--waitbg:#fff1de;
+  /* semantic status tokens: each is used with a text label and a shape, never colour alone; text pairs are AA on their own background and on white */
+  --act:#9a4a00;--actbg:#fff1de;   /* action needed by the professional: warm orange */
+  --ok:#1b6b2f;--okbg:#e6f4e9;     /* the customer responded or approved: green */
+  --hold:#4f5b66;--holdbg:#eceff1; /* waiting for the customer: neutral grey */
+  --card-line:#d3dad7;--shadow:0 1px 2px rgba(22,33,43,.07),0 2px 8px rgba(22,33,43,.04);--r:12px;
+  --bg:#f4f6f5;--sf:#fff;--ink:#16212b;--mut:#4f5b66;--pri:#0a6652;--wait:#9a4a00;--waitbg:#fff1de;
   --ai:#5b3fa0;--aibg:#f5f1fc;--err:#a3201a;--errbg:#fdecea;--line:#d8d2c0;/* --line: decoration only */ --ctl:#756f5c;/* control border, 4.60:1 */
   --ring:3px solid var(--ink);
-  font-family:Assistant,"Segoe UI",Arial,sans-serif;
+  font-family:Heebo,"Segoe UI",Arial,sans-serif;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -167,3 +174,63 @@ details.disc details.disc{border-width:1px}
 .today-card{gap:4px}
 .today-card .item{min-height:0;padding:6px 12px}
 .today-card .sub{font-size:15px}
+
+/* round 6: one calm look. Type scale: title 28 / section 20 / body 17 / small 15. 4px and 8px rhythm. One accent (--pri) for buttons and links. */
+body{font-variant-numeric:tabular-nums}
+h1{font-size:28px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700}
+.site-header{background:var(--sf);max-width:none;padding:0 max(16px,calc((100% - 640px)/2 + 16px));border-bottom:1px solid var(--card-line);margin-bottom:12px;min-height:56px}
+.brand{font-weight:800;letter-spacing:-.01em}
+main{gap:12px;padding-top:0}
+.card,details.disc,.item,fieldset.choices,.state:not(.error):not(.offline){border:1px solid var(--card-line);border-radius:var(--r);box-shadow:var(--shadow)}
+.card{padding:16px;gap:8px}
+.card.ai{border:2px dashed var(--ai)}
+.card.wait{border:1px solid var(--wait)}
+.item{padding:12px 16px}
+a.item{border-inline-start:4px solid var(--pri)}
+.btn{min-height:48px;border-radius:var(--r);border-width:2px;font-weight:700}
+.btn.primary{box-shadow:0 1px 2px rgba(22,33,43,.2)}
+.btn.secondary{background:var(--sf)}
+.field input,.field select,.field textarea{border-radius:8px}
+.rrow{border-bottom:1px solid var(--card-line)}
+.rrow.total{font-size:24px}
+.receipt{border-top:1px solid var(--ink)}
+.big{font-size:26px}
+dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgba(22,33,43,.25)}
+.mic{box-shadow:0 0 0 10px rgba(10,102,82,.14),0 6px 16px rgba(22,33,43,.2)}
+
+/* status chip: shape + words (not colour alone) */
+.st{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border-radius:999px;padding:2px 12px;min-height:28px;font-size:15px;font-weight:700;border:1px solid currentColor}
+.st>[aria-hidden]{font-size:13px}
+.st-act{color:var(--act);background:var(--actbg)}
+.st-ok{color:var(--ok);background:var(--okbg)}
+.st-hold{color:var(--hold);background:var(--holdbg)}
+.card.st-border-act{border-inline-start:5px solid var(--act)}
+.card.st-border-ok{border-inline-start:5px solid var(--ok)}
+.card.st-border-hold{border-inline-start:5px solid var(--hold)}
+
+/* the stage line: a thin line through four circles; done = check, current = filled with the accent, future = hollow */
+.stages{list-style:none;margin:0;padding:0;display:flex;justify-content:space-between;position:relative}
+.stages::before{content:"";position:absolute;top:15px;inset-inline:12.5%;height:2px;background:var(--card-line)}
+.stages li{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:14px;line-height:1.25;position:relative;color:var(--mut)}
+.stages .dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sf);border:2px solid var(--ctl);font-weight:800;font-size:15px;color:var(--mut)}
+.stages .done .dot{background:var(--pri);border-color:var(--pri);color:#fff}
+.stages [aria-current=step] .dot{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:0 0 0 4px rgba(10,102,82,.18)}
+.stages [aria-current=step]{color:var(--ink);font-weight:800}
+.stages .done{color:var(--ink)}
+.stages .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* customer header, news box, portal hero, feedback */
+.cust-head{display:flex;flex-direction:column;gap:8px}
+.cust-head .row .btn{flex:1 1 120px}
+.news .item{border-inline-start-width:4px}
+.news-actions{display:flex;flex-wrap:wrap;gap:8px}
+.portal-hero{background:var(--pri);color:#fff;border:0;box-shadow:var(--shadow)}
+.portal-hero h2{font-size:24px;font-weight:800}
+.portal-hero a{color:#fff;font-weight:700}
+.portal-hero .mut{color:#fff}
+.portal-feedback textarea{min-height:96px;width:100%;border:2px solid var(--ink);border-radius:8px;padding:8px 10px;font-size:18px;background:var(--sf)}
+.counter{font-size:15px;color:var(--mut)}
+@media (forced-colors:active){.st,.stages .dot{border-color:CanvasText}}
+@media print{.st{border:1px solid #000;color:#000;background:#fff}.stages::before{display:none}}
+.rrow.wrap{flex-wrap:wrap;align-items:flex-start}.rrow.wrap>:last-child{white-space:normal;text-align:end;max-width:100%}
