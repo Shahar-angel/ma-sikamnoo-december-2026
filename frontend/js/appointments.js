@@ -95,7 +95,7 @@ function cancelSheet(a, opener) {
   no.focus();
 }
 
-const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
+const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני", response: "תשובת הלקוח", changed: "שינוי מועד", cancelled: "ביטול" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
 const R_STATUS = { pending: "ממתינה", sent: "נשלחה", failed: "נכשלה", cancelled: "בוטלה", skipped: "דולגה" };
 async function remindersSheet(a, opener) {
   const body = el("div", { class: "form" }, stateBox("loading", "טוענים…"));

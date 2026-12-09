@@ -66,11 +66,12 @@ export function noteForm({ w, appt, kindName, saved }) {
 
 // ---- estimate ----
 // Say or type the price, "פענוח" fills editable rows, the professional corrects them (or says it again and parses again), and only then saves and sends.
-export function estimateSheet({ w, cust, opener, saved }) {
+// mode: "visit" = a treatment visit is set together with the estimate; "now" = the diagnosis visit is the treatment (the work is in progress) and the estimate asks for approval
+export function estimateSheet({ w, cust, opener, saved, mode = null }) {
   const t = talkBox("es-say", "מה מחיר העבודה? אפשר להקליט או להקליד");
   const calc = el("button", { type: "button", class: "btn primary block", id: "es-calc" }, "חישוב ההצעה");
   const out = el("div", {});
-  const dlg = openSheet("הצעת מחיר", el("div", { class: "form" }, t.node, calc, out), opener);
+  const dlg = openSheet(mode === "visit" ? "ביקור טיפול והצעת מחיר" : mode === "now" ? "מטפל עכשיו" : "הצעת מחיר", el("div", { class: "form" }, t.node, calc, out), opener);
   let did = false;
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
@@ -88,21 +89,26 @@ export function estimateSheet({ w, cust, opener, saved }) {
     const vat = el("input", { type: "checkbox", id: "es-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const cap = el("input", { id: "es-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.overrun_cap || "" });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "es-wa" });
+    const vf = mode === "visit" ? visitFields({ none: false, id: "tv", only: "work" }) : null;
     const go = el("button", { type: "button", class: "btn primary block", id: "es-save" }, "שמירה ושליחה ללקוח");
     out.replaceChildren(ed.node, correctionBox("es-fix", ed, `/work-orders/${w.id}/ai/estimate`, (n) => card({ ...n, overrun_cap: n.overrun_cap || cap.value.trim() })),
       el("div", { class: "opt" }, vat, el("label", { for: "es-vat" }, "להוסיף מע\"מ")),
-      el("div", { class: "field" }, el("label", { for: "es-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, el("span", { class: "error", id: "es-cap-err" })), wa.node, go);
+      el("div", { class: "field" }, el("label", { for: "es-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, micFor(cap, "חריגה מוסכמת", "amount"), el("span", { class: "error", id: "es-cap-err" })), vf?.node, wa.node, go);
     press(go, async () => {
       const { items, errs } = ed.read();
       const c = cap.value.trim().replace(",", ".");
       setError(cap, "");
       if (c && !amt(c)) errs.push({ input: cap, message: "יש להזין סכום תקין, או להשאיר ריק" });
       if (errs.length) { showErrors([cap, ...ed.inputs()], errs); return; }
+      const v = vf ? vf.read() : null;
+      if (vf && (!v || !v.kind)) { if (v) showErrors([document.getElementById("tv-date")], [{ input: document.getElementById("tv-date"), message: "יש להזין תאריך ושעה לביקור הטיפול" }]); return; }
       const ag = await post(`/work-orders/${w.id}/agreements`, { items, add_vat: vat.checked, is_estimate: true, ...(c ? { overrun_cap: amt(c) } : {}), terms: "הצעת מחיר" });
       await post(`/agreements/${ag.id}/submit`, { version: ag.version });
       did = true;
+      const visit = v ? await post(`/work-orders/${w.id}/appointments`, { kind: "work", starts_at: v.starts_at }) : null;
+      if (mode === "now") await api(`/work-orders/${w.id}`, { method: "PATCH", body: { status: "in_progress" } });
       let link = null, failed = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate(ag) }); } catch (e) { failed = e.message; } }
+      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate({ ...ag, visit, now: mode === "now" }) }); } catch (e) { failed = e.message; } }
       out.replaceChildren(el("p", { class: "tag" }, "✓ ההצעה נשמרה והוגשה ללקוח לאישור"),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
       announce("✓ ההצעה נשמרה");
@@ -138,7 +144,7 @@ export function changeSheet({ w, cust, opener, saved }) {
     const vat = el("input", { type: "checkbox", id: "ch-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "ch-wa" });
     const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
-    out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, el("span", { class: "error", id: "ch-desc-err" })), ed.node, correctionBox("ch-fix", ed, `/work-orders/${w.id}/ai/change`, card),
+    out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, micFor(desc, "תיאור התוספת", "text"), el("span", { class: "error", id: "ch-desc-err" })), ed.node, correctionBox("ch-fix", ed, `/work-orders/${w.id}/ai/change`, card),
       el("div", { class: "opt" }, vat, el("label", { for: "ch-vat" }, "להוסיף מע\"מ")),
       d ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
       el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${d.overrun_remaining}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
@@ -264,3 +270,11 @@ export function resendButton({ id, text, w, cust, body }) {
 }
 // the same messages again, built from the LATEST data
 export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await billOf(w), title: w.title })(prof);
+
+// after a diagnosis visit: the two ways on. Shown while there is a diagnosis visit, no treatment visit yet and the work has not started.
+export function treatButtons({ w, cust, appts, again }) {
+  const live = appts.filter((a) => a.status !== "cancelled" && a.status !== "declined");
+  if (!live.some((a) => a.kind === "diagnosis") || live.some((a) => a.kind === "work") || w.status === "in_progress") return [];
+  const b = (id, text, mode, cls) => { const x = el("button", { type: "button", class: `btn ${cls} block noprint`, id }, text); x.addEventListener("click", () => estimateSheet({ w, cust, opener: x, saved: again, mode })); return x; };
+  return [b("next-visit-estimate", "קביעת ביקור טיפול + הצעת מחיר", "visit", "primary"), b("treat-now", "מטפל עכשיו", "now", "secondary")];
+}

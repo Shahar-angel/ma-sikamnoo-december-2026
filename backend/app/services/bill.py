@@ -30,6 +30,15 @@ def change_row(c: dict) -> dict:
             "decided_at": None if c["status"] == Status.pending else c["updated_at"]}
 
 
+def fee_row(a: dict) -> dict:
+    """The paid diagnosis visit as its own small bill: net, VAT and total (never added to the job's total). The VAT is read from the row's own
+    figures (fee_total minus net), so a fee whose VAT flag was lost on the way in is still shown with what the database charged."""
+    net = d(a["net_amount"]) if a.get("net_amount") is not None else d(a["fee_total"])
+    vat = d(a["fee_total"]) - net
+    return {"amount": money(a["fee_total"]), "net": money(net), "vat_rate": opt(a.get("vat_rate")) if vat else None, "vat_amount": money(vat) if vat else None,
+            "vat_included": bool(vat), "note": "separate"}
+
+
 def build(agreements: list[dict], changes: list[dict], appointments: list[dict], events: list[dict]) -> dict:
     agr = next((a for a in agreements if a["status"] == Status.approved), None)
     changes = [c for c in changes if c["status"] in BILLED]
@@ -52,7 +61,7 @@ def build(agreements: list[dict], changes: list[dict], appointments: list[dict],
         "pending_total": money(sm["pending_total"]),  # additions waiting for the customer
         "grand_total": money(sm["agreed_total"] + sm["pending_total"]),  # approved + pending: the one updated figure, never counted twice
         "vat_total": money((d(agr["vat_amount"]) if agr and agr.get("add_vat") else 0) + sum((d(c.get("vat_amount") or 0) for c in changes if c["status"] != Status.rejected), 0)),
-        "visit_fee": None if fee is None else {"amount": money(fee["fee_total"]), "vat_included": bool(fee.get("add_vat")), "note": "separate"},
+        "visit_fee": None if fee is None else fee_row(fee),
         "summary_text": done["description"] if done else None,
         "partial": bool(agr and agr.get("has_unknown")),
     }

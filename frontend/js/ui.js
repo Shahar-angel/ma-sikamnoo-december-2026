@@ -1,9 +1,11 @@
 // Shared page helpers: guard, formatting (display only: every amount arrives from the server as a string and is shown as it is), Israel-time days.
 import { goLogin, requireSession, signOut } from "./auth.js";
 import { $, el, focusHeading, stateBox } from "./dom.js";
+import { initMenu } from "./menu.js";
 
 export function boot(name) {
   if (!requireSession(name)) return false;
+  initMenu();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
   return true;

@@ -10,27 +10,37 @@ const dm = (iso) => { const t = ilDate(new Date(iso)); return `${t.d}.${t.m}`; }
 const sub = (text) => el("small", { class: "sub-label" }, text);
 
 // customer=true: the words are the customer's ("אישרת"), else the professional's ("אושר")
+// The job's table: the base rows; "תוספת" and, under it, each addition's rows (bold, in the addition colour); ONE VAT line; ONE total for the whole job.
 export function billRows(bill, { customer = false } = {}) {
   const rows = bill.lines.map(line);
-  if (bill.vat) rows.push(row(`מע"מ ${bill.vat.rate}%`, money(bill.vat.amount)));
   const adds = bill.changes.filter((c) => c.basis !== "rejected");
-  if (adds.length && bill.lines.length) rows.push(row(customer ? "הערכה שאישרת" : "הערכה שאושרה", money(bill.estimate_total), "subtotal"));
-  for (const c of bill.changes) {
-    if (c.basis === "rejected") { rows.push(row(`${c.description} (לא אושרה, לא נכללת)`, el("span", {}, "לא נכלל: ", money(c.amount)))); continue; }
-    const why = c.basis === "pending" ? "ממתין לאישור" : c.basis === "within_overrun" ? "בתוך החריגה" : `${customer ? "אישרת" : "אושר"}${c.decided_at ? ` ב-${dm(c.decided_at)}` : ""}`;
-    rows.push(el("li", { class: "rrow addition" }, el("span", {}, c.description, sub(why)), el("span", {}, "+", money(c.amount))));
+  if (adds.length) {
+    const wait = adds.some((c) => c.basis === "pending");
+    rows.push(el("li", { class: "rrow addition addition-head" }, el("span", {}, "תוספת", wait ? sub("ממתין לאישור") : null), el("span", {})));
+    for (const c of adds) {
+      const why = c.basis === "pending" ? "ממתין לאישור" : c.basis === "within_overrun" ? "בתוך החריגה" : `${customer ? "אישרת" : "אושר"}${c.decided_at ? ` ב-${dm(c.decided_at)}` : ""}`;
+      for (const [n, l] of (c.lines?.length ? c.lines : [{ kind: "other", description: c.description, amount: c.amount }]).entries())
+        rows.push(el("li", { class: "rrow addition" }, el("span", {}, `${KIND[l.kind] || l.kind}: ${l.description}`, n ? null : sub(why)), el("span", {}, "+", l.amount === null ? "עוד לא ידוע" : money(l.amount))));
+    }
   }
-  if (Number(bill.pending_total)) rows.push(row("מאושר עד עכשיו", money(bill.total)), row("ממתין לאישור הלקוח", money(bill.pending_total)), row("סך הכול אם יאושר", money(bill.grand_total), "total"));
+  for (const c of bill.changes.filter((x) => x.basis === "rejected")) rows.push(row(`${c.description} (לא אושרה, לא נכללת)`, el("span", {}, "לא נכלל: ", money(c.amount))));
+  const rate = bill.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate;
+  if (Number(bill.vat_total)) rows.push(row(`מע"מ ${rate}%`, money(bill.vat_total)));
+  if (Number(bill.pending_total)) rows.push(row("מזה ממתין לאישור הלקוח", money(bill.pending_total)), row("סך הכול אם יאושר", money(bill.grand_total), "total"));
   else rows.push(row("סה״כ לעבודה", money(bill.total), "total"));
   return rows;
 }
 
-// the receipt, the diagnosis visit (separate, muted), what is still unknown; summary: "מה נעשה:" with the professional's words (the customer's page)
+// the diagnosis visit: its OWN small table (net, VAT, total), never added to the job's total
+const feeTable = (f) => el("div", { class: "fee-table" }, el("h3", {}, "ביקור אבחון (חשבון נפרד)"),
+  el("ul", { class: "receipt" }, row("עלות הביקור", money(f.net ?? f.amount)), f.vat_amount ? row(`מע"מ ${f.vat_rate}%`, money(f.vat_amount)) : null, row("סה״כ לביקור", money(f.amount), "total")));
+
+// the receipt, the diagnosis visit table, what is still unknown; summary: the professional's own words under "פירוט נוסף מבעל המקצוע" (the customer's page)
 export function billBlock(bill, { customer = false, summary = false } = {}) {
   return [hasBill(bill) ? el("ul", { class: "receipt" }, ...billRows(bill, { customer })) : null,
-    bill.visit_fee ? el("p", { class: "fee-line" }, el("span", {}, "ביקור אבחון (בנפרד, לא מקוזז)", bill.visit_fee.vat_included ? " · כולל מע\"מ" : ""), el("b", {}, money(bill.visit_fee.amount))) : null,
     bill.partial ? el("p", { class: "mut" }, "חלק מהסכומים עוד לא ידועים.") : null,
-    summary && bill.summary_text ? el("p", { class: "what-done" }, el("b", {}, "מה נעשה: "), bill.summary_text) : null].filter(Boolean);
+    bill.visit_fee ? feeTable(bill.visit_fee) : null,
+    summary && bill.summary_text ? el("section", { class: "pro-note", "aria-labelledby": "pro-note-h" }, el("h3", { id: "pro-note-h" }, "פירוט נוסף מבעל המקצוע"), el("p", { class: "said" }, bill.summary_text)) : null].filter(Boolean);
 }
 export const billList = (bill, opts) => el("div", { class: "bill-block" }, ...billBlock(bill, opts));
 // a bill with nothing approved and nothing pending has no calculation to show

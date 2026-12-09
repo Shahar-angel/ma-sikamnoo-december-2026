@@ -143,7 +143,7 @@ const KIND_LABEL = { part: "חלק", labor: "עבודה", other: "אחר" };
 export function proposeFlow(extra = {}) {
   return {
     kind: "propose", label: "מה לומר על העבודה?", example: "למשל: דנה כהן, נזילה, אבוא מחר בעשר, מאה ועוד מע\"מ", ...extra,
-    ask: async (t) => { await loadProfile(); return post("/ai/propose-work-order", { text: t }); }, // the profile (VAT default) is ready before the card
+    ask: async (t) => { await loadProfile(); return post("/ai/propose-work-order", { text: extra.customer ? `${extra.customer.full_name}. ${t}` : t }); }, // the profile (VAT default) is ready before the card
     form: (task) => openForm(task.result.data),
     describe(task) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),
@@ -156,7 +156,7 @@ export function proposeFlow(extra = {}) {
     },
     done(task, out, pick, edited) { // what is on the card (edited or not) is what opens; the server's prefill is the fallback
       const d = task.result.data, e = edited || { prefill: out.prefill, diagnosis: d.diagnosis, work: d.work };
-      sessionStorage.setItem("ms.open", JSON.stringify({ ...e, matches: d.customer_matches }));
+      sessionStorage.setItem("ms.open", JSON.stringify({ ...e, matches: extra.customer ? [extra.customer] : d.customer_matches, forced: extra.customer?.id || null })); // "עבודה חדשה" from a customer: that customer is already chosen
       location.assign("/pages/open.html");
     },
   };

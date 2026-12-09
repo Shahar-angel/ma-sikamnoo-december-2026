@@ -3,8 +3,8 @@
 import { api } from "./api.js";
 import { $, el, put, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
-import { jobParts, printOpen } from "./jobview.js";
-import { summaryMsg, changeSheet, estimateSheet, finishSheet, noteForm, resendButton, startSheet } from "./jobactions.js";
+import { approvals, jobParts, printOpen } from "./jobview.js";
+import { summaryMsg, changeSheet, estimateSheet, finishSheet, noteForm, resendButton, startSheet, treatButtons } from "./jobactions.js";
 import { visitSheet } from "./visit.js";
 import { boot, APPT_KIND, WO_STATUS, UUID, fmtD, guard, liveRefresh, q, stateTag } from "./ui.js";
 
@@ -25,7 +25,7 @@ async function load(silent = false) {
   const cust = await api(`/customers/${w.customer_id}`);
   const when = fmtD(w.completed_at || w.opened_at || w.created_at);
   const again = () => guard(content, load);
-  const { parts, sum, events, appts, sig } = await jobParts(w, { open: true, cust, again });
+  const { parts, sum, events, appts, sig, bill, agreements } = await jobParts(w, { open: true, cust, again });
   if (silent && sig + w.status === lastSig) return;
   lastSig = sig + w.status;
   $("#h1").textContent = w.title;
@@ -39,7 +39,8 @@ async function load(silent = false) {
   // a visit whose time has passed and has no note yet: "מה היה בביקור?"
   const notes = live ? appts.filter((a) => a.status !== "cancelled" && Date.parse(a.starts_at) < Date.now() && !events.some((e) => e.source_reference === `visit_note:${a.id}`))
     .map((appt) => noteForm({ w, appt, kindName: APPT_KIND[appt.kind] || "ביקור", saved: again })) : [];
-  const next = live ? el("div", { class: "form", role: "group", "aria-label": "מה הלאה" }, set, w.status !== "in_progress" ? btn("start-work", "התחלת העבודה", startSheet) : null, btn("next-estimate", "הצעת מחיר", estimateSheet), btn("next-change", "תוספת", changeSheet), btn("next-finish", "סיום", finishSheet)) : null;
+  const treat = live ? treatButtons({ w, cust, appts, again }) : [];
+  const next = live ? el("div", { class: "form", role: "group", "aria-label": "מה הלאה" }, set, w.status !== "in_progress" ? btn("start-work", "התחלת העבודה", startSheet) : null, ...(treat.length ? treat : [btn("next-estimate", "הצעת מחיר", estimateSheet)]), btn("next-change", "תוספת", changeSheet), btn("next-finish", "סיום", finishSheet)) : null;
   const fb = events.find((e) => e.source_reference === "feedback");
   const after = !live ? el("div", { class: "form noprint" }, resendButton({ id: "resend-summary", text: "שליחת הסיכום ללקוח בוואטסאפ", w, cust, body: summaryMsg(w) })) : null;
   const feedback = fb ? el("div", { class: "card", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "משוב הלקוח"), stateTag("ok", "הלקוח כתב"), el("p", { class: "said" }, fb.description.replace(/^משוב הלקוח: /, ""))) : null;
@@ -48,5 +49,5 @@ async function load(silent = false) {
     w.address ? el("p", { class: "mut" }, w.address) : null,
     el("p", { class: "print-only" }, `${cust.full_name} · ${w.title} · ${when}`),
     sum.pending_total !== "0.00" ? el("p", { class: "tag", id: "waiting" }, `ממתין לתשובה של ${cust.full_name}`) : null,
-    ...notes, feedback, ...parts, next, after, print);
+    ...notes, feedback, ...approvals(bill, agreements), ...parts, next, after, print);
 }

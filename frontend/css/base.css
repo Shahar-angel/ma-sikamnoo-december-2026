@@ -15,7 +15,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;overflow-wrap:anywhere}
 button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:var(--ring);outline-offset:2px}
 bdi,.ltr{unicode-bidi:isolate}
@@ -58,7 +58,9 @@ a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .receipt{margin:0;padding:0;list-style:none;border-top:2px solid var(--ink)}
 .rrow{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:2px dotted #b9b29b;font-size:18px}
 .rrow>:first-child{color:var(--mut)}
-.rrow>:last-child{font-weight:700;white-space:nowrap}
+.rrow>:last-child{font-weight:700;white-space:normal;text-align:end;min-width:0}
+.rrow>:first-child{min-width:0}
+.rrow bdi{white-space:nowrap}
 .rrow.total{font-size:28px;font-weight:800;border-bottom:0;border-top:2px solid var(--ink);margin-top:4px}
 .rrow.total>:first-child{color:var(--ink)}
 
@@ -93,7 +95,7 @@ a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .mic-label{text-align:center;font-weight:800;font-size:19px}
 
 /* bottom sheet: native dialog (modal: focus trap, Esc, background inert); focus returns to the opener in dom.js */
-dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:80vh;overflow:auto;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
+dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:90vh;max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
 dialog.sheet::backdrop{background:rgba(29,39,48,.55)}
 dialog.sheet .sheet-body{display:flex;flex-direction:column;gap:10px}
 dialog.sheet .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -144,8 +146,6 @@ textarea{resize:vertical}
   a.item .name{color:#000}
   .rrow>:first-child,.item .sub,.timeline .when,.mut{color:#000}
 }
-.site-header nav{display:flex;flex-wrap:wrap;margin-inline:-8px}
-.site-header nav .link{padding:0 3px;font-size:16px}/* five links share one row on a phone */
 .brand{font-size:18px}
 
 /* the hint under the mic: what pressing and speaking does */
@@ -165,7 +165,6 @@ details.disc details.disc{border-width:1px}
 /* round 3: warning (not colour alone: it has words), home tab, editable card, portal */
 .warn{background:#fff3bf;color:#3d2e00;border:2px solid #8a6a00;border-radius:12px;padding:8px 12px;font-weight:800}
 .warn-text{color:var(--wait);font-weight:800}
-.site-header nav .nav-home{background:var(--pri);color:#fff;border-radius:12px;font-weight:800;text-decoration:none;min-width:56px}
 .open-form,.visit-fields{display:flex;flex-direction:column;gap:8px}
 .open-form h3{font-size:18px;margin:4px 0 0}
 .item-edit{display:flex;flex-direction:column;gap:6px}
@@ -248,7 +247,7 @@ dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgb
 .sub-label{display:block;font-size:15px;color:var(--mut);font-weight:400}
 .fee-line{display:flex;justify-content:space-between;gap:10px;color:var(--mut);margin:6px 0}
 .what-done{margin:6px 0}
-.actions{display:flex;gap:12px;position:sticky;bottom:0;padding:12px 0;background:var(--bg);z-index:2}
+.actions{display:flex;gap:12px;padding:12px 0}
 .actions>.btn{flex:1 1 0;min-height:56px;border-radius:16px;font-size:18px}
 .closing-line{font-size:18px;margin:0}
 @media (max-width:360px){.actions{flex-wrap:wrap}.actions>.btn{flex:1 1 100%}}
@@ -270,7 +269,37 @@ section[aria-label="התקדמות"] .stages::before{top:12px}
 .today-card{background:transparent;box-shadow:none;border:1px solid var(--card-line)}
 .news{padding:8px 12px}
 .news h2{font-size:17px}
-.card.ai .choices:last-child,.card.ai>.choice{position:sticky;bottom:0}
 #yes,#fix{min-height:56px;border-radius:16px;font-size:18px;font-weight:800}
-.card.ai>.choice{background:var(--aibg);padding:8px 0;z-index:2}
 .choice #yes{background:var(--pri);color:#fff}
+
+/* final fixes: nothing is pinned over the content (no sticky or fixed bars), a sheet scrolls inside itself, the page behind it does not move while it is open */
+html:has(dialog.sheet[open]){overflow:hidden}
+.sheet-body{min-width:0}
+dialog.sheet fieldset.item-edit,.items-edit fieldset{display:block}
+dialog.sheet fieldset.item-edit>.field,.items-edit fieldset>.field,.items-edit fieldset>button{margin-block:0 8px}
+.items-edit{display:flex;flex-direction:column;gap:12px}
+.list,.receipt,.timeline{min-width:0}
+
+/* the menu: a button at the top right (the first thing in the right-to-left header); the list opens under the header, in the flow, over nothing */
+.site-header{justify-content:flex-start;gap:4px 12px;position:relative}
+.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;min-width:48px;padding:0 14px;margin-block:4px;border:2px solid var(--pri);border-radius:var(--r);background:var(--sf);color:var(--pri);font-weight:800;font-size:17px;cursor:pointer}
+.menu-btn[aria-expanded=true]{background:var(--pri);color:#fff}
+.menu-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+#menu{flex:1 0 100%;display:flex;flex-direction:column;border-top:1px solid var(--card-line);padding:4px 0 8px}
+#menu a,#menu button{justify-content:flex-start;min-height:48px;font-size:18px;padding:0 8px;width:100%}
+#menu [aria-current=page]{font-weight:800;text-decoration:none;color:var(--ink)}
+
+/* an addition is its own colour and bold (deep blue on white 8.3:1, on its tint 7.6:1) */
+:root{--add:#0b4f9c;--addbg:#eaf2fb}
+.rrow.addition{background:var(--addbg);padding-inline:8px}
+.rrow.addition>*,.rrow.addition>:first-child{color:var(--add);font-weight:800}
+.rrow.addition .sub-label{color:var(--add);font-weight:600}
+.rrow.addition-head{font-size:19px;border-top:2px solid var(--add)}
+
+/* the professional sees at once what the customer approved; the diagnosis visit is a table of its own; the professional's words get a block of their own */
+.ok-banner{display:flex;align-items:center;gap:8px;background:var(--okbg);color:var(--ok);border:2px solid var(--ok);border-radius:var(--r);padding:8px 12px;font-weight:800}
+.fee-table{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.fee-table h3{font-size:18px;margin:0}
+.pro-note{border:2px solid var(--pri);border-radius:var(--r);background:var(--sf);padding:10px 14px;margin-top:10px}
+.pro-note h3{font-size:20px;margin:0 0 4px;color:var(--pri)}
+.job-row{border-inline-start:4px solid var(--ok)}
