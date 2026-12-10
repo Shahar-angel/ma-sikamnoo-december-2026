@@ -18,6 +18,8 @@ const PROFILE_SAID = /קוראים לי|שמי |השם שלי/;
 const VISIT = /^(?:תקבע|תקבעי|קבע|קבעי|לקבוע)\s+.*(?:אבחון|ביקור|פגישה|עבודה)|^(?:תקבע|תקבעי|קבע|קבעי)\s+(?:אבחון|ביקור|פגישה)/;
 const RESCHEDULE = /מאחר|מאחרת|להזיז|לדחות|לשנות מועד|אאחר/;
 const LOOKUP = /מה המצב|היסטוריה|היסטוריית|כמה גביתי|כמה שילם|בפעם הקודמת|העבודה האחרונה|מה עשיתי|תראה לי את ההיסטוריה/;
+// a loose question about a customer: "מה קורה אצל אמנון לחמי", "מה עם אמנון", "תביא לי את הלקוח לחמי", "הלקוח מהגפן 5"
+const WHO = /^(?:מה|איך|איפה|מי)\s.*(?:אצל|עם|קורה|שלום|המצב)|^(?:תביא|תביאי|הבא|תן|תני|תגיד|תגידי|ספר|תספר)(?:\s+לי)?\s+(?:את\s+)?(?:ה)?לקוח|^(?:ה)?לקוח(?:ה)?\s+(?:מ|ב)?[֐-׿'"]+(?:\s+[֐-׿'"]+)?(?:\s+[0-9]+)?$/;
 const ASK = { kind: "ask", question: CAN_DO };
 
 export function routeText(raw, page = "home") {
@@ -29,6 +31,7 @@ export function routeText(raw, page = "home") {
   for (const [key, rx] of DEST) if (rx.test(t)) return dest(key);
   const job = NEW_JOB.exec(t);
   if (job) return job[1].trim() ? { kind: "propose", text: job[1].trim() } : { kind: "ask", question: "מה לומר על העבודה? למשל: דנה כהן, נזילה, אבוא מחר בעשר", keep: true };
+  if (WHO.test(t)) return { kind: "lookup", text: t };
   if (LOOKUP.test(t) || /^(?:כמה|מה)\b.*(?:גביתי|עשיתי)/.test(t)) return { kind: "lookup", text: t };
   const find = SEARCH.exec(t);
   if (find) {
@@ -45,6 +48,8 @@ export function routeText(raw, page = "home") {
   }
   const words = t.split(" ").length;
   if (page === "customers" && words <= 4 && !/[0-9]/.test(t) && !/[,:]/.test(t)) return search(t);
+  if (words === 2 && /^[֐-׿'" -]+$/.test(t)) return { kind: "lookup", text: t }; // just a name ("אמנון לחמי"): who is it
+  if (words <= 2 && /^[0-9+ ()-]{7,}$/.test(t)) return { kind: "lookup", text: t }; // just a phone number
   return words >= 3 || /[0-9]/.test(t) ? { kind: "propose", text: t } : ASK;
 }
 

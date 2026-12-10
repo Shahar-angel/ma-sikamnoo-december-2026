@@ -377,6 +377,14 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
+test('profile a11y contact: nullable, the owner can set it, length is bounded', async () => {
+  assert.equal((await pro(B, 'select a11y_contact_name from profiles where id=$1', [B]))[0].a11y_contact_name, null)
+  await pro(B, `update profiles set a11y_contact_name='רכז בדוי', a11y_contact_phone='050-0000000', a11y_contact_email='a11y@example.test' where id=$1`, [B])
+  assert.equal((await pro(B, 'select a11y_contact_email from profiles where id=$1', [B]))[0].a11y_contact_email, 'a11y@example.test')
+  await denied(pro(B, `update profiles set a11y_contact_name=$2 where id=$1`, [B, 'x'.repeat(121)]), /check constraint/)
+  await pro(B, `update profiles set a11y_contact_name=null, a11y_contact_phone=null, a11y_contact_email=null where id=$1`, [B])
+})
+
 test('positive path: every normal professional action still works', async () => {
   await pro(A, `update profiles set full_name='ישראל', phone='1', business_name='ב', vat_mode='exempt' where id=$1`, [A])
   const [{ id: c }] = await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'ל','1','a@b.c','כתובת') returning id`, [A])
@@ -2074,4 +2082,19 @@ test('search_customers: active work first, then the most recent activity, at mos
   assert.equal(rows[2].id, ids[3]) // then the latest activity: a finished job
   assert.equal(rows[2].wo_id, null)
   assert.ok(rows.slice(3).every(r => r.wo_id === null))
+})
+
+// ---- flow focus: the "seen" mark on the profile, and one customer feedback per job ----
+test('flow focus: a professional marks only their own news as seen; the portal writes one feedback event per job', async () => {
+  const t = new Date().toISOString()
+  assert.equal((await pro(A, `update profiles set news_seen_at = $2 where id = $1 returning id`, [A, t])).length, 1)
+  assert.equal((await pro(B, `update profiles set news_seen_at = $2 where id = $1 returning id`, [A, t])).length, 0) // RLS: not another's profile
+  await denied(pro(A, `update profiles set full_name = full_name, created_at = now() where id = $1`, [A]), /permission denied/) // the grant is per column
+  await svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, source_reference)
+    values ($1,$2,'customer_communication','משוב הלקוח: מצוין','original','feedback')`, [A, woA])
+  await denied(svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, source_reference)
+    values ($1,$2,'customer_communication','משוב הלקוח: שוב','original','feedback')`, [A, woA]), /work_events_one_feedback|duplicate key/)
+  const mine = await pro(A, `select count(*)::int n from work_events where source_reference = 'feedback' and created_by is null`)
+  assert.equal(mine[0].n, 1)
+  assert.equal((await pro(B, `select count(*)::int n from work_events where source_reference = 'feedback'`))[0].n, 0) // never visible to another professional
 })

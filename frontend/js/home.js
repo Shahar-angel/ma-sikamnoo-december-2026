@@ -1,8 +1,8 @@
 // home.html: "שלום <שם>", the big microphone (simulated: it opens the typing box), "היום שלך" from the appointments route.
 import { api } from "./api.js";
-import { $, el } from "./dom.js";
+import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
-import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q } from "./ui.js";
+import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
 
 if (boot("home")) guard($("#content"), load);
 
@@ -26,6 +26,65 @@ async function load() {
     today.length ? el("ul", { class: "list", "aria-label": "הביקורים של היום" }, ...today.map(visit)) : el("p", { id: "today-empty" }, "אין ביקורים היום"),
     !today.length && later ? el("p", { class: "mut", id: "today-next" }, "הביקור הבא: ", bdi(fmtDT(later.starts_at)), `, ${later.customer_name || "לקוח"}`) : null,
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
-  $("#content").replaceChildren(slot, todayCard);
-  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; } });
+  const news = newsBox();
+  $("#content").replaceChildren(slot, news.node, todayCard); // the mic first, then what is new (only when there is something), then the quiet "today" box
+  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.node.hidden = h || !news.count; } });
+  news.start();
+}
+
+// "חדש מהלקוחות": what the customers decided since the professional last marked it seen (the mark lives on the profile, so it is right on every device).
+// While the page is open and visible it is checked about once a minute; a new decision is announced, and shown as a browser notification only if the professional allowed it from the button.
+// shortcut: no push while the app is closed (a later phase); upgrade with a service worker and web push.
+function newsBox() {
+  const list = el("ul", { class: "list", "aria-label": "החלטות חדשות של לקוחות" });
+  const seenBtn = el("button", { type: "button", class: "btn secondary", id: "news-seen" }, "סימון הכול כנקרא");
+  const notifyBtn = el("button", { type: "button", class: "btn secondary", id: "notify-on" }, "הפעלת התראות");
+  const notifyNote = el("p", { class: "mut", id: "notify-note" });
+  const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn));
+  const notifyRow = el("div", { class: "news-actions" }, notifyBtn, notifyNote);
+  node.append(notifyRow);
+  let items = [], known = null, busy = false;
+  const canNotify = "Notification" in window;
+  const syncNotify = () => {
+    const p = canNotify ? Notification.permission : "denied";
+    notifyBtn.hidden = p !== "default";
+    notifyNote.textContent = p === "granted" ? "התראות פועלות כשהאפליקציה פתוחה." : p === "denied" ? "" : "";
+    notifyRow.hidden = !canNotify || (p === "denied");
+  };
+  const render = () => {
+    list.replaceChildren(...items.map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}` },
+      el("span", { class: "name" }, n.customer_name), el("span", {}, n.text), el("span", { class: "sub" }, bdi(fmtDT(n.created_at)), " ", n.kind === "feedback" ? stateTag("ok", "משוב") : n.needs_action ? stateTag("act", "דרושה תגובה שלך") : stateTag("ok", "הלקוח ענה"))))));
+    node.hidden = !items.length;
+  };
+  async function poll(initial) {
+    if (busy) return;
+    busy = true;
+    try {
+      const fresh = (await api("/customer-news")).items;
+      const ids = new Set(fresh.map((n) => n.id));
+      const added = known ? fresh.filter((n) => !known.has(n.id)) : [];
+      known = ids; items = fresh; render();
+      if (!initial && added.length) {
+        announce(added.map((n) => `${n.customer_name}: ${n.text}`).join(". "));
+        // the system notification never carries customer-written text (it would look like it comes from the app); the page shows it
+        if (canNotify && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
+      }
+    } catch { /* a missed poll is fine: the next one tries again */ } finally { busy = false; }
+  }
+  seenBtn.addEventListener("click", async () => {
+    if (!items.length) return;
+    clearAnnounce(); seenBtn.setAttribute("aria-disabled", "true");
+    try { await api("/customer-news/seen", { method: "POST", body: { up_to: items[0].created_at } }); items = []; render(); announce("✓ סומן כנקרא"); focusHeading(); }
+    catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { seenBtn.removeAttribute("aria-disabled"); }
+  });
+  notifyBtn.addEventListener("click", async () => { // the only place permission is asked: an explicit press
+    try { await Notification.requestPermission(); } catch { /* ignore */ }
+    syncNotify(); announce(Notification.permission === "granted" ? "ההתראות הופעלו" : "ההתראות לא הופעלו");
+  });
+  syncNotify();
+  return { node, get count() { return items.length; }, start() {
+    poll(true);
+    setInterval(() => { if (document.visibilityState === "visible") poll(false); }, 60000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(false); });
+  } };
 }

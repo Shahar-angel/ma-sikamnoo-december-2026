@@ -1,14 +1,19 @@
 // portal.html#<token>: the customer's page. No login: the link is the key (sent as X-Portal-Token, never in a URL that is requested, never stored).
-// It shows the business, each visit (time, address, type, status) and the answer: "מאשר" / "מועד אחר" (a time) / "לא מתאים".
+// It shows everything agreed: the professional, the job, each visit ("מאשר" / "מועד אחר" / "לא מתאים"), the price estimate (items, VAT, total, the overrun)
+// with approve / decline / a question, additions waiting for approval, updates inside the overrun ("ראיתי"), and the final bill.
+// Every answer is bound to the version and the view_hash that were shown. The internal note and the internal events never come from the server.
 import { ApiError, MSG, readJson, send } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
-import { APPT_KIND, bdi, fmtDT, guard } from "./ui.js";
-import { toInstant } from "./visit.js";
+import { billList, hasBill } from "./billview.js";
+import { bdi, fmtDT, guard, money, row } from "./ui.js";
+import { VISIT_KIND, toInstant, waUrl } from "./visit.js";
 
 const token = decodeURIComponent(location.hash.slice(1));
 history.replaceState(null, "", location.pathname + location.search); // the token stays in this variable only, not in the address bar or history
 const content = $("#content");
 const STATUS = { proposed: "ממתין לתשובה שלכם", confirmed: "אישרתם", declined: "דחיתם", change_requested: "ביקשתם מועד אחר", cancelled: "בוטל" };
+const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
+const DECIDED = { approved: "אישרתם", rejected: "דחיתם", pending: "ממתין לתשובה שלכם" };
 const BAD_LINK = "הקישור פג תוקף או אינו תקין. בקשו מבעל המקצוע קישור חדש.";
 
 async function call(path, method = "GET", body) {
@@ -29,17 +34,173 @@ async function load(message) {
   }
   const prof = v.professional || {}, biz = prof.business_name || prof.full_name || "בעל המקצוע";
   const visits = v.appointments.filter((a) => a.status !== "cancelled");
+  const open = v.agreements.filter((a) => a.awaiting_decision);
+  const asked = (what) => ask(prof, v.work_order?.title, what);
+  const askVisit = visits.filter((a) => a.status === "proposed" && (a.actions || []).length), askAdd = v.changes.filter((c) => c.awaiting_decision), askPerm = v.permissions.filter((p) => p.awaiting_decision);
+  const curVisits = visits.filter((a) => (a.status === "proposed" && (a.actions || []).length) || a.status === "change_requested"); // the visit that is being settled, answered or not
+  const needs = open.length + askAdd.length + askPerm.length + askVisit.length > 0;
+  const final = !!(v.can_feedback || v.feedback);
+  const showBill = v.bill && (hasBill(v.bill) || v.bill.summary_text || v.bill.visit_fee);
+  const first = (v.customer?.full_name || "").trim().split(/\s+/)[0];
+  // ONE stage at a time, never the history: the headline, the cards of that stage, nothing older
+  let head, cards;
+  if (final) { head = "העבודה הסתיימה, תודה שבחרת בנו"; cards = [bill(v.bill, true), closing(biz, prof), feedbackCard(v)]; }
+  else if (askAdd.length) { head = "עדכון קטן בעבודה שלך"; cards = [...(showBill ? [bill(v.bill, false)] : []), ...askAdd.map((c) => addition(c, asked)), ...askPerm.map((p) => permission(p)), ...(v.updates.some((u) => !u.seen) ? [updates({ ...v, updates: v.updates.filter((u) => !u.seen) }, biz)] : [])]; }
+  else if (open.length) { head = curVisits.length ? `היי ${first || "שלום"}, תודה שפנית אלינו` : "הצעת המחיר שלך מוכנה"; cards = [...curVisits.map((a) => visit(a, v)), ...open.map((a) => estimate(a, v, asked)), ...askPerm.map((p) => permission(p))]; }
+  else if (curVisits.length || askPerm.length) { head = v.bill?.lines?.length ? "עדכון קטן בעבודה שלך" : `היי ${first || "שלום"}, תודה שפנית אלינו`; cards = [...curVisits.map((a) => visit(a, v)), ...askPerm.map((p) => permission(p)), ...(showBill ? [bill(v.bill, false)] : [])]; }
+  else {
+    const next = visits.filter((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))[0];
+    const unseen = v.updates.filter((u) => !u.seen);
+    head = next || showBill || unseen.length ? "תודה, הכול מעודכן אצלנו" : `היי ${first || "שלום"}, תודה שפנית אלינו`;
+    cards = [...(next ? [visit(next, v)] : []), ...(showBill ? [bill(v.bill, false)] : []), ...(unseen.length ? [updates({ ...v, updates: unseen }, biz)] : [])];
+  }
+  if (!final && v.events.some((e) => e.event_type === "work_progress")) cards.push(progress(v.events)); // notes the professional chose to show
+  $("#h1").textContent = head; document.title = `${head} – מה סיכמנו`;
   content.replaceChildren(
-    el("div", { class: "card", role: "group", "aria-labelledby": "biz-h" }, el("h2", { id: "biz-h" }, biz), prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
-      el("p", { class: "mut" }, v.work_order?.title || "")),
-    ...(visits.length ? visits.map((a) => visit(a, v)) : [stateBox("empty", "אין כרגע ביקורים להצגה.")]));
+    el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("div", { class: "ph-top" }, el("h2", { id: "biz-h" }, biz), needs ? el("span", { class: "pill" }, "עכשיו תורך") : null),
+      prof.business_name && prof.full_name ? el("p", {}, prof.full_name) : null,
+      prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
+      el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
+    ...cards,
+    ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
+    ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   if (message) announce(message);
+}
+
+// "יש לי שאלה": the customer asks the professional directly (WhatsApp, or a phone call when there is no usable number); nothing is stored here.
+function ask(prof, title, what) {
+  const link = waUrl(prof.phone, `שלום, יש לי שאלה על ${what}${title ? ` (${title})` : ""}: `);
+  return link ? el("a", { class: "btn secondary", href: link, target: "_blank", rel: "noopener" }, "יש לי שאלה")
+    : el("p", { class: "mut" }, prof.phone ? "יש לי שאלה: אפשר להתקשר למספר שלמעלה." : "יש לי שאלה: אפשר לפנות לבעל המקצוע.");
+}
+
+// One answer call for a decision card (estimate, addition, permission); the buttons stay while it runs, a stale view reloads what is there now.
+function decisionButtons(type, it, labels, extraNodes = []) {
+  const ok = el("button", { type: "button", class: "btn", id: `dec-ok-${it.id}` }, labels[0]), no = el("button", { type: "button", class: "btn secondary", id: `dec-no-${it.id}` }, labels[1]);
+  let busy = false;
+  const run = async (decision) => {
+    if (busy) return;
+    busy = true; clearAnnounce();
+    for (const b of [ok, no]) b.setAttribute("aria-disabled", "true");
+    try { await call("/portal/decisions", "POST", { type, id: it.id, version: it.version, decision, view_hash: it.view_hash }); await load("✓ התשובה נשלחה. תודה!"); }
+    catch (e) {
+      if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+      if (e.refetch || e.status === 409) { await load(); announce("התוכן עודכן בינתיים. הצגנו את המצב העדכני, בדקו ואשרו שוב.", { error: true }); return; }
+      announce(e.message, { error: true });
+    } finally { busy = false; for (const b of [ok, no]) b.removeAttribute("aria-disabled"); }
+  };
+  ok.addEventListener("click", () => run("approved")); no.addEventListener("click", () => run("rejected"));
+  return el("div", { class: "actions" }, ok, no, ...extraNodes);
+}
+
+function lines(it) {
+  const rows = (it.items || []).map((i) => row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null ? "עוד לא ידוע" : money(i.amount)));
+  if (it.add_vat) rows.push(row(`מע"מ ${it.vat_rate}%`, money(it.vat_amount)));
+  return rows;
+}
+
+function estimate(a, v, asked) {
+  const card = el("div", { class: "card portal-estimate", role: "group", "aria-labelledby": `e-${a.id}` }, el("h2", { id: `e-${a.id}` }, "הצעת מחיר"),
+    el("ul", { class: "receipt" }, ...(a.items ? lines(a) : [row("תיאור", a.terms)]), row(a.is_estimate ? "סך הכול (הערכה)" : "סך הכול", money(a.total_amount), "total")),
+    a.has_unknown ? el("p", { class: "mut" }, "חלק מהסכומים עוד לא ידועים, והם לא נכללים בסכום.") : null,
+    a.overrun_cap ? el("p", { class: "tag", id: `cap-${a.id}` }, `ייתכן שינוי עד ₪${a.overrun_cap} בלי אישור נוסף`) : null,
+    a.awaiting_decision ? null : el("p", { class: "tag" }, DECIDED[a.status] || a.status));
+  if (a.awaiting_decision) card.append(decisionButtons("agreement", a, ["מאשר/ת את ההצעה", "לא מאשר/ת"], [asked("הצעת המחיר")]));
+  return card;
+}
+
+function addition(c, asked) {
+  return el("div", { class: "card portal-change", role: "group", "aria-labelledby": `c-${c.id}` }, el("h2", { id: `c-${c.id}` }, "תוספת שממתינה לאישור"),
+    el("p", {}, c.description), el("p", {}, "סכום התוספת כולל מע\"מ: ", money(c.additional_amount), ". הפירוט מופיע בחשבון למעלה, מסומן \"ממתין לאישור\"."),
+    c.additional_time ? el("p", { class: "mut" }, "זמן נוסף: " + c.additional_time) : null,
+    decisionButtons("change_request", c, ["מאשר/ת את התוספת", "לא מאשר/ת"], [asked("התוספת")]));
+}
+
+function permission(p) {
+  return el("div", { class: "card portal-permission", role: "group", "aria-labelledby": `p-${p.id}` }, el("h2", { id: `p-${p.id}` }, "אישור מראש לעבודה נוספת"),
+    el("p", {}, p.permitted_scope), el("ul", { class: "receipt" }, row("עד סכום של", money(p.maximum_amount), "total")), p.conditions ? el("p", { class: "mut" }, p.conditions) : null,
+    decisionButtons("permission", p, ["מאשר/ת", "לא מאשר/ת"]));
+}
+
+// updates inside the agreed overrun: informational ("ראיתי"), never an approval; the question goes to the professional
+function updates(v, biz) {
+  const o = v.overrun, total = v.bill?.grand_total || v.agreed_total;
+  const wrap = el("div", { class: "updates-wrap" });
+  for (const u of v.updates) {
+    const seen = el("button", { type: "button", class: "btn primary", id: `seen-${u.id}` }, "ראיתי");
+    const qin = el("textarea", { id: `q-${u.id}`, name: "q", rows: 2, maxlength: 1000 }), qsend = el("button", { type: "button", class: "btn primary" }, "שליחת השאלה");
+    const qform = el("div", { class: "form", hidden: true }, el("div", { class: "field" }, el("label", { for: qin.id }, "מה השאלה?"), qin, el("span", { class: "error", id: qin.id + "-err" })), qsend);
+    const qopen = el("button", { type: "button", class: "btn secondary", id: `qopen-${u.id}` }, "יש לי שאלה");
+    const act = async (path, body, msg) => {
+      clearAnnounce();
+      try { await call(path, "POST", body); await load(msg); } catch (e) { if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); return; } if (e.status === 409) { await load(); announce(e.message, { error: true }); return; } announce(e.message, { error: true }); }
+    };
+    seen.addEventListener("click", () => act(`/portal/updates/${u.id}/seen`, undefined, "✓ סומן שראיתם"));
+    qopen.addEventListener("click", () => { qform.hidden = !qform.hidden; if (!qform.hidden) qin.focus(); });
+    qsend.addEventListener("click", () => { if (!qin.value.trim()) { showErrors([qin], [{ input: qin, message: "יש לכתוב את השאלה" }]); return; } act(`/portal/updates/${u.id}/question`, { question: qin.value.trim() }, "✓ השאלה נשלחה"); });
+    wrap.append(el("div", { class: "card portal-updates", role: "group", "aria-labelledby": `up-h-${u.id}` }, el("h2", { id: `up-h-${u.id}` }, `עדכון מ${biz}`), el("p", { class: "mut" }, "לא צריך לאשר"),
+      el("ul", { class: "receipt" }, el("li", { class: "rrow addition" }, el("span", {}, u.description, el("small", { class: "sub-label" }, bdi(fmtDT(u.created_at)))), el("span", {}, "+", money(u.amount))), total ? row("סה״כ", money(total), "total") : null),
+      o ? el("p", { class: "mut" }, `החריגה המוסכמת: עד ₪${o.maximum}. נוצלו ₪${o.used}, נשארו ₪${o.remaining}.`) : null,
+      u.question ? el("p", { class: "mut" }, "השאלה שלכם: " + u.question) : null,
+      u.seen ? el("p", { class: "tag" }, "✓ ראיתם") : el("div", { class: "actions" }, seen, u.question ? null : qopen), u.seen || u.question ? null : qform));
+  }
+  return wrap;
+}
+
+// notes the professional chose to show (internal ones never come from the server)
+function progress(events) {
+  return el("div", { class: "card portal-progress", role: "group", "aria-labelledby": "pg-h" }, el("h2", { id: "pg-h" }, "עדכונים מהעבודה"),
+    el("ul", { class: "list" }, ...events.filter((e) => e.event_type === "work_progress").map((e) => el("li", {}, el("span", { class: "sub" }, bdi(fmtDT(e.created_at))), el("p", {}, e.description)))));
+}
+
+// the professional's accessibility contact (the statement itself is linked in the footer)
+function a11y(prof) {
+  const { a11y_contact_name: n, a11y_contact_phone: p, a11y_contact_email: m } = prof;
+  return el("div", { class: "card portal-a11y", role: "group", "aria-labelledby": "a11y-h" }, el("h2", { id: "a11y-h" }, "נגישות"),
+    el("p", {}, "איש קשר לנגישות: ", n || "", p ? [" · ", el("a", { href: `tel:${p.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, p)] : "", m ? [" · ", el("a", { href: `mailto:${m}`, dir: "ltr" }, m)] : ""));
+}
+
+// after the job: one optional free-text answer, sent once per job (the server refuses a second one); it is shown to the professional on the card and in the job file
+function feedbackCard(v) {
+  if (v.feedback) return el("div", { class: "card portal-feedback", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "איך היה השירות?"), el("p", { class: "tag" }, "✓ תודה! המשוב שלכם נשלח"), el("p", { class: "said" }, v.feedback.text));
+  const box = el("textarea", { id: "fb-text", name: "fb", rows: 4, maxlength: 1000, "aria-describedby": "fb-count fb-text-err" });
+  const count = el("p", { class: "counter", id: "fb-count" }, "עד 1000 תווים. אפשר לדלג."), send = el("button", { type: "button", class: "btn primary block", id: "fb-send" }, "שליחת המשוב");
+  const card = el("div", { class: "card portal-feedback", role: "group", "aria-labelledby": "fb-h" }, el("h2", { id: "fb-h" }, "איך היה השירות?"),
+    el("div", { class: "field" }, el("label", { for: box.id }, "אפשר לכתוב כמה מילים לבעל המקצוע (לא חובה)"), box, el("span", { class: "error", id: "fb-text-err" })), count, send);
+  let busy = false;
+  box.addEventListener("input", () => { count.textContent = `${box.value.length} מתוך 1000 תווים`; });
+  send.addEventListener("click", async () => {
+    if (busy) return;
+    const text = box.value.trim();
+    if (!text) { showErrors([box], [{ input: box, message: "יש לכתוב משהו לפני השליחה" }]); return; }
+    busy = true; clearAnnounce(); send.setAttribute("aria-disabled", "true");
+    try { await call("/portal/feedback", "POST", { text }); await load("✓ תודה! המשוב נשלח"); }
+    catch (e) {
+      if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+      if (e.code === "already_sent") { await load(); announce("כבר שלחתם משוב על העבודה הזו.", { error: true }); return; }
+      announce(e.status === 409 ? "אפשר לכתוב משוב רק אחרי שהעבודה הסתיימה." : e.status === 422 ? "המשוב ארוך מדי או לא תקין. קצרו ונסו שוב." : e.message, { error: true });
+    } finally { busy = false; send.removeAttribute("aria-disabled"); }
+  });
+  return card;
+}
+
+// ONE bill: base rows, "תוספת" with its rows, VAT, one total; the diagnosis visit in its own table; the professional's words under their own heading
+function bill(b, final) {
+  return el("div", { class: "card portal-bill", role: "group", "aria-labelledby": "bill-h" }, el("h2", { id: "bill-h" }, final ? "החשבון הסופי" : "החשבון המעודכן"), billList(b, { customer: true, summary: true }));
+}
+
+// the end: one filled "תודה" (the warm line is the headline)
+function closing(biz, prof) {
+  const name = (prof.full_name || biz).trim();
+  const thanks = el("button", { type: "button", class: "btn primary block", id: "thanks" }, "תודה");
+  thanks.addEventListener("click", () => { thanks.hidden = true; announce(`תודה רבה! ${name} ישמח לעמוד לרשותך שוב`); });
+  return el("div", { class: "card portal-closing", role: "group", "aria-label": "תודה" }, thanks);
 }
 
 function visit(a, v) {
   const where = a.location || v.work_order?.address || "";
   const card = el("div", { class: "card portal-visit", role: "group", "aria-labelledby": `v-${a.id}` },
-    el("h2", { id: `v-${a.id}` }, APPT_KIND[a.kind] || "ביקור"),
+    el("h2", { id: `v-${a.id}` }, VISIT_KIND[a.kind] || "ביקור"),
     el("ul", { class: "receipt" }, el("li", { class: "rrow" }, el("span", {}, "מועד"), bdi(fmtDT(a.starts_at))), where ? el("li", { class: "rrow" }, el("span", {}, "כתובת"), el("span", {}, where)) : null,
       el("li", { class: "rrow" }, el("span", {}, "מצב"), el("span", {}, STATUS[a.status] || a.status))),
     a.requested_starts_at ? el("p", {}, "ביקשתם: ", bdi(fmtDT(a.requested_starts_at))) : null);
@@ -50,7 +211,7 @@ function visit(a, v) {
   const field = (i, t) => el("div", { class: "field" }, el("label", { for: i.id }, t), i, el("span", { class: "error", id: i.id + "-err" }));
   const send2 = el("button", { type: "button", class: "btn primary block" }, "שליחת המועד");
   const picker = el("div", { class: "form", hidden: true }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
-  card.append(el("div", { class: "row" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
+  card.append(el("div", { class: "actions" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
   let busy = false;
   const answer = async (response, extra = {}) => {
     if (busy) return;

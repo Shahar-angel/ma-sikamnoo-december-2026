@@ -747,3 +747,231 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-07 22:10] feature/screens-r3
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- נוסף: ` backend/tests/test_screens_r3.py `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/route.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/route.test.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 22:59] feature/mvp-finish
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_mvp_finish.py `
+- עודכן: ` backend/tests/test_screens_r3.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/job.js `
+- נוסף: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261207140000_profile_a11y_contact.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:01] feature/deploy
+- נוסף: ` Dockerfile `
+- עודכן: ` backend/run_local.py `
+- נוסף: ` backend/serve.py `
+- נוסף: ` backend/tests/test_serve.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:06] feature/ai-limits
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-07 23:08] feature/status-mvp
+- עודכן: ` docs/status.html `
+
+## [2026-12-07 23:08] feature/wiki-mvp
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 09:47] feature/status-live
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 14:41] feature/flow-focus
+- נוסף: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_flow_focus.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/status.html `
+- נוסף: ` frontend/assets/heebo-OFL.txt `
+- נוסף: ` frontend/assets/heebo-hebrew-wght-normal.woff2 `
+- נוסף: ` frontend/assets/heebo-latin-wght-normal.woff2 `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/js/stage.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` frontend/tests/stage.test.mjs `
+- נוסף: ` supabase/migrations/20261209100000_flow_focus.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 15:15] feature/flow-focus
+- עודכן: ` .claude/hooks/memory-check.mjs `
+- עודכן: ` CLAUDE.md `
+- נוסף: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 17:15] feature/msg-bill
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/notifications.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/app/services/bill.py `
+- נוסף: ` backend/tests/live/eval_items.py `
+- נוסף: ` backend/tests/live/items_bank.py `
+- נוסף: ` backend/tests/test_addition_parse.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_items_bank.py `
+- נוסף: ` backend/tests/test_one_bill.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/appointments.js `
+- נוסף: ` frontend/js/billview.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/itemsedit.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- נוסף: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/js/wrap.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/messages.test.mjs `
+- עודכן: ` frontend/tests/package.json `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 18:57] feature/msg-bill
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-09 18:59] feature/msg-bill
+- עודכן: ` docs/status.html `
+
+## [2026-12-09 19:00] feature/msg-bill
+- עודכן: ` wiki/log.md `
+
+## [2026-12-10 00:42] feature/final-fixes
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/services/bill.py `
+- עודכן: ` backend/tests/test_bill.py `
+- נוסף: ` backend/tests/test_final_fixes.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/billview.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/itemsedit.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- נוסף: ` frontend/js/menu.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/labels.test.mjs `
+- עודכן: ` frontend/tests/messages.test.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-10 00:44] feature/final-fixes
+- עודכן: ` wiki/log.md `
+
+## [2026-12-10 09:13] feature/brand-menu
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- נוסף: ` frontend/assets/logo.svg `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/accessibility.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/forgot.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/login.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/pages/signup.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/fixtures/components.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

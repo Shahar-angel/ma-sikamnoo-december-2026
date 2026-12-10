@@ -4,6 +4,7 @@ import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
 import { boot, APPT_KIND, APPT_STATUS, bdi, dayStart, fmtDT, guard, ilDate, ilInstant, q } from "./ui.js";
+import { waUrl } from "./visit.js";
 
 const content = $("#content");
 
@@ -94,19 +95,19 @@ function cancelSheet(a, opener) {
   no.focus();
 }
 
-const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
+const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני", response: "תשובת הלקוח", changed: "שינוי מועד", cancelled: "ביטול" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
 const R_STATUS = { pending: "ממתינה", sent: "נשלחה", failed: "נכשלה", cancelled: "בוטלה", skipped: "דולגה" };
 async function remindersSheet(a, opener) {
   const body = el("div", { class: "form" }, stateBox("loading", "טוענים…"));
   openSheet("תזכורות", body, opener);
   try {
     const r = await api(`/appointments/${a.id}/reminders`);
-    const copy = r.copy_text ? el("button", { type: "button", class: "btn secondary block" }, "העתקת הודעה ללקוח") : null;
+    const link = r.copy_text ? waUrl(a.customer_phone, r.copy_text) : null;
+    const send = r.copy_text ? (link ? el("a", { class: "btn secondary block", id: "remind-wa", href: link, target: "_blank", rel: "noopener" }, "שליחת התזכורת ללקוח בוואטסאפ") : el("p", { class: "warn" }, "אין טלפון תקין ללקוח, ולכן אי אפשר לשלוח בוואטסאפ.")) : null;
     put(body,
       el("p", {}, `יום לפני: ${r.prefs.day_before ? "כן" : "לא"} · שעות לפני: ${r.prefs.hours_before ? r.prefs.hours_before : "כבוי"}`),
       r.items.length ? el("ul", { class: "list" }, ...r.items.map((i) => el("li", { class: "item" }, `${R_WHO[i.audience] || i.audience}, ${R_KIND[i.kind] || i.kind}: `, bdi(fmtDT(i.send_at)), ` · ${R_STATUS[i.status] || i.status}${i.simulated ? " (הדמיה)" : ""}`))) : el("p", { class: "mut" }, "אין תזכורות בתור."),
-      r.copy_text ? el("div", { class: "card" }, el("span", { class: "tag" }, "הודעה לשליחה ללקוח"), el("p", {}, r.copy_text)) : null, copy);
-    copy?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(r.copy_text); announce("✓ ההודעה הועתקה"); } catch { announce("ההעתקה נחסמה. סמנו את ההודעה והעתיקו ידנית.", { error: true }); } });
+      r.copy_text ? el("div", { class: "card" }, el("span", { class: "tag" }, "הודעה לשליחה ללקוח"), el("p", {}, r.copy_text)) : null, send);
   } catch (e) { if (e.status !== 401) body.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message)); }
 }
 

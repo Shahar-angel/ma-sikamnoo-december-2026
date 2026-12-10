@@ -219,6 +219,17 @@ class VoiceIn(In):
     text: Block(2000)
 
 
+class PrevItem(In):
+    kind: Literal["part", "labor", "other"]
+    description: str = Field(min_length=1, max_length=200)
+    amount: str | None = Field(default=None, max_length=20)
+
+
+class ItemsVoiceIn(In):  # an estimate or an addition said or typed; `previous` = the rows on the sheet when this is a correction of them
+    text: Block(2000)
+    previous: list[PrevItem] | None = Field(default=None, max_length=50)
+
+
 class FieldTextIn(In):  # one re-recorded field: words become digits (phone, amount) with the same helpers the agent uses
     kind: Literal["phone", "amount", "text", "datetime"]
     text: Block(300)

@@ -37,7 +37,7 @@
 לפי [LLM Wiki של Andrej Karpathy](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). התיקייה `wiki/` מרכזת את כל הפעולות בפרויקט, מנוהלת ב-GitHub, ונפתחת גם כ-vault ב-Obsidian.
 
 - **מקורות:** `docs/`, `*/SPEC.md`, קוד ובדיקות. ה-wiki מסכם אותם ולא מחליף אותם.
-- **hook:** `.githooks/pre-commit` מוסיף לכל commit רשומה ל-`wiki/changes.md`, ו-`.claude/hooks/memory-check.mjs` עוצר סיום עבודה אם קוד נכנס ל-commit בלי עדכון `wiki/log.md`. בכל clone חדש להריץ פעם אחת: `git config core.hooksPath .githooks`. לא לעקוף עם `--no-verify`.
+- **hook:** `.githooks/pre-commit` מוסיף לכל commit רשומה ל-`wiki/changes.md`, ו-`.claude/hooks/memory-check.mjs` עוצר סיום עבודה אם קוד נכנס ל-commit בלי עדכון `wiki/log.md`, או אם מסכים השתנו בלי עדכון מדריך המשתמש `docs/guide.html`. בכל clone חדש להריץ פעם אחת: `git config core.hooksPath .githooks`. לא לעקוף עם `--no-verify`.
 - **wiki:** `index.md` (קטלוג, נקרא ראשון), `log.md` (יומן, הוספה בלבד), ודף לכל נושא עם קישורי `[[דף]]`.
 - **סכימה:** הקובץ הזה.
 
@@ -72,4 +72,4 @@
 
 ## סדר סיום משימה
 
-בדיקות ← בדיקת נגישות ← סקירת אבטחה (בסבב השני של כל זוג, ולפני `main`) ← wiki ← `status.html` ← commit ← פתיחת `status.html` ← דוח קצר.
+בדיקות ← בדיקת נגישות ← סקירת אבטחה (בסבב השני של כל זוג, ולפני `main`) ← מדריך המשתמש `docs/guide.html` (כששינוי נוגע במסכים, בשפה פשוטה לבעל מקצוע) ← wiki ← `status.html` ← commit ← פתיחת `status.html` ← דוח קצר.

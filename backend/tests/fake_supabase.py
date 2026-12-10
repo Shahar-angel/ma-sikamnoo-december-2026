@@ -26,7 +26,7 @@ GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
            "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
-    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode"},
+    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
     "work_orders": {"owner_id", "customer_id", "title", "description", "address", "status"},
     "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat",
@@ -43,7 +43,7 @@ INSERT_COLS = {
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
 UPDATE_COLS = {
-    "profiles": {"full_name", "phone", "business_name", "vat_mode"},
+    "profiles": {"full_name", "phone", "business_name", "vat_mode", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "news_seen_at"},
     "customers": {"full_name", "phone", "email", "address"},
     "work_orders": {"title", "description", "address", "status"},
     "work_agreements": {"total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat", "is_estimate", "overrun_cap"},
@@ -426,7 +426,7 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, "vat_mode": "add", **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "news_seen_at": None, **row})
         if row["vat_mode"] not in ("add", "exempt"):
             raise Err(400, "23514")
 
@@ -547,6 +547,8 @@ class FakeSupabase:
         if (row["event_type"] == "correction") != (row["corrects_event_id"] is not None):
             raise Err(400, "23514")
         self.wo_fk(row)
+        if row["source_reference"] == "feedback" and any(e["work_order_id"] == row["work_order_id"] and e["source_reference"] == "feedback" for e in self.tables["work_events"]):
+            raise Err(409, "23505")  # work_events_one_feedback
         if row["corrects_event_id"] and not self.exists("work_events", row["corrects_event_id"], work_order_id=row["work_order_id"], owner_id=row["owner_id"]):
             raise Err(409, "23503")
 

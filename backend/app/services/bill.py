@@ -19,9 +19,30 @@ def opt(v) -> str | None:
     return None if v is None else money(v)
 
 
+def change_row(c: dict) -> dict:
+    """One addition: its own lines (net, before VAT), its VAT and its gross, marked with its status. Never the original estimate's data."""
+    if c.get("items") is not None:
+        lines = [{"kind": i["kind"], "description": i["description"], "amount": opt(i["amount"])} for i in c["items"]]
+    else:
+        lines = [{"kind": "other", "description": c["description"], "amount": money(c["subtotal"] if c.get("subtotal") is not None else c["additional_amount"])}]
+    return {"description": c["description"], "amount": money(c["additional_amount"]), "basis": BASIS[c["status"]], "lines": lines,
+            "vat_rate": opt(c.get("vat_rate")) if c.get("add_vat") else None, "vat_amount": opt(c.get("vat_amount")) if c.get("add_vat") else None,
+            "decided_at": None if c["status"] == Status.pending else c["updated_at"]}
+
+
+def fee_row(a: dict) -> dict:
+    """The paid diagnosis visit as its own small bill: net, VAT and total (never added to the job's total). The VAT is read from the row's own
+    figures (fee_total minus net), so a fee whose VAT flag was lost on the way in is still shown with what the database charged."""
+    net = d(a["net_amount"]) if a.get("net_amount") is not None else d(a["fee_total"])
+    vat = d(a["fee_total"]) - net
+    return {"amount": money(a["fee_total"]), "net": money(net), "vat_rate": opt(a.get("vat_rate")) if vat else None, "vat_amount": money(vat) if vat else None,
+            "vat_included": bool(vat), "note": "separate"}
+
+
 def build(agreements: list[dict], changes: list[dict], appointments: list[dict], events: list[dict]) -> dict:
     agr = next((a for a in agreements if a["status"] == Status.approved), None)
     changes = [c for c in changes if c["status"] in BILLED]
+    sm = summarize(agr, changes, [])
     lines, vat = [], None
     if agr:
         if agr.get("items") is not None:
@@ -35,10 +56,12 @@ def build(agreements: list[dict], changes: list[dict], appointments: list[dict],
     done = max((e for e in events if e["event_type"] == EventType.completion_summary), key=lambda e: (e["created_at"], e["id"]), default=None)
     return {
         "lines": lines, "vat": vat, "estimate_total": opt(agr["total_amount"]) if agr else None,
-        "changes": [{"description": c["description"], "amount": money(c["additional_amount"]), "basis": BASIS[c["status"]],
-                     "decided_at": None if c["status"] == Status.pending else c["updated_at"]} for c in changes],
-        "total": money(summarize(agr, changes, [])["agreed_total"]),  # the same function as the work order summary
-        "visit_fee": None if fee is None else {"amount": money(fee["fee_total"]), "vat_included": bool(fee.get("add_vat")), "note": "separate"},
+        "changes": [change_row(c) for c in changes],
+        "total": money(sm["agreed_total"]),  # the same function as the work order summary: what is approved
+        "pending_total": money(sm["pending_total"]),  # additions waiting for the customer
+        "grand_total": money(sm["agreed_total"] + sm["pending_total"]),  # approved + pending: the one updated figure, never counted twice
+        "vat_total": money((d(agr["vat_amount"]) if agr and agr.get("add_vat") else 0) + sum((d(c.get("vat_amount") or 0) for c in changes if c["status"] != Status.rejected), 0)),
+        "visit_fee": None if fee is None else fee_row(fee),
         "summary_text": done["description"] if done else None,
         "partial": bool(agr and agr.get("has_unknown")),
     }

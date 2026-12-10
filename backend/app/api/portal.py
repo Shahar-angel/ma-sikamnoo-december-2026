@@ -9,7 +9,7 @@ from app.core.auth import AuthUser, current_user
 from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import ResponseIn
-from app.schemas.portal import DecisionIn, QuestionIn
+from app.schemas.portal import DecisionIn, FeedbackIn, QuestionIn
 from app.services import portal
 from app.services.supabase import Supabase
 
@@ -39,6 +39,11 @@ async def view(request: Request):
 @router.post("/portal/decisions")
 async def decide(body: DecisionIn, request: Request):
     return await portal.decide(request, body)
+
+
+@router.post("/portal/feedback", status_code=201)
+async def feedback(body: FeedbackIn, request: Request):
+    return await portal.feedback(request, body.text)
 
 
 @router.post("/portal/updates/{update_id}/seen")

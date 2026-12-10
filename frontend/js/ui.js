@@ -1,9 +1,11 @@
 // Shared page helpers: guard, formatting (display only: every amount arrives from the server as a string and is shown as it is), Israel-time days.
 import { goLogin, requireSession, signOut } from "./auth.js";
 import { $, el, focusHeading, stateBox } from "./dom.js";
+import { initMenu } from "./menu.js";
 
 export function boot(name) {
   if (!requireSession(name)) return false;
+  initMenu();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
   return true;
@@ -25,6 +27,9 @@ export async function guard(box, fn) {
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const bdi = (s) => el("bdi", {}, s);
+// A status chip: a shape and words, never colour alone. kind: act (the professional must act) | ok (the customer answered) | hold (waiting for the customer)
+const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
+export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
 export const money = (v) => bdi(`₪${v}`);
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
@@ -57,4 +62,18 @@ export const APPT_KIND = { diagnosis: "פגישת אבחון", work: "פגישת
 export function ilInstant(y, m, d, h, mi) {
   const off = dayStart(y, m, d).slice(-6);
   return new Date(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}:00${off}`).toISOString();
+}
+
+// Keeps a page current while it stays open: when the tab comes back to the front, when the page is restored from the back/forward cache, and about every 45 seconds.
+// It does nothing while a sheet is open or a field is being typed in; fn(true) should re-draw only when something changed.
+export function liveRefresh(fn, every = 45000) {
+  let busy = false;
+  const run = async () => {
+    if (busy || document.visibilityState !== "visible" || document.querySelector("dialog[open]") || document.activeElement?.matches?.("input, textarea, select")) return;
+    busy = true;
+    try { await fn(true); } catch { /* a missed refresh is fine: the next one tries again */ } finally { busy = false; }
+  };
+  document.addEventListener("visibilitychange", run);
+  addEventListener("pageshow", (e) => { if (e.persisted) run(); });
+  setInterval(run, every);
 }

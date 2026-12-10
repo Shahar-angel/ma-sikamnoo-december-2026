@@ -1,14 +1,21 @@
 /* מה סיכמנו: tokens and shared components. Contrast pairs verified in docs/ACCESSIBILITY.md. No external fonts, no external requests. */
+@font-face{font-family:Heebo;font-weight:100 900;font-display:swap;src:url(/assets/heebo-hebrew-wght-normal.woff2) format("woff2-variations");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:Heebo;font-weight:100 900;font-display:swap;src:url(/assets/heebo-latin-wght-normal.woff2) format("woff2-variations");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root{
-  --bg:#f7f5ef;--sf:#fff;--ink:#1d2730;--mut:#55606a;--pri:#0a6652;--wait:#9a4a00;--waitbg:#fff1de;
+  /* semantic status tokens: each is used with a text label and a shape, never colour alone; text pairs are AA on their own background and on white */
+  --act:#9a4a00;--actbg:#fff1de;   /* action needed by the professional: warm orange */
+  --ok:#1b6b2f;--okbg:#e6f4e9;     /* the customer responded or approved: green */
+  --hold:#4f5b66;--holdbg:#eceff1; /* waiting for the customer: neutral grey */
+  --card-line:#d3dad7;--shadow:0 1px 2px rgba(22,33,43,.07),0 2px 8px rgba(22,33,43,.04);--r:12px;
+  --bg:#f4f6f5;--sf:#fff;--ink:#16212b;--mut:#4f5b66;--pri:#0a6652;--wait:#9a4a00;--waitbg:#fff1de;
   --ai:#5b3fa0;--aibg:#f5f1fc;--err:#a3201a;--errbg:#fdecea;--line:#d8d2c0;/* --line: decoration only */ --ctl:#756f5c;/* control border, 4.60:1 */
   --ring:3px solid var(--ink);
-  font-family:Assistant,"Segoe UI",Arial,sans-serif;
+  font-family:Heebo,"Segoe UI",Arial,sans-serif;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;display:flex;flex-direction:column;overflow-wrap:anywhere}
+body{margin:0;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.45;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;overflow-wrap:anywhere}
 button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:var(--ring);outline-offset:2px}
 bdi,.ltr{unicode-bidi:isolate}
@@ -18,7 +25,12 @@ bdi,.ltr{unicode-bidi:isolate}
 .skip{position:absolute;inset-inline-start:8px;top:-80px;z-index:20;background:var(--sf);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:0 14px;min-height:48px;display:inline-flex;align-items:center;font-weight:700}
 .skip:focus{top:8px}
 .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;max-width:640px;width:100%;margin:0 auto;padding:0 16px;min-height:0;row-gap:0}
-.brand{font-size:19px;font-weight:800;color:var(--pri);padding:6px 0}
+.brand{display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:900;letter-spacing:-.01em;color:var(--pri);padding:6px 0;text-decoration:none;min-height:44px;border-radius:8px}
+.brand .logo{width:32px;height:32px;flex:none}
+.lg-b{fill:currentColor}
+.lg-c{fill:none;stroke:#ffb347;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
+.brand-word{background:linear-gradient(#ffb347,#ffb347) no-repeat 0 100%/100% 4px;padding-bottom:2px;border-radius:2px}
+@media (forced-colors:active){.lg-c{stroke:Canvas}.brand-word{background:none;text-decoration:underline}}
 main{flex:1;width:100%;max-width:640px;margin:0 auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
 main:focus{outline:none}/* only the programmatic target of the skip link: not a control */
 h1{font-size:26px;line-height:1.25;margin:0}
@@ -51,7 +63,9 @@ a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .receipt{margin:0;padding:0;list-style:none;border-top:2px solid var(--ink)}
 .rrow{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:2px dotted #b9b29b;font-size:18px}
 .rrow>:first-child{color:var(--mut)}
-.rrow>:last-child{font-weight:700;white-space:nowrap}
+.rrow>:last-child{font-weight:700;white-space:normal;text-align:end;min-width:0}
+.rrow>:first-child{min-width:0}
+.rrow bdi{white-space:nowrap}
 .rrow.total{font-size:28px;font-weight:800;border-bottom:0;border-top:2px solid var(--ink);margin-top:4px}
 .rrow.total>:first-child{color:var(--ink)}
 
@@ -86,7 +100,7 @@ a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .mic-label{text-align:center;font-weight:800;font-size:19px}
 
 /* bottom sheet: native dialog (modal: focus trap, Esc, background inert); focus returns to the opener in dom.js */
-dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:80vh;overflow:auto;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
+dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:90vh;max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
 dialog.sheet::backdrop{background:rgba(29,39,48,.55)}
 dialog.sheet .sheet-body{display:flex;flex-direction:column;gap:10px}
 dialog.sheet .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -137,9 +151,6 @@ textarea{resize:vertical}
   a.item .name{color:#000}
   .rrow>:first-child,.item .sub,.timeline .when,.mut{color:#000}
 }
-.site-header nav{display:flex;flex-wrap:wrap;margin-inline:-8px}
-.site-header nav .link{padding:0 3px;font-size:16px}/* five links share one row on a phone */
-.brand{font-size:18px}
 
 /* the hint under the mic: what pressing and speaking does */
 .mic-hint{font-size:15px;color:var(--mut)}
@@ -158,7 +169,6 @@ details.disc details.disc{border-width:1px}
 /* round 3: warning (not colour alone: it has words), home tab, editable card, portal */
 .warn{background:#fff3bf;color:#3d2e00;border:2px solid #8a6a00;border-radius:12px;padding:8px 12px;font-weight:800}
 .warn-text{color:var(--wait);font-weight:800}
-.site-header nav .nav-home{background:var(--pri);color:#fff;border-radius:12px;font-weight:800;text-decoration:none;min-width:56px}
 .open-form,.visit-fields{display:flex;flex-direction:column;gap:8px}
 .open-form h3{font-size:18px;margin:4px 0 0}
 .item-edit{display:flex;flex-direction:column;gap:6px}
@@ -167,3 +177,132 @@ details.disc details.disc{border-width:1px}
 .today-card{gap:4px}
 .today-card .item{min-height:0;padding:6px 12px}
 .today-card .sub{font-size:15px}
+
+/* round 6: one calm look. Type scale: title 28 / section 20 / body 17 / small 15. 4px and 8px rhythm. One accent (--pri) for buttons and links. */
+body{font-variant-numeric:tabular-nums}
+h1{font-size:28px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700}
+.site-header{background:var(--sf);max-width:none;padding:0 max(16px,calc((100% - 640px)/2 + 16px));border-bottom:1px solid var(--card-line);margin-bottom:12px;min-height:56px}
+main{gap:12px;padding-top:0}
+.card,details.disc,.item,fieldset.choices,.state:not(.error):not(.offline){border:1px solid var(--card-line);border-radius:var(--r);box-shadow:var(--shadow)}
+.card{padding:16px;gap:8px}
+.card.ai{border:2px dashed var(--ai)}
+.card.wait{border:1px solid var(--wait)}
+.item{padding:12px 16px}
+a.item{border-inline-start:4px solid var(--pri)}
+.btn{min-height:48px;border-radius:var(--r);border-width:2px;font-weight:700}
+.btn.primary{box-shadow:0 1px 2px rgba(22,33,43,.2)}
+.btn.secondary{background:var(--sf)}
+.field input,.field select,.field textarea{border-radius:8px}
+.rrow{border-bottom:1px solid var(--card-line)}
+.rrow.total{font-size:24px}
+.receipt{border-top:1px solid var(--ink)}
+.big{font-size:26px}
+dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgba(22,33,43,.25)}
+.mic{box-shadow:0 0 0 10px rgba(10,102,82,.14),0 6px 16px rgba(22,33,43,.2)}
+
+/* status chip: shape + words (not colour alone) */
+.st{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border-radius:999px;padding:2px 12px;min-height:28px;font-size:15px;font-weight:700;border:1px solid currentColor}
+.st>[aria-hidden]{font-size:13px}
+.st-act{color:var(--act);background:var(--actbg)}
+.st-ok{color:var(--ok);background:var(--okbg)}
+.st-hold{color:var(--hold);background:var(--holdbg)}
+.card.st-border-act{border-inline-start:5px solid var(--act)}
+.card.st-border-ok{border-inline-start:5px solid var(--ok)}
+.card.st-border-hold{border-inline-start:5px solid var(--hold)}
+
+/* the stage line: a thin line through four circles; done = check, current = filled with the accent, future = hollow */
+.stages{list-style:none;margin:0;padding:0;display:flex;justify-content:space-between;position:relative}
+.stages::before{content:"";position:absolute;top:15px;inset-inline:12.5%;height:2px;background:var(--card-line)}
+.stages li{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:14px;line-height:1.25;position:relative;color:var(--mut)}
+.stages .dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sf);border:2px solid var(--ctl);font-weight:800;font-size:15px;color:var(--mut)}
+.stages .done .dot{background:var(--pri);border-color:var(--pri);color:#fff}
+.stages [aria-current=step] .dot{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:0 0 0 4px rgba(10,102,82,.18)}
+.stages [aria-current=step]{color:var(--ink);font-weight:800}
+.stages .done{color:var(--ink)}
+.stages .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* customer header, news box, portal hero, feedback */
+.cust-head{display:flex;flex-direction:column;gap:8px}
+.cust-head .row .btn{flex:1 1 120px}
+.news .item{border-inline-start-width:4px}
+.news-actions{display:flex;flex-wrap:wrap;gap:8px}
+.portal-hero{background:var(--pri);color:#fff;border:0;box-shadow:var(--shadow)}
+.portal-hero h2{font-size:24px;font-weight:800}
+.portal-hero a{color:#fff;font-weight:700}
+.portal-hero .mut{color:#fff}
+.portal-feedback textarea{min-height:96px;width:100%;border:2px solid var(--ink);border-radius:8px;padding:8px 10px;font-size:18px;background:var(--sf)}
+.counter{font-size:15px;color:var(--mut)}
+@media (forced-colors:active){.st,.stages .dot{border-color:CanvasText}}
+@media print{.st{border:1px solid #000;color:#000;background:#fff}.stages::before{display:none}}
+.rrow.wrap{flex-wrap:wrap;align-items:flex-start}.rrow.wrap>:last-child{white-space:normal;text-align:end;max-width:100%}
+
+.summary-top{background:#f3f7fb;border-inline-start:4px solid #1a5fa8;padding:.5rem .75rem;margin:.5rem 0}.summary-top h3{margin:0 0 .25rem}.summary-top p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* the customer's page (docs/images): one focused card per moment, a receipt with dotted lines, buttons pinned at the bottom, a calm palette */
+.portal-hero .ph-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{background:#fff;color:var(--pri);border-radius:999px;padding:2px 14px;font-weight:800;font-size:16px}
+.portal-bill h2,.portal-estimate h2,.portal-change h2,.portal-updates h2{font-size:28px;font-weight:800;margin:0}
+.portal-bill .rrow,.portal-estimate .rrow,.portal-updates .rrow{border-bottom:2px dotted #b9b29b;align-items:flex-start}
+.portal-bill .receipt,.portal-estimate .receipt,.portal-updates .receipt{border-top:2px solid var(--ink)}
+.portal-bill .rrow.total,.portal-estimate .rrow.total,.portal-updates .rrow.total{font-size:30px;font-weight:800;border-top:2px solid var(--ink);border-bottom:0}
+.rrow.subtotal{border-top:2px solid var(--ink);font-weight:800}
+.sub-label{display:block;font-size:15px;color:var(--mut);font-weight:400}
+.fee-line{display:flex;justify-content:space-between;gap:10px;color:var(--mut);margin:6px 0}
+.what-done{margin:6px 0}
+.actions{display:flex;gap:12px;padding:12px 0}
+.actions>.btn{flex:1 1 0;min-height:56px;border-radius:16px;font-size:18px}
+.closing-line{font-size:18px;margin:0}
+@media (max-width:360px){.actions{flex-wrap:wrap}.actions>.btn{flex:1 1 100%}}
+@media print{.actions{position:static}}
+
+/* the professional's side follows the concept (docs/images 1, 5, 6): white space, few elements, receipt rows, ONE primary button, small text links */
+.plain-rows{display:flex;flex-direction:column;gap:6px;border-top:2px solid var(--ink);padding-top:10px}
+.plain-rows h2{font-size:22px;margin:0}
+.plain-rows .receipt{border-top:0}
+.plain-rows .rrow{border-bottom:2px dotted #b9b29b}
+.cust-head{gap:6px}
+.cust-head .row .btn{min-height:44px;font-size:16px}
+section[aria-label="התקדמות"] .stages{opacity:.9}
+section[aria-label="התקדמות"] .stages li{font-size:13px}
+section[aria-label="התקדמות"] .stages .dot{width:26px;height:26px;font-size:13px}
+section[aria-label="התקדמות"] .stages::before{top:12px}
+.text-links{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin:8px 0}
+.text-links a{color:var(--pri);text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center;font-size:16px}
+.today-card{background:transparent;box-shadow:none;border:1px solid var(--card-line)}
+.news{padding:8px 12px}
+.news h2{font-size:17px}
+#yes,#fix{min-height:56px;border-radius:16px;font-size:18px;font-weight:800}
+.choice #yes{background:var(--pri);color:#fff}
+
+/* final fixes: nothing is pinned over the content (no sticky or fixed bars), a sheet scrolls inside itself, the page behind it does not move while it is open */
+html:has(dialog.sheet[open]){overflow:hidden}
+.sheet-body{min-width:0}
+dialog.sheet fieldset.item-edit,.items-edit fieldset{display:block}
+dialog.sheet fieldset.item-edit>.field,.items-edit fieldset>.field,.items-edit fieldset>button{margin-block:0 8px}
+.items-edit{display:flex;flex-direction:column;gap:12px}
+.list,.receipt,.timeline{min-width:0}
+
+/* the menu: a button at the top right (the first thing in the right-to-left header); the list opens under the header, in the flow, over nothing */
+.site-header{justify-content:flex-start;gap:4px 12px;position:relative}
+.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;min-width:48px;padding:0 14px;margin-block:4px;border:2px solid var(--pri);border-radius:var(--r);background:var(--sf);color:var(--pri);font-weight:800;font-size:17px;cursor:pointer}
+.menu-btn[aria-expanded=true]{background:var(--pri);color:#fff}
+.menu-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+#menu{flex:1 0 100%;display:flex;flex-direction:column;border-top:1px solid var(--card-line);padding:4px 0 8px}
+#menu a,#menu button{justify-content:flex-start;min-height:48px;font-size:18px;padding:0 8px;width:100%}
+#menu [aria-current=page]{font-weight:800;text-decoration:none;color:var(--ink)}
+
+/* an addition is its own colour and bold (deep blue on white 8.3:1, on its tint 7.6:1) */
+:root{--add:#0b4f9c;--addbg:#eaf2fb}
+.rrow.addition{background:var(--addbg);padding-inline:8px}
+.rrow.addition>*,.rrow.addition>:first-child{color:var(--add);font-weight:800}
+.rrow.addition .sub-label{color:var(--add);font-weight:600}
+.rrow.addition-head{font-size:19px;border-top:2px solid var(--add)}
+
+/* the professional sees at once what the customer approved; the diagnosis visit is a table of its own; the professional's words get a block of their own */
+.ok-banner{display:flex;align-items:center;gap:8px;background:var(--okbg);color:var(--ok);border:2px solid var(--ok);border-radius:var(--r);padding:8px 12px;font-weight:800}
+.fee-table{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.fee-table h3{font-size:18px;margin:0}
+.pro-note{border:2px solid var(--pri);border-radius:var(--r);background:var(--sf);padding:10px 14px;margin-top:10px}
+.pro-note h3{font-size:20px;margin:0 0 4px;color:var(--pri)}
+.job-row{border-inline-start:4px solid var(--ok)}

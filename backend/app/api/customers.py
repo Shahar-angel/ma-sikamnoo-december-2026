@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.api.ai import field_text_limit
 from app.api.deps import db, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
@@ -11,6 +12,7 @@ from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
 from app.services import audit, ics
+from app.services.ai_voice import find_rows
 from app.services.history import history
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
@@ -25,7 +27,7 @@ async def search(sb: Supabase, q: str) -> list[CustomerHit]:
     q = q.strip()
     if bad or not 2 <= len(q) <= 60:
         raise AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
-    rows = await sb.rpc_rows("search_customers", {"p_q": q})
+    rows = await find_rows(sb, q, 10)
     hits = [CustomerHit(id=r["id"], full_name=r["full_name"], phone=r["phone"], address=r["address"],
                         active_work_order=None if r["wo_id"] is None else {"id": r["wo_id"], "title": r["wo_title"], "status": r["wo_status"]})
             for r in rows]
@@ -45,7 +47,7 @@ async def add_visits(sb: Supabase, items: list) -> None:
         jobs[UUID(r["work_order_id"])].next_visit_at = datetime.fromisoformat(r["starts_at"].replace("Z", "+00:00"))
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(field_text_limit)])  # search runs up to ~11 queries: same per-user cap as field-text
 async def list_customers(p: dict = Depends(page), q: str | None = Query(None, max_length=500), sb: Supabase = Depends(db)):
     if q is not None:
         return {"items": await search(sb, q), "limit": 10, "offset": 0}
@@ -100,10 +102,13 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
     if await sb.select("customer_updates", {**scope, "seen_at": IS_NULL, "limit": "1"}):
         pending.append("unseen_update")
     nxt = future[0] if future else None
+    agr, chg, perms = await load_rows(sb, wo_id)
+    sm = summarize(agr, chg, perms)
     out["current_work"] = {
         "id": cur["id"], "title": cur["title"], "status": cur["status"], "pending": pending,
         "next_appointment": None if nxt is None else {k: nxt[k] for k in ("id", "starts_at", "kind", "status")},
-        "agreed_total": money(summarize(*await load_rows(sb, wo_id))["agreed_total"]),
+        "agreed_total": money(sm["agreed_total"]), "pending_total": money(sm["pending_total"]),
+        "additions": [{"description": c["description"], "amount": money(c["additional_amount"]), "status": c["status"]} for c in chg if c["status"] in (Status.approved, Status.pre_approved, Status.pending)],
     }
     return out
 
