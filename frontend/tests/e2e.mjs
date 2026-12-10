@@ -44,7 +44,16 @@ const has = (s, sub, what) => { if (!String(s).includes(sub)) throw new Error(`$
 const browser = await puppeteer.launch({ executablePath: process.env.A11Y_CHROME || DEFAULT_CHROME, headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
 await page.evaluateOnNewDocument(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; };
-  window.SpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: window.__say }]] }); this.onend?.(); }, 10); } stop() {} }; }); // WhatsApp: recorded, never opened; a stub recognizer says window.__say // WhatsApp: recorded, never opened
+  window.SpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: window.__say }]] }); this.onend?.(); }, 10); } stop() {} };
+  // the shared recorder: off by default (the old recognizer stub above answers), on with localStorage.__rec = 1 (a fake MediaRecorder and getUserMedia; the blob is 3000 bytes unless window.__recSize says otherwise)
+  let rec = false; try { rec = !!localStorage.getItem('__rec'); } catch {} // about:blank has no storage
+  if (!rec) window.MediaRecorder = undefined;
+  else {
+    window.MediaRecorder = class { static isTypeSupported(t) { return /webm|mp4/.test(t); } constructor(s, o) { this.mimeType = (o && o.mimeType) || 'audio/webm'; this.state = 'inactive'; } start() { this.state = 'recording'; window.__recStarts = (window.__recStarts || 0) + 1; }
+      stop() { this.state = 'inactive'; setTimeout(() => { const n = window.__recSize === undefined ? 3000 : window.__recSize; if (n) this.ondataavailable?.({ data: new Blob([new Uint8Array(n)], { type: this.mimeType }) }); this.onstop?.(); }, 5); } };
+    navigator.mediaDevices.getUserMedia = async () => { if (window.__deny) throw Object.assign(new Error('denied'), { name: 'NotAllowedError' }); return { getTracks: () => [{ stop() { window.__released = (window.__released || 0) + 1; } }] }; };
+  }
+}); // WhatsApp: recorded, never opened; a stub recognizer says window.__say // WhatsApp: recorded, never opened
 const PHONE = { width: 375, height: 700, deviceScaleFactor: 1 };
 await page.setViewport(PHONE);
 page.setDefaultTimeout(25000);
@@ -341,9 +350,9 @@ await step('home: mic + type instead, "היום שלך" from the appointments ro
 
 await step('mic opens the same box as "typing", with the note that real recording comes later', async () => {
   await go('/pages/home.html'); await page.click('#mic'); await page.waitForSelector('#say');
-  has(await text('#say-hint'), 'ההקלטה האמיתית תגיע בהמשך', 'note'); eq((await active()).id, 'say', 'focus in the box'); await shot('home-talk');
+  eq(await page.$$eval('#say-mic', (n) => n.length), 1, 'a mic in the box'); eq((await active()).id, 'say', 'focus in the box'); await shot('home-talk');
   await go('/pages/home.html'); await page.click('#typing'); await page.waitForSelector('#say');
-  if ((await text('#say-hint')).includes('ההקלטה האמיתית')) throw new Error('typing path shows the recording note');
+  eq(await page.$$eval('#say-mic', (n) => n.length), 1, 'the typing path has the mic too');
 });
 
 await step('empty input: a linked error, focus stays, nothing sent; HTML in the sentence stays text', async () => {
@@ -617,7 +626,7 @@ await step('appointments offline: the error state with retry', async () => {
 await step('profile by voice: the card, nothing saved before "נכון", "לתקן", then saved through PUT /profile; typing stays', async () => {
   await go('/pages/profile.html'); await page.waitForSelector('#voice:not([hidden])');
   const before = await apiGet('/profile');
-  await page.click('#voice'); await page.waitForSelector('#say'); has(await text('#say-hint'), 'ההקלטה האמיתית תגיע בהמשך', 'note'); eq(await page.$eval('#form', (n) => n.hidden), true, 'form hidden while talking');
+  await page.click('#voice'); await page.waitForSelector('#say'); eq(await page.$$eval('#say-mic', (n) => n.length), 1, 'mic'); eq(await page.$eval('#form', (n) => n.hidden), true, 'form hidden while talking');
   await type('#say', 'קוראים לי יוסי כהן, אינסטלציה כהן, 050-1234567'); await page.click('#say-go'); await waitCard();
   const t = await text('.card.ai'); has(t, 'יוסי כהן', 'name'); has(t, 'אינסטלציה כהן', 'business'); has(t, '050-1234567', 'phone'); await shot('profile-understood');
   eq((await apiGet('/profile')).full_name, before.full_name, 'unchanged before נכון');
@@ -641,6 +650,56 @@ await step('brand: a link home on professional pages (name says so), not a link 
   await page.focus('a.brand'); eq((await active()).outline, '3px', 'visible focus ring');
   await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/home.html', 'brand goes home');
   await page.goto(base + '/pages/portal.html#x'); eq(await page.$$eval('a.brand', (n) => n.length), 0, 'portal brand is not a link');
+});
+
+await step('voice: the shared recorder (press, press, "מתמללים"), text only, silence and empty keep the field, denied mic, offline, 60 s limit, server not configured falls back', async () => {
+  await page.evaluate(() => localStorage.setItem('__rec', '1'));
+  try {
+    await say(HOME_OPEN); await waitCard();
+    const mic = (l) => `button[aria-label="הקלטה מחדש: ${l}"]`, name = () => page.$eval('#f-name', (n) => n.value);
+    const live = () => page.evaluate(() => [document.querySelector('[role=status]')?.textContent, document.querySelector('[role=alert]')?.textContent].join('|'));
+    const before = await name();
+    // 1. press, speak, press: "מקליטים", then the server's text goes in as TEXT (HTML stays characters), nothing else changes
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: '<b>דן</b> כהן' } });
+    await page.click(mic('שם הלקוח')); await waitText('[role=status]', 'מקליטים');
+    eq(await page.$eval(mic('שם הלקוח'), (b) => b.getAttribute('aria-pressed')), 'true', 'pressed while recording');
+    await page.click(mic('שם הלקוח'));
+    await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 });
+    eq(await page.$$eval('#f-name ~ b, .field b', (n) => n.length), 0, 'no markup created'); eq(await page.$eval(mic('שם הלקוח'), (b) => b.hasAttribute('aria-pressed')), false, 'not pressed after');
+    eq(await page.evaluate(() => window.__released), 1, 'microphone released');
+    // 2. silence: the server answers an empty text: the field is NOT overwritten
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: '   ' } });
+    await page.click(mic('שם הלקוח')); await page.click(mic('שם הלקוח')); await waitText('[role=alert]', 'לא שמענו');
+    eq(await name(), '<b>דן</b> כהן', 'kept on silence');
+    // 3. an empty recording (no audio data at all): nothing is sent
+    await page.evaluate(() => { window.__recSize = 0; }); let sent = 0; const cnt = (r) => { if (r.url().includes('transcribe-audio')) sent++; }; page.on('request', cnt);
+    await page.click(mic('שם הלקוח')); await page.click(mic('שם הלקוח')); await waitText('[role=alert]', 'לא נקלט קול'); eq(sent, 0, 'nothing uploaded'); eq(await name(), '<b>דן</b> כהן', 'kept on empty');
+    await page.evaluate(() => { window.__recSize = undefined; });
+    // 4. network drop while uploading: a clear message, the field stays, typing works
+    rules.abortApi = true; await page.click(mic('שם הלקוח')); await page.click(mic('שם הלקוח')); await waitText('[role=alert]', 'אפשר להקליד'); rules.abortApi = false; page.off('request', cnt);
+    eq(await name(), '<b>דן</b> כהן', 'kept offline');
+    // 5. the very long recording stops by itself (the 60 s timer, shortened here) and is sent
+    await page.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 60000 ? 200 : ms, ...a); });
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'דנה לוי' } });
+    await page.click(mic('שם הלקוח')); await page.waitForFunction(() => document.querySelector('#f-name').value === 'דנה לוי', { timeout: 5000 });
+    // 6. microphone permission denied: how to allow it
+    await page.evaluate(() => { window.__deny = true; }); await page.click(mic('שם הלקוח')); await waitText('[role=alert]', 'אין הרשאה למיקרופון'); has(await text('[role=alert]'), 'מנעול', 'how'); await page.evaluate(() => { window.__deny = false; });
+    // 7. the server says "not configured" (503): the browser's recognizer takes over (the stub answers window.__say), and keeps doing so
+    await page.evaluate(() => { window.__say = 'מיכל אבן'; });
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 503, body: { error: { code: 'stt_unavailable', message: 'x' } } });
+    await page.click(mic('שם הלקוח')); await page.click(mic('שם הלקוח')); await page.waitForFunction(() => document.querySelector('#f-name').value === 'מיכל אבן', { timeout: 5000 });
+    // 8. the same server (not configured in the offline run): the next press goes straight to the recognizer
+    await page.evaluate(() => { window.__say = 'רון כהן'; }); await page.click(mic('שם הלקוח')); await page.waitForFunction(() => document.querySelector('#f-name').value === 'רון כהן', { timeout: 5000 });
+    void before;
+  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
+  // the home mic: opens the box and starts recording at once; the text is sent as the sentence, a proposal appears, nothing is saved
+  await page.evaluate(() => localStorage.setItem('__rec', '1'));
+  try {
+    await go('/pages/home.html'); await page.waitForSelector('#mic');
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: HOME_OPEN } });
+    await page.click('#mic'); await page.waitForSelector('#say-mic[aria-pressed=true]'); eq((await active()).id, 'say-mic', 'focus on the stop button');
+    await page.click('#say-mic'); await waitCard(); has(await cardText(), 'דנה כהן', 'the spoken sentence was understood');
+  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
 await step('login and signup stay typed: no microphone, no voice button', async () => {

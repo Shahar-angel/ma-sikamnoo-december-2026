@@ -7,6 +7,7 @@ import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
 import { routeText } from "./route.js";
 import { openForm } from "./openform.js";
 import { loadProfile } from "./wrap.js";
+import { attachMic, canRecord, canServer } from "./voice.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export function micIcon() {
@@ -17,25 +18,29 @@ export function micIcon() {
   return svg;
 }
 
-export const NOTE = "ההקלטה האמיתית תגיע בהמשך. בינתיים הקלידו את מה שהייתם אומרים.";
+export const NOTE = "אפשר להקליד את מה שהייתם אומרים."; // shown only when the browser cannot record
 const post = (path, body) => api(path, { method: "POST", body });
 const draftKey = (k) => "ms.draft." + k; // the typed sentence survives a reload or a lost connection; cleared once confirmed
 const stored = (k) => { try { return sessionStorage.getItem(draftKey(k)) || ""; } catch { return ""; } };
 
 // ---- the flow ----
 // cfg: {kind, label, example, ask(text)->task, describe(task)->[li rows], candidates(task)->[{id,label,sub}]|null, done(task, confirmed, pick), back?}
-export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = "" } = {}) {
+export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = "", autoMic = false } = {}) {
   clearAnnounce();
   const ta = el("textarea", { id: "say", name: "say", rows: 4, maxlength: 2000, required: true, "aria-required": "true", "aria-describedby": "say-hint say-err" });
   ta.value = text;
+  const mic = canRecord() ? el("button", { type: "button", class: "btn secondary mic-btn", id: "say-mic", "aria-label": "הקלטה במקום הקלדה" }, micIcon(), "הקלטה") : null;
+  if (mic) note = ""; // the note is only for browsers that cannot record
   const submit = el("button", { type: "submit", class: "btn primary block", id: "say-go" }, "שליחה");
   const form = el("form", { class: "form", novalidate: true, method: "post" },
     el("div", { class: "field" },
       el("label", { for: "say" }, question || cfg.label),
       el("span", { class: "hint", id: "say-hint" }, [note, cfg.example].filter(Boolean).join(" ")),
       ta, el("span", { class: "error", id: "say-err" })),
-    submit, cfg.back ? cfg.back() : null);
+    mic ? el("div", { class: "row" }, mic) : null, submit, cfg.back ? cfg.back() : null);
   let busy = false;
+  // the mic fills the box (added to what is there: a clarifying answer continues the same text) and sends it; nothing is saved before "נכון"
+  if (mic) attachMic(mic, (v) => { ta.value = (ta.value.trim() + " " + v).trim(); ta.dispatchEvent(new Event("input", { bubbles: true })); form.requestSubmit(); });
   ta.addEventListener("input", () => { try { sessionStorage.setItem(draftKey(cfg.kind), ta.value); } catch { /* storage full or blocked: the draft is only a convenience */ } });
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -61,6 +66,7 @@ export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = 
   box.replaceChildren(form);
   if (question) announce(question);
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  if (autoMic && mic && canServer()) { mic.focus(); mic.click(); } // came by the mic: start recording at once (focus stays on the button, which now stops it)
 }
 
 // "לא מצאתי לקוח בשם …": the message and a search box (the customers page searches by name, phone or address)
@@ -249,7 +255,7 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {} 
     hide(true);
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
     back.addEventListener("click", () => { draw(); hide(false); $("#mic").focus(); });
-    talk(slot, { ...homeFlow({ page }), back: () => back }, { note: via === "mic" ? NOTE : "" });
+    talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
   mic.addEventListener("click", open("mic")); typing.addEventListener("click", open("typing"));
   draw();

@@ -1,7 +1,9 @@
 """AI routes. They write ai_tasks only (user JWT). Confirm and dismiss mark the task; neither creates or changes anything else."""
+import logging
+import time
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, UploadFile
 from pydantic import ValidationError
 
 from app.api.deps import db, get_work_order
@@ -10,10 +12,11 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiStatus, AiTask
 from app.agents import hebrew as H, opening as O
 from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ItemsVoiceIn, ProposeIn, TaskOut, VoiceIn
-from app.services import ai_voice as voice, audit, ai
+from app.services import ai_voice as voice, audit, ai, files, stt
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(tags=["ai"])
+log = logging.getLogger("app")
 
 
 async def ai_limit(request: Request, user: AuthUser = Depends(current_user)) -> None:
@@ -48,6 +51,32 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
         d, t = O.when_parts(body.text, voice.now())
         return {"value": body.text, "date": d, "time": t}
     return {"value": body.text}
+
+
+@router.post("/ai/transcribe-audio", dependencies=[Depends(ai_limit)], max_body_size=stt.MAX_AUDIO + files.FRAMING)
+async def transcribe_audio(request: Request, file: UploadFile, user: AuthUser = Depends(current_user)):
+    """One short recording (webm, ogg, mp4/m4a, wav; up to 2 MB, about a minute) -> {"text"}. Nothing stored; neither audio nor text is logged.
+    Not configured (no key, or AI_ENGINE is not openai): 503 stt_unavailable, and the browser falls back to its own recognizer or to typing."""
+    engine = request.app.state.stt
+    if engine is None:
+        raise AppError(503, "stt_unavailable", "התמלול אינו זמין כרגע. אפשר להקליד")
+    data = await file.read(stt.MAX_AUDIO + 1)
+    if len(data) > stt.MAX_AUDIO:
+        raise AppError(413, "payload_too_large", "ההקלטה ארוכה מדי. אפשר להקליט קצר יותר או להקליד")
+    found = files.detect(data[:32])
+    declared = (file.content_type or "").split(";")[0].strip().lower()
+    if not found or found[0] not in stt.ALLOWED or not declared.startswith(("audio/", "video/webm", "video/mp4")):  # both the content and the label must be a recording
+        raise AppError(415, "unsupported_file_type", "סוג ההקלטה אינו נתמך. אפשר להקליד")
+    if len(data) < stt.MIN_AUDIO:
+        return {"text": ""}
+    t0 = time.monotonic()
+    try:
+        text = await engine.transcribe(data, found[0])
+    except Exception as e:  # noqa: BLE001 - the class name only: the provider's message can echo request data
+        log.warning("stt failed bytes=%d error=%s", len(data), type(e).__name__)
+        raise AppError(502, "stt_failed", "התמלול נכשל. אפשר לנסות שוב או להקליד") from None
+    log.info("stt ok bytes=%d ms=%d chars=%d", len(data), int((time.monotonic() - t0) * 1000), len(text))
+    return {"text": text[:2000]}
 
 
 @router.post("/ai/propose-visit", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])
