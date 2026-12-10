@@ -200,8 +200,8 @@ await step('wrong password: Hebrew message on the password field, focus there', 
 await step('login by keyboard only (Tab order, typing, Enter) then home', async () => {
   await go('/pages/login.html');
   const order = [];
-  for (let i = 0; i < 7; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|email|password|submit|הרשמה|שכחתי סיסמה|הצהרת נגישות', 'tab order');
+  for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|הרשמה|שכחתי סיסמה|הצהרת נגישות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
   await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
@@ -629,6 +629,18 @@ await step('profile by voice: the card, nothing saved before "נכון", "לתק
   const only = await apiGet('/profile'); eq(only.full_name, 'רונית', 'name only'); eq(only.business_name, 'אינסטלציה כהן', 'business kept'); eq(only.phone, '050-1234567', 'phone kept');
   await page.click('#voice'); await type('#say', 'שלום'); await page.click('#say-go'); await waitText('label[for=say]', 'איך קוראים לך'); has(await text('label[for=say]'), 'איך קוראים לך?', 'one question');
   await page.click('#back'); await page.waitForSelector('#form:not([hidden])'); await type('#full_name', 'דנה <b>כהן</b>'); await page.click('#submit'); await waitText('#status', 'הפרטים נשמרו');
+});
+
+await step('brand: a link home on professional pages (name says so), not a link on the customer portal; profile menu opens, Escape and Tab close it', async () => {
+  await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])');
+  eq(await page.$eval('a.brand', (a) => a.getAttribute('aria-label')), 'מה סיכמנו – מסך הבית', 'brand name');
+  await page.click('#menu-btn'); eq(await page.$eval('#menu', (m) => m.hidden), false, 'opened'); eq(await page.$eval('#menu-btn', (b) => b.getAttribute('aria-expanded')), 'true', 'expanded');
+  await page.keyboard.press('Escape'); eq(await page.$eval('#menu', (m) => m.hidden), true, 'closed by Escape'); eq((await active()).id, 'menu-btn', 'focus back');
+  await page.focus('#menu-btn'); await page.keyboard.press('Enter'); eq(await page.$eval('#menu', (m) => m.hidden), false, 'opened by keyboard');
+  await page.keyboard.press('Escape');
+  await page.focus('a.brand'); eq((await active()).outline, '3px', 'visible focus ring');
+  await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/home.html', 'brand goes home');
+  await page.goto(base + '/pages/portal.html#x'); eq(await page.$$eval('a.brand', (n) => n.length), 0, 'portal brand is not a link');
 });
 
 await step('login and signup stay typed: no microphone, no voice button', async () => {
