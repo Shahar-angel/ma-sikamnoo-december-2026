@@ -1001,3 +1001,6 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-10 09:52] feature/voice-stt
+- עודכן: ` wiki/log.md `
