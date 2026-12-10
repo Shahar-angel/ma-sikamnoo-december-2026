@@ -18,8 +18,9 @@ export async function send(url, { method = "GET", headers = {}, body, timeout = 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
-    return await fetch(url, { method, headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal, credentials: "omit", cache: "no-store" });
+    const form = body instanceof FormData; // an upload: the browser sets the multipart type and boundary
+    return await fetch(url, { method, headers: { Accept: "application/json", ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body), signal: ctl.signal, credentials: "omit", cache: "no-store" });
   } catch (e) {
     throw new ApiError(0, e.name === "AbortError" ? "timeout" : "offline", e.name === "AbortError" ? MSG.slow : MSG.offline, { retry: true });
   } finally { clearTimeout(timer); }

@@ -975,3 +975,29 @@
 - עודכן: ` frontend/tests/fixtures/components.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-10 09:51] feature/voice-stt
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/stt.py `
+- נוסף: ` backend/tests/live/stt_smoke.py `
+- נוסף: ` backend/tests/test_stt.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/api.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/voice.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

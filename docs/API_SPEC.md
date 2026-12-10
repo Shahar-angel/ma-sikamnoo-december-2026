@@ -40,6 +40,7 @@
 
 | שיטה | נתיב | |
 |---|---|---|
+| POST | `/ai/transcribe-audio` | העלאה אחת (`multipart`, שדה `file`): webm, ogg, mp4/m4a או wav, עד 2MB (כדקה). סוג נקבע לפי התוכן והכותרת. ← `{text}` מתמלול OpenAI (`OPENAI_STT_MODEL`, ברירת מחדל `gpt-4o-mini-transcribe`, `language=he`, פרומפט עם מילות תחום). טקסט ריק = שקט, הדפדפן לא כותב אותו לשדה. מגבלת קצב כמו שאר ה-AI (`ai_limit`). בלי מפתח או `AI_ENGINE` שאינו openai: 503 `stt_unavailable`, והדפדפן חוזר לזיהוי שלו או להקלדה. 413 גדול מדי, 415 סוג לא נתמך, 502 `stt_failed`. ההקלטה והטקסט לא נשמרים ולא נרשמים ביומן, רק גודל וזמן |
 | POST | `/ai/propose-work-order` | `{text}` ← הצעה (הקלטה: קודם `transcribe`) |
 | POST | `/work-orders/{id}/ai/analyze` | חילוץ, חוסרים, סתירות, עבודה נוספת |
 | POST | `/work-orders/{id}/ai/check-permission` | `{change_id, permission_id?}` ← הצעה `within_scope`/`outside_scope`/`unclear`; לא מחיל כלום |
@@ -143,6 +144,7 @@
 ## פתיחה עם מודל שפה, אישור ביקור ודף הבית (סבב 3, 5.12.2026)
 
 - `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-nano`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
+- `POST /ai/transcribe-audio` (multipart, שדה `file`; webm/ogg/mp4/m4a/wav, עד 2MB) ← `{text}`. תמלול OpenAI (`gpt-4o-mini-transcribe`, עברית). דורש התחברות, באותה מגבלת קצב כמו שאר ה-AI. 503 `stt_unavailable` כשאין מפתח, 413, 415, 502 `stt_failed`. לא שומר ולא רושם את ההקלטה או הטקסט.
 - `POST /ai/propose-visit` `{text}` ← משימה `visit` (`task_type` חופשי: בלי מיגרציה): `data {query, kind: diagnosis|work, starts_at, local, candidates[], question}`. `confirm` (עם `customer_id` כשיש כמה) מחזיר `prefill {customer_id, kind, starts_at}` לנתיב `POST /work-orders/{id}/appointments` של העבודה הנוכחית. לא יוצר כלום.
 - `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
 - `GET /customers/{id}/summary`: `next_appointment` כולל גם `id`. `GET /appointments`: כל פריט כולל `customer_id`.

@@ -2,6 +2,7 @@
 // Nothing is sent by the app itself: the portal link is created and wa.me opens with a ready message; the professional presses send in WhatsApp.
 import { api } from "./api.js";
 import { micIcon } from "./agent.js";
+import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
 import { fullText, msgVisit } from "./messages.js";
@@ -25,21 +26,11 @@ export function toInstant(date, time) {
   return { iso };
 }
 
-// A mic button (the browser's SpeechRecognition, Hebrew); null when the browser has none: the typed input stays.
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// A mic button (the shared recorder, Hebrew); null when nothing can record: the typed input stays.
 function speechButton(label, onText) {
-  if (!SR) return null;
+  if (!canRecord()) return null;
   const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": label }, micIcon());
-  let rec = null;
-  b.addEventListener("click", () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = "he-IL"; rec.interimResults = false; rec.maxAlternatives = 1;
-    b.setAttribute("aria-pressed", "true"); announce("מקליטים: מועד הביקור");
-    rec.onresult = (res) => onText(String(res.results?.[0]?.[0]?.transcript || ""));
-    rec.onerror = () => announce("ההקלטה לא הצליחה. אפשר להקליד", { error: true });
-    rec.onend = () => { rec = null; b.removeAttribute("aria-pressed"); };
-    try { rec.start(); } catch { rec = null; b.removeAttribute("aria-pressed"); }
-  });
+  attachMic(b, onText);
   return b;
 }
 

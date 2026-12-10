@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { announce, el, setError, showErrors } from "./dom.js";
 import { micIcon } from "./agent.js";
 import { fmtDT } from "./ui.js";
+import { attachMic, canRecord } from "./voice.js";
 import { visitFields } from "./visit.js";
 import { vatMode } from "./wrap.js";
 
@@ -13,25 +14,13 @@ const KINDS = [["part", "חלק"], ["labor", "עבודה"], ["other", "אחר"]]
 const money = (v) => (MONEY_RE.test(v) && Number(v) > 0 ? Number(v).toFixed(2) : null);
 
 // Per-field re-record: the recognized text REPLACES the field. Phone and price words become digits on the server (the agent's own helpers); hidden when the browser has no recognizer.
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export function micFor(input, label, kind) {
-  if (!SR) return null;
+  if (!canRecord()) return null;
   const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": `הקלטה מחדש: ${label}` }, micIcon());
-  let rec = null;
-  b.addEventListener("click", () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = "he-IL"; rec.interimResults = false; rec.maxAlternatives = 1;
-    b.setAttribute("aria-pressed", "true"); announce(`מקליטים: ${label}`);
-    rec.onresult = async (ev) => {
-      let v = String(ev.results?.[0]?.[0]?.transcript || "").trim();
-      if (!v) return;
-      if (kind !== "text") { try { v = (await api("/ai/field-text", { method: "POST", body: { kind, text: v } })).value || v; } catch { /* typing always works: keep the words as said */ } }
-      input.value = v; input.dispatchEvent(new Event("input", { bubbles: true }));
-      announce(`הוקלט: ${v}`); input.focus();
-    };
-    rec.onerror = () => announce("ההקלטה לא הצליחה. אפשר להקליד", { error: true });
-    rec.onend = () => { rec = null; b.removeAttribute("aria-pressed"); };
-    try { rec.start(); } catch { rec = null; b.removeAttribute("aria-pressed"); }
+  attachMic(b, async (v) => {
+    if (kind !== "text") { try { v = (await api("/ai/field-text", { method: "POST", body: { kind, text: v } })).value || v; } catch { /* typing always works: keep the words as said */ } }
+    input.value = v; input.dispatchEvent(new Event("input", { bubbles: true }));
+    announce(`הוקלט: ${v}`); input.focus();
   });
   return b;
 }
