@@ -951,3 +951,27 @@
 
 ## [2026-12-10 00:44] feature/final-fixes
 - עודכן: ` wiki/log.md `
+
+## [2026-12-10 09:13] feature/brand-menu
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- נוסף: ` frontend/assets/logo.svg `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/accessibility.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/forgot.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/login.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/pages/signup.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/fixtures/components.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

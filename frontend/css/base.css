@@ -25,7 +25,12 @@ bdi,.ltr{unicode-bidi:isolate}
 .skip{position:absolute;inset-inline-start:8px;top:-80px;z-index:20;background:var(--sf);color:var(--ink);border:2px solid var(--ink);border-radius:10px;padding:0 14px;min-height:48px;display:inline-flex;align-items:center;font-weight:700}
 .skip:focus{top:8px}
 .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;max-width:640px;width:100%;margin:0 auto;padding:0 16px;min-height:0;row-gap:0}
-.brand{font-size:19px;font-weight:800;color:var(--pri);padding:6px 0}
+.brand{display:inline-flex;align-items:center;gap:8px;font-size:20px;font-weight:900;letter-spacing:-.01em;color:var(--pri);padding:6px 0;text-decoration:none;min-height:44px;border-radius:8px}
+.brand .logo{width:32px;height:32px;flex:none}
+.lg-b{fill:currentColor}
+.lg-c{fill:none;stroke:#ffb347;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
+.brand-word{background:linear-gradient(#ffb347,#ffb347) no-repeat 0 100%/100% 4px;padding-bottom:2px;border-radius:2px}
+@media (forced-colors:active){.lg-c{stroke:Canvas}.brand-word{background:none;text-decoration:underline}}
 main{flex:1;width:100%;max-width:640px;margin:0 auto;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
 main:focus{outline:none}/* only the programmatic target of the skip link: not a control */
 h1{font-size:26px;line-height:1.25;margin:0}
@@ -146,7 +151,6 @@ textarea{resize:vertical}
   a.item .name{color:#000}
   .rrow>:first-child,.item .sub,.timeline .when,.mut{color:#000}
 }
-.brand{font-size:18px}
 
 /* the hint under the mic: what pressing and speaking does */
 .mic-hint{font-size:15px;color:var(--mut)}
@@ -179,7 +183,6 @@ body{font-variant-numeric:tabular-nums}
 h1{font-size:28px;font-weight:800;letter-spacing:-.01em}
 h2{font-size:20px;font-weight:700}
 .site-header{background:var(--sf);max-width:none;padding:0 max(16px,calc((100% - 640px)/2 + 16px));border-bottom:1px solid var(--card-line);margin-bottom:12px;min-height:56px}
-.brand{font-weight:800;letter-spacing:-.01em}
 main{gap:12px;padding-top:0}
 .card,details.disc,.item,fieldset.choices,.state:not(.error):not(.offline){border:1px solid var(--card-line);border-radius:var(--r);box-shadow:var(--shadow)}
 .card{padding:16px;gap:8px}
