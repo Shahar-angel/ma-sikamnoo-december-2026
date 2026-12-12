@@ -149,3 +149,10 @@
 - `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
 - `GET /customers/{id}/summary`: `next_appointment` כולל גם `id`. `GET /appointments`: כל פריט כולל `customer_id`.
 - דף הלקוח `pages/portal.html#<token>` משתמש ב-`GET /portal` וב-`POST /portal/appointments/{id}/response`; קישור לא תקין או שפג: 404 אחיד; גרסה ישנה: 409.
+
+## עדכון 12.12.2026
+
+- `PUT /profile` ו-`GET /profile`: שדה `diagnosis_enabled` (בוליאני, ברירת מחדל true; חסר בבקשה = ללא שינוי).
+- `POST /ai/transcribe-audio?long=true`: מודל ארוך (`OPENAI_STT_MODEL_LONG`, ברירת מחדל `gpt-4o-transcribe`) להקלטות עד 120 שניות; גודל מקסימלי 4MB; מגבלה 60 ליום למשתמש ו-2000 ליום כללית, ו-4 תמלולים במקביל (503 `stt_busy` כשמלא). טקסט עד 4000 תווים.
+- `ProposeIn`/`VoiceIn`: טקסט עד 3000 תווים.
+- `GET /portal`: לכל פגישת אבחון יש `fee` (net, vat_rate, total) גם לפני אישור הלקוח.

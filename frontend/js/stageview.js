@@ -1,0 +1,143 @@
+// The job as ONE stage at a time (customer card and job file share it): the stage line, the screen of the CURRENT stage with ONE primary action that moves the job on,
+// and everything earlier under "שלבים קודמים" (closed, and openable: visits can be moved, notes added). Nothing of another stage competes with the current one.
+// The estimate is its own screen ("שליחת הצעת מחיר"): the current stage after a diagnosis visit, and reachable from the earlier stages as one history step (back returns).
+import { announce, el } from "./dom.js";
+import { approvals, det } from "./jobview.js";
+import { changeSheet, estimatePanel, finishSheet, lineRows, noteForm, resendButton, startSheet, summaryMsg } from "./jobactions.js";
+import { base, step } from "./steps.js";
+import { STAGE_NAMES, VISIT_BUTTON, visitKindFor } from "./stage.js";
+import { sendForApproval, visitSheet, waLinkNode } from "./visit.js";
+import { APPT_KIND, fmtD, money, q, row, stateTag } from "./ui.js";
+
+let cur = null, forced = false, mounted = false; // the freshest data; "the estimate screen was opened from an earlier stage"; the base history entry exists
+
+// host: where it is drawn. ctx: { w, cust, flow, est, appts, events, bill, agreements, parts, again, top: [nodes], bottom: [nodes], page: "card" | "job" }
+export function mountStage(host, ctx) {
+  cur = { ...ctx, host };
+  if (!mounted) { base(() => { forced = false; draw(); }); mounted = true; }
+  draw();
+}
+// a page that leaves the screen (history, another page of the app): the next mount starts from its own entry
+export const resetStage = () => { mounted = false; forced = false; };
+
+function draw() {
+  const c = cur;
+  if (!c) return;
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate })] : [stageLine(c.flow), ...panel(c), previous(c)];
+  c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
+}
+// the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
+function leaveEstimate() {
+  const c = cur;
+  if (forced) { addEventListener("popstate", () => c.again(), { once: true }); history.back(); } else c.again();
+}
+const openEstimate = () => step(() => { forced = true; draw(); });
+function backLink() {
+  const b = el("button", { type: "button", class: "link", id: "est-back" }, "חזרה");
+  b.addEventListener("click", () => history.back());
+  return b;
+}
+
+// ---- the stage line ----
+export function stageLine(flow, at = flow.key) {
+  const i = flow.keys.indexOf(at);
+  const ol = el("ol", { class: "stages", "aria-label": "שלבי העבודה" }, ...flow.keys.map((k, n) => el("li", { class: n < i ? "done" : "", ...(n === i ? { "aria-current": "step" } : {}) },
+    el("span", { class: "dot", "aria-hidden": "true" }, n < i ? "✓" : String(n + 1)), STAGE_NAMES[k],
+    el("span", { class: "sr" }, n < i ? " (הושלם)" : n === i ? " (השלב הנוכחי)" : " (עוד לא)"))));
+  ol.style.setProperty("--n", String(flow.keys.length)); // not an inline style attribute: the page's CSP refuses those
+  return el("section", { "aria-label": "התקדמות" }, ol);
+}
+
+const btn = (id, text, cls, fn) => { const b = el("button", { type: "button", class: `btn ${cls} block noprint`, id }, text); b.addEventListener("click", () => fn(b)); return b; };
+const live = (appts) => appts.filter((a) => a.status !== "cancelled" && a.status !== "declined");
+const heading = (text, id = "now-h") => el("h2", { id }, text);
+
+// the visit waits for the customer: send it again (the portal link is made fresh)
+function resendVisit(c) {
+  const proposed = live(c.appts).filter((a) => a.status === "proposed" && Date.parse(a.starts_at) > Date.now()).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))[0];
+  if (!proposed) return null;
+  const send = el("button", { type: "button", class: "btn secondary block", id: "send-wa" }, "שליחה ללקוח לאישור בוואטסאפ"), box = el("div", { class: "form" }, send);
+  send.addEventListener("click", async () => {
+    send.setAttribute("aria-disabled", "true");
+    try { const link = await sendForApproval({ woId: c.w.id, phone: c.cust.phone, name: c.cust.full_name, appt: proposed, address: c.w.address || c.cust.address }); box.append(waLinkNode(link)); announce("וואטסאפ נפתח עם הודעה ללקוח"); }
+    catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { send.removeAttribute("aria-disabled"); }
+  });
+  return box;
+}
+
+const schedule = (c, kind, cls = "primary") => btn("set-visit", VISIT_BUTTON[kind], cls, (b) => visitSheet({ woId: c.w.id, phone: c.cust.phone, name: c.cust.full_name, address: c.w.address || c.cust.address, opener: b, saved: c.again, kind }));
+const sheetBtn = (c, id, text, sheet, cls = "secondary") => btn(id, text, cls, (b) => sheet({ w: c.w, cust: c.cust, opener: b, saved: c.again }));
+const actions = (...nodes) => el("div", { class: "form stage-actions", role: "group", "aria-label": "מה הלאה" }, ...nodes.filter(Boolean));
+
+// ---- the screen of the current stage ----
+function panel(c) {
+  const f = c.flow, kind = visitKindFor(f);
+  const sec = (label, ...kids) => el("section", { class: "stage-panel", "aria-labelledby": "now-h", role: "group" }, heading(label), f.key === "inquiry" || c.page === "job" ? null : el("p", { class: "mut" }, c.w.title), ...kids.filter(Boolean));
+  const unseen = c.w.pending?.includes("unseen_update") ? el("p", {}, stateTag("hold", "עדכון שהלקוח עוד לא ראה")) : null;
+  if (f.key === "inquiry") {
+    const e = c.est && c.est.status === "draft" ? c.est : null;
+    return [sec("פנייה: מה הצעד הבא?", el("p", { class: "mut" }, c.w.title),
+      e ? el("p", {}, "הצעת מחיר מוכנה מהשיחה הראשונה: ", money(e.total_amount), ". היא עוד לא נשלחה ללקוח.") : null, f.diag ? el("p", {}, "אין מועד לביקור. אפשר לקבוע ביקור אבחון.") : e ? null : el("p", {}, "עוד לא נשלחה הצעת מחיר."), c.parts.opening,
+      f.diag ? actions(schedule(c, "diagnosis"), btn("next-estimate", "בלי ביקור אבחון: שליחת הצעת מחיר", "secondary", openEstimate), resendVisit(c))
+        : actions(btn("next-estimate", "שליחת הצעת מחיר", "primary", openEstimate), resendVisit(c)))];
+  }
+  if (f.key === "diagnosis") {
+    return [sec("אבחון: הביקור אצל הלקוח", c.parts.diag, note(c, c.parts.diagAppt), actions(btn("next-estimate", "הביקור הסתיים: שליחת הצעת מחיר", "primary", openEstimate), resendVisit(c)))];
+  }
+  if (f.key === "estimate") {
+    return [el("section", { class: "stage-panel", "aria-label": "שליחת הצעת מחיר" }, estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: c.again }))];
+  }
+  if (f.key === "work") {
+    const started = c.w.status === "in_progress", workAppt = live(c.appts).some((a) => a.kind === "work");
+    const approved = c.page === "card" ? money3(c.bill) : null;
+    const primary = started ? sheetBtn(c, "next-finish", "סיום העבודה", finishSheet, "primary")
+      : workAppt ? sheetBtn(c, "start-work", "התחלת העבודה", startSheet, "primary") : schedule(c, "work");
+    const second = [!started && !workAppt ? sheetBtn(c, "start-work", "התחלת העבודה עכשיו", startSheet) : null, !started ? sheetBtn(c, "next-finish", "סיום העבודה", finishSheet) : null, sheetBtn(c, "next-change", "תוספת", changeSheet),
+      !c.est ? btn("next-estimate", "שליחת הצעת מחיר", "secondary", openEstimate) : null];
+    return [sec(started ? "עבודה: בביצוע" : c.est?.status === "approved" ? "עבודה: ההצעה אושרה" : "עבודה: מוכנים להתחיל", approved, ...approvals(c.bill, c.agreements), c.page === "job" ? c.parts.bill : null, c.parts.work, note(c, c.parts.workAppt), unseen, actions(primary, ...second, resendVisit(c)))];
+  }
+  // done
+  const fb = c.events.find((e) => e.source_reference === "feedback");
+  const after = actions(resendButton({ id: "resend-summary", text: "שליחת הסיכום ללקוח בוואטסאפ", w: c.w, cust: c.cust, body: summaryMsg(c.w) }), c.page === "card" ? newJob(c) : null);
+  const finished = el("a", { class: "item job-row", id: "done-row", href: `/pages/job.html?${q({ id: c.w.id })}` }, el("span", { class: "name" }, `${fmtD(c.w.completed_at || c.w.opened_at || c.w.created_at)} · ${c.w.title}`),
+    el("span", { class: "sub" }, "סכום סופי: ", money(c.bill.grand_total ?? c.bill.total), " · הסתיים"));
+  return [sec("סיום: העבודה הסתיימה", c.page === "card" ? finished : c.parts.bill, c.parts.summary,
+    fb ? el("div", { class: "card", role: "group", "aria-labelledby": "fb-h" }, el("h3", { id: "fb-h" }, "משוב הלקוח"), stateTag("ok", "הלקוח כתב"), el("p", { class: "said" }, fb.description.replace(/^משוב הלקוח: /, "")))
+      : el("p", { class: "mut" }, "הלקוח עוד לא כתב משוב."), after)];
+}
+
+// the card's one summary of the money: what is approved, what waits for the customer, the total if it is approved (the engine's numbers)
+function money3(bill) {
+  if (!bill?.lines?.length && !Number(bill?.total)) return null;
+  const rows = [el("li", { class: "rrow wrap" }, el("span", {}, "סכום מאושר"), el("span", {}, money(bill.total), " ", stateTag("ok", "הלקוח אישר")))];
+  for (const x of (bill.changes || []).filter((y) => y.basis !== "rejected")) rows.push(el("li", { class: "rrow wrap" }, el("span", {}, `תוספת: ${x.description}`), el("span", {}, money(x.amount), " ", x.basis === "pending" ? stateTag("hold", "ממתין לאישור") : stateTag("ok", "אושר"))));
+  if (Number(bill.pending_total)) rows.push(row("סך הכול אם יאושר", money(bill.grand_total), "total"));
+  return el("ul", { class: "receipt" }, ...rows);
+}
+
+function newJob(c) {
+  const b = el("button", { type: "button", class: "btn primary block", id: "new-job" }, "עבודה חדשה");
+  b.addEventListener("click", () => location.assign(`/pages/open.html?${q({ customer: c.w.customer_id })}`));
+  return b;
+}
+
+// a note for a visit that has passed (what was there, internal or shown to the customer)
+const note = (c, appt) => (appt && Date.parse(appt.starts_at) < Date.now() && !c.events.some((e) => e.source_reference === `visit_note:${appt.id}`) ? noteForm({ w: c.w, appt, kindName: APPT_KIND[appt.kind] || "ביקור", saved: c.again }) : null);
+
+// ---- earlier stages: closed, each openable ----
+function previous(c) {
+  const f = c.flow, before = f.keys.slice(0, f.index);
+  const inner = [];
+  for (const k of before) {
+    if (k === "inquiry") inner.push(c.parts.opening);
+    else if (k === "diagnosis") inner.push(det(STAGE_NAMES[k], [c.parts.diag, note(c, c.parts.diagAppt)].filter(Boolean)));
+    else if (k === "estimate") {
+      const e = c.est;
+      inner.push(det(STAGE_NAMES[k], e ? [stateTag(e.status === "approved" ? "ok" : e.status === "rejected" ? "act" : "hold", { approved: "הלקוח אישר", rejected: "הלקוח דחה", pending: "נשלחה, ממתינה לתשובה", draft: "טיוטה" }[e.status] || e.status), el("ul", { class: "receipt" }, ...lineRows(e))] : [el("p", { class: "mut" }, "לא נשלחה הצעת מחיר.")]));
+    } else if (k === "work") inner.push(det(STAGE_NAMES[k], [c.parts.work, c.parts.bill, c.parts.updates].filter(Boolean)));
+  }
+  if (c.page === "job") inner.push(c.parts.timeline); // the card is for the stage; what happened in order lives in the job file
+  const d = det("שלבים קודמים", inner.filter(Boolean));
+  d.id = "prev-stages";
+  return d;
+}

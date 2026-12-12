@@ -55,27 +55,27 @@ function billPart(bill, sum, open) {
 
 const VSTATUS = { proposed: ["hold", "ממתין לאישור הלקוח"], confirmed: ["ok", "הלקוח אישר"], declined: ["act", "הלקוח דחה"], change_requested: ["act", "הלקוח ביקש מועד אחר"], cancelled: ["hold", "בוטל"] };
 
-// The diagnosis visit and the work visit, each its own block with its own time, status and notes (the work visit may be on another day, or not set yet).
+// The diagnosis visit and the work visit, each its own block with its own time, status and notes (only the ones that exist) -> { diag, work }
 export function visitBlocks(w, appts, events, { cust = null, again = null } = {}) {
   const canMove = (a) => !!(cust && again) && a.status !== "cancelled" && Date.parse(a.starts_at) > Date.now() && !["completed", "closed"].includes(w.status);
   const pick = (kind) => { // the next live visit of this kind, else the last one held
     const live = appts.filter((a) => a.kind === kind && a.status !== "cancelled").sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at));
-    return live.find((a) => Date.parse(a.starts_at) > Date.now()) || live.at(-1) || null;
+    const noted = (a) => events.some((e) => e.source_reference === `visit_note:${a.id}`);
+    return live.find((a) => Date.parse(a.starts_at) > Date.now()) || live.filter((a) => !noted(a)).at(-1) || live.at(-1) || null; // a visit held without a note comes first: its note is due
   };
   const diag = pick("diagnosis"), work = pick("work");
   const block = (kind, a) => {
     const notes = a ? events.filter((e) => e.source_reference === `visit_note:${a.id}`) : [];
-    if (!a) return el("div", { class: "card visit-block", role: "group", "aria-labelledby": `vb-${kind}` }, el("h2", { id: `vb-${kind}` }, VISIT_KIND[kind]), el("p", { class: "mut" }, w.status === "in_progress" ? "מטפלים בביקור האבחון עצמו." : "עוד לא נקבע ביקור עבודה."));
     const [k, t] = VSTATUS[a.status] || ["hold", APPT_STATUS[a.status] || a.status];
     return el("div", { class: "card visit-block", role: "group", "aria-labelledby": `vb-${kind}` }, el("h2", { id: `vb-${kind}` }, VISIT_KIND[kind]),
       el("ul", { class: "receipt" }, row("תאריך ושעה", bdi(fmtDT(a.starts_at))), a.location || w.address ? row("כתובת", a.location || w.address) : null,
         row("מצב", stateTag(k, t)), a.requested_starts_at ? row("הלקוח ביקש", bdi(fmtDT(a.requested_starts_at))) : null,
-        a.fee_total ? row("עלות הביקור, בנפרד", money(a.fee_total)) : null),
+        kind === "diagnosis" ? row("עלות הביקור", a.fee_total ? el("span", {}, money(a.fee_total), a.add_vat ? " כולל מע\"מ, בנפרד ממחיר העבודה" : ", בנפרד ממחיר העבודה") : "בלי תשלום") : null),
       a.note ? el("p", {}, "הערות: ", a.note) : null,
       ...notes.map((e) => el("p", { class: "said" }, `הערה מהביקור${e.visibility === "internal" ? " (פנימית)" : ""}: ${e.description}`)),
       canMove(a) ? moveBtn(w, a, cust, again) : null);
   };
-  return [diag ? block("diagnosis", diag) : null, work || diag ? block("work", work) : null].filter(Boolean);
+  return { diag: diag ? block("diagnosis", diag) : null, work: work ? block("work", work) : null, diagAppt: diag, workAppt: work };
 }
 
 function moveBtn(w, a, cust, again) {
@@ -84,19 +84,19 @@ function moveBtn(w, a, cust, again) {
   return b;
 }
 
-// -> { parts: [nodes], bill, sum, events }
+// -> { parts: { opening, bill, diag, work, updates, summary, timeline } (nodes or null), bill, sum, events, agreements, appts }
 // cust + again: the customer and a reload callback; with them each upcoming visit gets "שינוי מועד"
 export async function jobParts(w, { open = false, cust = null, again = null } = {}) {
   const id = w.id, enc = (p) => api(`/work-orders/${id}${p}`);
   const [bill, sum, ev, ag, ap, up] = await Promise.all([enc("/bill"), enc("/summary"), enc("/events?limit=100"), enc("/agreements?limit=5"), enc("/appointments?limit=50"), enc("/updates?limit=50")]);
-  const parts = [openingPart(w, ev.items, ag.items, ap.items, open), billPart(bill, sum, open)];
-  parts.push(...visitBlocks(w, ap.items, ev.items, { cust, again }));
-  parts.push(up.items.length ? det("עדכונים ללקוח", [el("ul", { class: "list" }, ...up.items.map((u) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, `נשלח ${fmtDT(u.created_at)}`),
+  const vb = visitBlocks(w, ap.items, ev.items, { cust, again });
+  const parts = { opening: openingPart(w, ev.items, ag.items, ap.items, open), bill: billPart(bill, sum, open), diag: vb.diag, work: vb.work, diagAppt: vb.diagAppt, workAppt: vb.workAppt };
+  parts.updates = (up.items.length ? det("עדכונים ללקוח", [el("ul", { class: "list" }, ...up.items.map((u) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, `נשלח ${fmtDT(u.created_at)}`),
     el("span", { class: "sub" }, u.seen_at ? `נקרא ${fmtDT(u.seen_at)}` : "עוד לא נקרא"), u.question ? el("span", { class: "sub" }, "שאלת הלקוח: ", u.question) : null))))]) : null);
-  parts.push(bill.summary_text ? det("סיכום העבודה", [el("p", {}, bill.summary_text)], open) : null);
-  parts.push(det("מה קרה, לפי הסדר", [ev.items.length ? el("ol", { class: "timeline" }, ...ev.items.map((e) => el("li", {}, el("span", { class: "when" }, fmtDT(e.created_at)), el("p", {}, eventLine(e)))))
+  parts.summary = bill.summary_text ? det("סיכום העבודה", [el("p", {}, bill.summary_text)], open) : null;
+  parts.timeline = (det("מה קרה, לפי הסדר", [ev.items.length ? el("ol", { class: "timeline" }, ...ev.items.map((e) => el("li", {}, el("span", { class: "when" }, fmtDT(e.created_at)), el("p", {}, eventLine(e)))))
     : el("p", { class: "mut" }, "עוד לא קרה כלום.")]));
-  return { parts: parts.filter(Boolean), agreements: ag.items, bill, sum, events: ev.items, appts: ap.items, sig: JSON.stringify([bill, sum, ev.items.length, ag.items, ap.items, up.items]) };
+  return { parts, agreements: ag.items, bill, sum, events: ev.items, appts: ap.items, sig: JSON.stringify([bill, sum, ev.items.length, ag.items, ap.items, up.items]) };
 }
 
 // disclosures are opened for printing (a closed one does not print), then restored

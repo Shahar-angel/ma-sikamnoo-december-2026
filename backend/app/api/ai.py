@@ -54,9 +54,10 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
 
 
 @router.post("/ai/transcribe-audio", dependencies=[Depends(ai_limit)], max_body_size=stt.MAX_AUDIO + files.FRAMING)
-async def transcribe_audio(request: Request, file: UploadFile, user: AuthUser = Depends(current_user)):
-    """One short recording (webm, ogg, mp4/m4a, wav; up to 2 MB, about a minute) -> {"text"}. Nothing stored; neither audio nor text is logged.
-    Not configured (no key, or AI_ENGINE is not openai): 503 stt_unavailable, and the browser falls back to its own recognizer or to typing."""
+async def transcribe_audio(request: Request, file: UploadFile, long: bool = False, user: AuthUser = Depends(current_user)):
+    """One recording (webm, ogg, mp4/m4a, wav; up to 4 MB, 120 s) -> {"text"}. long=true (the opening, the visit notes) uses the stronger model. Nothing stored; neither audio nor text is logged.
+    Not configured (no key, or AI_ENGINE is not openai): 503 stt_unavailable, and the browser falls back to its own recognizer or to typing.
+    Paid calls are capped per user and for everyone per day, and only a few run at once (429 / 503 stt_busy): a stolen account cannot empty the OpenAI account."""
     engine = request.app.state.stt
     if engine is None:
         raise AppError(503, "stt_unavailable", "התמלול אינו זמין כרגע. אפשר להקליד")
@@ -69,14 +70,21 @@ async def transcribe_audio(request: Request, file: UploadFile, user: AuthUser = 
         raise AppError(415, "unsupported_file_type", "סוג ההקלטה אינו נתמך. אפשר להקליד")
     if len(data) < stt.MIN_AUDIO:
         return {"text": ""}
+    per_user, everyone = request.app.state.stt_limiters
+    per_user.hit(f"stt:{user.id}")
+    everyone.hit("stt:all")
+    slots = request.app.state.stt_slots
+    if slots.locked():
+        raise AppError(503, "stt_busy", "התמלול עמוס כרגע. נסו שוב בעוד רגע, או הקלידו")
     t0 = time.monotonic()
-    try:
-        text = await engine.transcribe(data, found[0])
-    except Exception as e:  # noqa: BLE001 - the class name only: the provider's message can echo request data
-        log.warning("stt failed bytes=%d error=%s", len(data), type(e).__name__)
-        raise AppError(502, "stt_failed", "התמלול נכשל. אפשר לנסות שוב או להקליד") from None
-    log.info("stt ok bytes=%d ms=%d chars=%d", len(data), int((time.monotonic() - t0) * 1000), len(text))
-    return {"text": text[:2000]}
+    async with slots:
+        try:
+            text = await engine.transcribe(data, found[0], long=long)
+        except Exception as e:  # noqa: BLE001 - the class name only: the provider's message can echo request data
+            log.warning("stt failed bytes=%d error=%s", len(data), type(e).__name__)
+            raise AppError(502, "stt_failed", "התמלול נכשל. אפשר לנסות שוב או להקליד") from None
+    log.info("stt ok bytes=%d long=%s ms=%d chars=%d", len(data), long, int((time.monotonic() - t0) * 1000), len(text))
+    return {"text": text[:4000]}
 
 
 @router.post("/ai/propose-visit", response_model=TaskOut, status_code=201, dependencies=[Depends(ai_limit)])

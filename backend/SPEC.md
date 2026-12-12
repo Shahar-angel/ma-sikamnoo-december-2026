@@ -72,3 +72,7 @@ Python + FastAPI. חוזה: [API_SPEC](../docs/API_SPEC.md), אבטחה: [ARCHIT
 - `POST /ai/transcribe-audio` (תמלול OpenAI, `OPENAI_STT_MODEL`, 503 `stt_unavailable` בלי מפתח; לא נרשם תוכן): ראו [API_SPEC](../docs/API_SPEC.md).
 - `POST /ai/propose-visit`, `next_visit_at` ברשימת הלקוחות, `customer_id` ב-`GET /appointments`: ראו [API_SPEC](../docs/API_SPEC.md).
 - מפענח הפתיחה: "שם הלקוח/ה X כתובת ... טלפון ...", "<שם> מ<עיר>" (העיר לא חלק מהשם), תאריך "8 בדצמבר".
+
+## עדכון 12.12.2026
+
+פרופיל: `diagnosis_enabled`. STT: מודל ארוך, תקרות יומיות ומקביליות (`services/stt.py`). חילוץ פתיחה: עלות ביקור אבחון נשמרת רק אם נאמרה במפורש (`fee_supported`). טקסטים של תזכורות ויומן: "ביקור אבחון" / "ביקור לעבודה".

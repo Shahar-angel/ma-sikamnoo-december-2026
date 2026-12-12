@@ -3,19 +3,22 @@
 import { api } from "./api.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { micFor } from "./openform.js";
-import { fmtDT, money } from "./ui.js";
+import { fmtDT, money, row, stateTag } from "./ui.js";
+import { draft } from "./steps.js";
 import { itemsEditor, amt } from "./itemsedit.js";
 import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted } from "./messages.js";
 import { sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
 import { loadProfile, vatMode } from "./wrap.js";
 
+const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
+
 const post = (path, body) => api(path, { method: "POST", body });
 const billOf = (w) => api(`/work-orders/${w.id}/bill`);
 
 // a textarea with its own mic
-function talkBox(id, label, value = "") {
+function talkBox(id, label, value = "", long = false) {
   const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.value = value;
-  return { i, node: el("div", { class: "field" }, el("label", { for: id }, label), i, micFor(i, label, "text"), el("span", { class: "error", id: id + "-err" })) };
+  return { i, node: el("div", { class: "field" }, el("label", { for: id }, label), i, micFor(i, label, "text", { long }), el("span", { class: "error", id: id + "-err" })) };
 }
 // A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet go to the agent with the sentence; it returns the rows after the correction.
 // Nothing is saved or sent from here: the owner still reads the rows and confirms.
@@ -50,7 +53,7 @@ const unclear = (task) => { announce(task.result?.question || "לא הבנתי. 
 
 // ---- a note on a visit that has passed ----
 export function noteForm({ w, appt, kindName, saved }) {
-  const t = talkBox(`n-${appt.id}`, "מה היה בביקור?");
+  const t = talkBox(`n-${appt.id}`, "מה היה בביקור?", "", true); // visit notes are spoken at length: up to 120 s
   const show = el("input", { type: "checkbox", id: `nv-${appt.id}`, name: "show" });
   const go = el("button", { type: "button", class: "btn primary block", id: `n-save-${appt.id}` }, "שמירת ההערה");
   press(go, async () => {
@@ -64,58 +67,109 @@ export function noteForm({ w, appt, kindName, saved }) {
     el("div", { class: "opt" }, show, el("label", { for: show.id }, "להציג ללקוח")), go);
 }
 
-// ---- estimate ----
-// Say or type the price, "פענוח" fills editable rows, the professional corrects them (or says it again and parses again), and only then saves and sends.
-// mode: "visit" = a treatment visit is set together with the estimate; "now" = the diagnosis visit is the treatment (the work is in progress) and the estimate asks for approval
-export function estimateSheet({ w, cust, opener, saved, mode = null }) {
-  const t = talkBox("es-say", "מה מחיר העבודה? אפשר להקליט או להקליד");
-  const calc = el("button", { type: "button", class: "btn primary block", id: "es-calc" }, "חישוב ההצעה");
-  const out = el("div", {});
-  const dlg = openSheet(mode === "visit" ? "ביקור טיפול והצעת מחיר" : mode === "now" ? "מטפל עכשיו" : "הצעת מחיר", el("div", { class: "form" }, t.node, calc, out), opener);
-  let did = false;
-  dlg.addEventListener("close", () => { if (did) saved(); });
-  press(calc, async () => {
-    if (!needText(t)) return;
-    await loadProfile();
-    const task = await post(`/work-orders/${w.id}/ai/estimate`, { text: t.i.value.trim() });
-    const d = task.result?.data;
-    if (task.status !== "completed" || !d) { unclear(task); card({ items: [], add_vat_source: "ai_inference" }); return; } // not understood: the question, and empty rows to type into
-    card(d);
-    announce("ההצעה מוכנה לבדיקה. אפשר לתקן כל שורה");
-  });
-  function card(d) {
+// ---- estimate: the screen "שליחת הצעת מחיר" ----
+// est: the latest estimate (a draft from the opening call, one that is out, or one the customer declined) or null.
+// The screen opens PREFILLED from it: send it as it is, or change lines by voice or typing (the editor and the correction box), then send it to the customer
+// for approval over WhatsApp. A draft in progress is kept in sessionStorage, so back / reload bring the same rows.
+export const lineRows = (a) => [...(a.items || []).map((i) => row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null || i.amount === undefined ? "עוד לא ידוע" : money(i.amount))),
+  ...(a.add_vat ? [row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
+
+export function estimatePanel({ w, cust, est, saved }) {
+  const root = el("div", { class: "stage-panel estimate-screen", role: "group", "aria-labelledby": "est-h" }, el("h2", { id: "est-h" }, "שליחת הצעת מחיר"));
+  const store = draft(`est:${w.id}`);
+  const out = el("div", { class: "form" });
+  let keeper = null;
+  root.append(out);
+  root.addEventListener("input", () => keeper?.()); root.addEventListener("change", () => keeper?.());
+  const done = (n) => { root.removeAttribute("data-editing"); keeper = null; out.replaceChildren(...n.filter(Boolean)); };
+  const fromEst = (a) => ({ items: (a.items || []).map((i) => ({ kind: i.kind, description: i.description, amount: i.amount === null ? "" : i.amount })), add_vat: !!a.add_vat, add_vat_source: "original", overrun_cap: a.overrun_cap || "" });
+
+  // one send: the agreement is submitted (when it is still a draft), the customer gets the WhatsApp message with the portal link
+  async function sendOut(ag, wa) {
+    let link = null, failed = null;
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate(ag) }); } catch (e) { failed = e.message; } }
+    store.clear();
+    announce(failed ? `✓ ההצעה נשלחה. הקישור ללקוח לא נוצר: ${failed}` : "✓ ההצעה נשלחה ללקוח לאישור");
+    saved();
+  }
+
+  // the first look at a draft (prefilled from the opening call) or at a rejected estimate
+  function summary(a) {
+    const rejected = a.status === "rejected";
+    const wa = waOption({ phone: cust.phone, hasVisit: true, id: "es-wa" });
+    const go = el("button", { type: "button", class: `btn ${rejected ? "secondary" : "primary"} block`, id: "es-send" }, rejected ? "שליחה שוב כמו שהיא" : "שליחה ללקוח לאישור בוואטסאפ");
+    const edit = el("button", { type: "button", class: `btn ${rejected ? "primary" : "secondary"} block`, id: "es-edit" }, "עריכת ההצעה");
+    press(go, async () => {
+      const ag = rejected ? await post(`/work-orders/${w.id}/agreements`, { items: a.items, add_vat: a.add_vat, is_estimate: true, ...(a.overrun_cap ? { overrun_cap: a.overrun_cap } : {}), terms: "הצעת מחיר" }) : a;
+      const sent = await post(`/agreements/${ag.id}/submit`, { version: ag.version });
+      await sendOut({ ...sent, items: sent.items || ag.items, total_amount: sent.total_amount ?? ag.total_amount }, wa);
+    });
+    edit.addEventListener("click", () => editor(fromEst(a)));
+    done([el("p", { class: rejected ? "warn" : "mut" }, rejected ? `${cust.full_name} לא אישר/ה את ההצעה. אפשר לערוך אותה ולשלוח שוב.` : "ההצעה מהשיחה הראשונה. עוד לא נשלחה ללקוח."),
+      el("ul", { class: "receipt" }, ...lineRows(a)), wa.node, go, edit]);
+  }
+
+  // the estimate is out: wait for the customer; send again, or change it (it is withdrawn, then a new one is sent)
+  function waiting(a) {
+    const again = resendButton({ id: "resend-estimate", text: "שליחה חוזרת בוואטסאפ", w, cust, body: msgEstimate(a) });
+    const change = el("button", { type: "button", class: "btn secondary block", id: "es-change" }, "שינוי ההצעה");
+    press(change, async () => { await post(`/agreements/${a.id}/withdraw`, {}); editor(fromEst(a), "ההצעה הקודמת בוטלה אצל הלקוח. אחרי העריכה תישלח הצעה חדשה."); });
+    done([stateTag("hold", "נשלחה ללקוח, ממתינה לתשובה"), el("ul", { class: "receipt" }, ...lineRows(a)), again, change]);
+  }
+
+  // say or type the price: "חישוב ההצעה" proposes rows (the server's parser), the editor is where they are corrected
+  function say() {
+    const t = talkBox("es-say", "מה מחיר העבודה? אפשר להקליט או להקליד");
+    const calc = el("button", { type: "button", class: "btn primary block", id: "es-calc" }, "חישוב ההצעה");
+    const manual = el("button", { type: "button", class: "btn secondary block", id: "es-manual" }, "להקליד פריטים ידנית");
+    t.i.addEventListener("input", () => store.save({ text: t.i.value }));
+    const prior = store.load(); if (prior?.text) t.i.value = prior.text;
+    press(calc, async () => {
+      if (!needText(t)) return;
+      await loadProfile();
+      const task = await post(`/work-orders/${w.id}/ai/estimate`, { text: t.i.value.trim() });
+      const d = task.result?.data;
+      if (task.status !== "completed" || !d) { unclear(task); editor({ items: [], add_vat_source: "ai_inference" }); return; } // not understood: the question, and empty rows to type into
+      editor(d);
+      announce("ההצעה מוכנה לבדיקה. אפשר לתקן כל שורה");
+    });
+    manual.addEventListener("click", () => editor({ items: [], add_vat_source: "ai_inference" }));
+    done([el("p", { class: "mut" }, "אמרו את המחיר, או הקלידו פריטים. אחרי החישוב אפשר לתקן כל שורה."), t.node, calc, manual]);
+  }
+
+  // the rows, editable: by hand, by re-saying, or by a correction in words ("הברז 250 לא 200")
+  function editor(d, note) {
+    root.setAttribute("data-editing", "1");
     const ed = itemsEditor("es", d.items.length ? d.items : [{ kind: "part", description: "", amount: "" }]);
     const said = d.add_vat_source === "original";
     const vat = el("input", { type: "checkbox", id: "es-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const cap = el("input", { id: "es-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.overrun_cap || "" });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "es-wa" });
-    const vf = mode === "visit" ? visitFields({ none: false, id: "tv", only: "work" }) : null;
     const go = el("button", { type: "button", class: "btn primary block", id: "es-save" }, "שמירה ושליחה ללקוח");
-    out.replaceChildren(ed.node, correctionBox("es-fix", ed, `/work-orders/${w.id}/ai/estimate`, (n) => card({ ...n, overrun_cap: n.overrun_cap || cap.value.trim() })),
+    keeper = () => store.save({ items: ed.raw(), add_vat: vat.checked, add_vat_source: "original", overrun_cap: cap.value }); // a draft survives back and reload
+    keeper = null;
+    done([note ? el("p", { class: "mut" }, note) : null, ed.node, correctionBox("es-fix", ed, `/work-orders/${w.id}/ai/estimate`, (n) => { editor({ ...n, overrun_cap: n.overrun_cap || cap.value.trim() }); keeper(); }),
       el("div", { class: "opt" }, vat, el("label", { for: "es-vat" }, "להוסיף מע\"מ")),
-      el("div", { class: "field" }, el("label", { for: "es-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, micFor(cap, "חריגה מוסכמת", "amount"), el("span", { class: "error", id: "es-cap-err" })), vf?.node, wa.node, go);
+      el("div", { class: "field" }, el("label", { for: "es-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, micFor(cap, "חריגה מוסכמת", "amount"), el("span", { class: "error", id: "es-cap-err" })), wa.node, go]);
     press(go, async () => {
       const { items, errs } = ed.read();
       const c = cap.value.trim().replace(",", ".");
       setError(cap, "");
       if (c && !amt(c)) errs.push({ input: cap, message: "יש להזין סכום תקין, או להשאיר ריק" });
       if (errs.length) { showErrors([cap, ...ed.inputs()], errs); return; }
-      const v = vf ? vf.read() : null;
-      if (vf && (!v || !v.kind)) { if (v) showErrors([document.getElementById("tv-date")], [{ input: document.getElementById("tv-date"), message: "יש להזין תאריך ושעה לביקור הטיפול" }]); return; }
       const ag = await post(`/work-orders/${w.id}/agreements`, { items, add_vat: vat.checked, is_estimate: true, ...(c ? { overrun_cap: amt(c) } : {}), terms: "הצעת מחיר" });
-      await post(`/agreements/${ag.id}/submit`, { version: ag.version });
-      did = true;
-      const visit = v ? await post(`/work-orders/${w.id}/appointments`, { kind: "work", starts_at: v.starts_at }) : null;
-      if (mode === "now") await api(`/work-orders/${w.id}`, { method: "PATCH", body: { status: "in_progress" } });
-      let link = null, failed = null;
-      if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate({ ...ag, visit, now: mode === "now" }) }); } catch (e) { failed = e.message; } }
-      out.replaceChildren(el("p", { class: "tag" }, "✓ ההצעה נשמרה והוגשה ללקוח לאישור"),
-        el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
-      announce("✓ ההצעה נשמרה");
+      const sent = await post(`/agreements/${ag.id}/submit`, { version: ag.version });
+      await sendOut({ ...sent, items: sent.items || ag.items || items }, wa);
     });
     ed.focusFirst();
   }
-  return dlg;
+
+  const prior = store.load();
+  if (est && est.status === "pending") waiting(est);
+  else if (prior?.items?.length) editor({ ...prior, items: prior.items });
+  else if (est && (est.status === "draft" || est.status === "rejected")) summary(est);
+  else say();
+  return root;
 }
 
 // ---- an addition ----
@@ -176,7 +230,7 @@ export function changeSheet({ w, cust, opener, saved }) {
 
 // ---- a new time for a visit ----
 export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
-  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs" });
+  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind });
   const wa = waOption({ phone: cust.phone, hasVisit: true, id: "rs-wa" });
   const go = el("button", { type: "button", class: "btn primary block", id: "rs-save" }, "שינוי המועד");
   const form = el("div", { class: "form" }, f.node, wa.node, go);
@@ -200,7 +254,7 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
 
 // ---- finish: a short summary, the job done, the bill ----
 export function finishSheet({ w, cust, opener, saved }) {
-  const t = talkBox("fi-say", "מה עשיתם? משפט או שניים");
+  const t = talkBox("fi-say", "מה עשיתם? משפט או שניים", "", true);
   const calc = el("button", { type: "button", class: "btn primary block", id: "fi-calc" }, "ניסוח הסיכום");
   const out = el("div", {});
   const dlg = openSheet("סיום העבודה", el("div", { class: "form" }, t.node, calc, out), opener);
@@ -270,11 +324,3 @@ export function resendButton({ id, text, w, cust, body }) {
 }
 // the same messages again, built from the LATEST data
 export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await billOf(w), title: w.title })(prof);
-
-// after a diagnosis visit: the two ways on. Shown while there is a diagnosis visit, no treatment visit yet and the work has not started.
-export function treatButtons({ w, cust, appts, again }) {
-  const live = appts.filter((a) => a.status !== "cancelled" && a.status !== "declined");
-  if (!live.some((a) => a.kind === "diagnosis") || live.some((a) => a.kind === "work") || w.status === "in_progress") return [];
-  const b = (id, text, mode, cls) => { const x = el("button", { type: "button", class: `btn ${cls} block noprint`, id }, text); x.addEventListener("click", () => estimateSheet({ w, cust, opener: x, saved: again, mode })); return x; };
-  return [b("next-visit-estimate", "קביעת ביקור טיפול + הצעת מחיר", "visit", "primary"), b("treat-now", "מטפל עכשיו", "now", "secondary")];
-}

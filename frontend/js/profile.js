@@ -54,6 +54,7 @@ async function load() {
     name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? "";
     aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
     $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
+    $(p.diagnosis_enabled === false ? "#diag_off" : "#diag_on").checked = true;
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
@@ -75,7 +76,7 @@ form.addEventListener("submit", async (ev) => {
   if (errors.length) return;
   busy = true; $("#submit").setAttribute("aria-disabled", "true");
   try {
-    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add" } });
+    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add", diagnosis_enabled: !$("#diag_off").checked } });
     if (first) { location.replace("/pages/home.html"); return; }
     announce("✓ הפרטים נשמרו");
   } catch (e) {

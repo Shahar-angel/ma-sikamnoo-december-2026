@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,7 @@ from app.core.ratelimit import RateLimiter
 from app.services.calendar_sync import Calendar
 from app.services.google_calendar import Google, Vault
 from app.services.messaging import get_sender
+from app.services import stt
 from app.services.stt import Stt
 from app.services.supabase import SupabaseFactory
 
@@ -36,7 +38,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app = FastAPI(title="ma-sikamnoo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.engine = get_engine(settings.ai_engine, settings.openai_api_key, settings.openai_model)  # unknown engine: startup error
-    app.state.stt = Stt(settings.openai_api_key, settings.openai_stt_model) if settings.ai_engine == "openai" and settings.openai_api_key else None  # None: the route answers 503 and the browser falls back
+    app.state.stt = Stt(settings.openai_api_key, settings.openai_stt_model, long_model=settings.openai_stt_model_long) if settings.ai_engine == "openai" and settings.openai_api_key else None  # None: the route answers 503 and the browser falls back
     get_sender(settings.messaging)  # same for the message sender: nothing but the simulation exists yet
     app.state.sb = SupabaseFactory(http, settings)
     app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),
@@ -45,6 +47,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
     app.state.ai_limiters = (RateLimiter(10), RateLimiter(200, 86400.0))  # per user: per minute, per day (the AI routes that take free text)
     app.state.field_text_limiters = (RateLimiter(60), RateLimiter(1000, 86400.0))  # the per-field mic route: no model, so looser than ai_limiters
+    app.state.stt_limiters = (RateLimiter(stt.USER_DAILY, 86400.0), RateLimiter(stt.GLOBAL_DAILY, 86400.0))  # per user, and one global key (see transcribe_audio)
+    app.state.stt_slots = asyncio.Semaphore(stt.CONCURRENT)
     app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
     install_error_handlers(app)
     app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers

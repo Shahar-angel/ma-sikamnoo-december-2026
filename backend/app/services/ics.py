@@ -3,7 +3,7 @@ add a property or end the event. No amounts, no tokens, no links go in."""
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-KIND_LABEL = {"diagnosis": "פגישת אבחון", "work": "פגישת עבודה"}
+KIND_LABEL = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 STATUS = {"confirmed": "CONFIRMED", "cancelled": "CANCELLED"}  # everything else is still waiting for the customer
 _DROP = {c: None for c in [*range(0, 32), 0x7F, 0x85, 0x2028, 0x2029]}
 _DROP.pop(10)  # newline becomes \n

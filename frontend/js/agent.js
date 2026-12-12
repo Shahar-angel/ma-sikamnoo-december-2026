@@ -6,8 +6,10 @@ import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
 import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
 import { routeText } from "./route.js";
 import { openForm } from "./openform.js";
-import { loadProfile } from "./wrap.js";
+import { diagOn, loadProfile } from "./wrap.js";
 import { attachMic, canRecord, canServer } from "./voice.js";
+import { base, step } from "./steps.js";
+import { flowOf, visitKindFor } from "./stage.js";
 
 const NS = "http://www.w3.org/2000/svg";
 export function micIcon() {
@@ -27,7 +29,7 @@ const stored = (k) => { try { return sessionStorage.getItem(draftKey(k)) || ""; 
 // cfg: {kind, label, example, ask(text)->task, describe(task)->[li rows], candidates(task)->[{id,label,sub}]|null, done(task, confirmed, pick), back?}
 export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = "", autoMic = false } = {}) {
   clearAnnounce();
-  const ta = el("textarea", { id: "say", name: "say", rows: 4, maxlength: 2000, required: true, "aria-required": "true", "aria-describedby": "say-hint say-err" });
+  const ta = el("textarea", { id: "say", name: "say", rows: 4, maxlength: 3000, required: true, "aria-required": "true", "aria-describedby": "say-hint say-err" });
   ta.value = text;
   const mic = canRecord() ? el("button", { type: "button", class: "btn secondary mic-btn", id: "say-mic", "aria-label": "הקלטה במקום הקלדה" }, micIcon(), "הקלטה") : null;
   if (mic) note = ""; // the note is only for browsers that cannot record
@@ -40,7 +42,7 @@ export function talk(box, cfg, { text = stored(cfg.kind), question = "", note = 
     mic ? el("div", { class: "row" }, mic) : null, submit, cfg.back ? cfg.back() : null);
   let busy = false;
   // the mic fills the box (added to what is there: a clarifying answer continues the same text) and sends it; nothing is saved before "נכון"
-  if (mic) attachMic(mic, (v) => { ta.value = (ta.value.trim() + " " + v).trim(); ta.dispatchEvent(new Event("input", { bubbles: true })); form.requestSubmit(); });
+  if (mic) attachMic(mic, (v) => { ta.value = (ta.value.trim() + " " + v).trim(); ta.dispatchEvent(new Event("input", { bubbles: true })); form.requestSubmit(); }, { long: cfg.kind === "propose" || cfg.kind === "home" }); // an opening is dictated: up to 120 s
   ta.addEventListener("input", () => { try { sessionStorage.setItem(draftKey(cfg.kind), ta.value); } catch { /* storage full or blocked: the draft is only a convenience */ } });
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -97,8 +99,9 @@ function proposal(box, cfg, task, said) {
   const card = el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" },
     el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)), fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
-  put(box, card, approved);
-  clearAnnounce(); card.focus();
+  base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
+  const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
+  const cardId = step(showCard);
   // announced from a hidden live region inside the card: a visible message above it would push the "נכון" button down 30 ms after it appeared, under the finger
   const live = el("span", { class: "sr-only", role: "status" }); card.append(live);
   setTimeout(() => { live.textContent = "הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
@@ -119,7 +122,7 @@ function proposal(box, cfg, task, said) {
   });
   fix.addEventListener("click", async () => {
     post(`/ai/tasks/${task.id}/dismiss`).catch(() => {}); // housekeeping only: the proposal is dropped
-    talk(box, cfg, { text: said });
+    if (history.state?.ms === cardId) history.back(); else talk(box, cfg, { text: said }); // the browser's back is the same step
   });
 }
 
@@ -155,7 +158,7 @@ export function proposeFlow(extra = {}) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),
         row("כתובת", d.address.value || none), row("בעיה", d.title.value || none)];
       if (d.diagnosis) rows.push(row("ביקור אבחון", bdi(d.diagnosis.local)), row("עלות הביקור", d.diagnosis.net_amount ? bdi(`₪${d.diagnosis.net_amount}${d.diagnosis.add_vat ? " + מע\"מ" : ""}`) : "בלי תשלום"));
-      if (d.work) rows.push(row("ביקור עבודה", bdi(d.work.local)));
+      if (d.work) rows.push(row("ביקור לעבודה", bdi(d.work.local)));
       for (const i of d.items) rows.push(row(`${KIND_LABEL[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
       if (d.items.length) rows.push(row("מע\"מ", d.add_vat ? (d.add_vat_source === "original" ? "יתווסף" : "יתווסף (לא נאמר, בדקו)") : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
       return rows;
@@ -171,17 +174,19 @@ export function proposeFlow(extra = {}) {
 // "קבע אבחון לאלדד ביום שלישי בעשר": a proposal; "נכון" creates the visit on the customer's current job, then the card offers the WhatsApp message.
 export function visitFlow(extra = {}) {
   return {
-    kind: "visit", label: "איזה ביקור לקבוע?", example: "למשל: קבע אבחון לאלדד ביום שלישי בעשר", ...extra,
-    ask: (t) => post("/ai/propose-visit", { text: t }),
+    kind: "visit", label: "איזה ביקור לקבוע?", example: "למשל: קבע ביקור לאלדד ביום שלישי בעשר", ...extra,
+    ask: async (t) => { await loadProfile(); return post("/ai/propose-visit", { text: t }); },
     describe(task) {
       const d = task.result.data;
-      return [row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query), row("סוג", d.kind === "diagnosis" ? "ביקור אבחון" : "ביקור עבודה"), row("מועד", bdi(d.local))];
+      return [row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query), row("סוג", d.kind === "diagnosis" && diagOn() ? "ביקור אבחון" : "ביקור"), row("מועד", bdi(d.local))];
     },
     candidates: (task) => task.result.data.candidates.map((c) => ({ id: c.id, label: c.full_name, sub: c.address })),
     async done(task, out) {
       const p = out.prefill, s = await api(`/customers/${p.customer_id}/summary`);
       if (!s.current_work) throw new Error("אין ללקוח הזה עבודה פעילה. אפשר לפתוח עבודה חדשה.");
-      await post(`/work-orders/${s.current_work.id}/appointments`, { kind: p.kind, starts_at: p.starts_at });
+      const w = s.current_work, [ap, ag] = await Promise.all([api(`/work-orders/${w.id}/appointments?limit=50`), api(`/work-orders/${w.id}/agreements?limit=5`)]);
+      const kind = p.kind === "diagnosis" && diagOn() ? "diagnosis" : visitKindFor(flowOf({ status: w.status, appts: ap.items, agreements: ag.items, diag: diagOn() })); // said "אבחון" = a diagnosis; otherwise the stage decides
+      await post(`/work-orders/${w.id}/appointments`, { kind, starts_at: p.starts_at });
       location.assign(`/pages/customer.html?${q({ id: p.customer_id })}`); // the card shows the visit as waiting, with "שליחה בוואטסאפ"
     },
   };
@@ -194,11 +199,12 @@ export function profileFlow(extra = {}) {
     describe(task) {
       const d = task.result.data, rows = [];
       for (const [k, label] of [["full_name", "שם"], ["business_name", "שם העסק"], ["phone", "טלפון"]]) if (d[k].value) rows.push(row(label, k === "phone" ? bdi(d[k].value) : d[k].value));
+      if (typeof d.diagnosis_enabled === "boolean") rows.push(row("ביקורי אבחון", d.diagnosis_enabled ? "פעילים" : "כבויים"));
       return rows;
     },
     async done(task, out) { // PUT replaces the whole profile: what was not said stays as it is
       const cur = await api("/profile");
-      await api("/profile", { method: "PUT", body: { full_name: cur.full_name, business_name: cur.business_name, phone: cur.phone, ...out.prefill } });
+      await api("/profile", { method: "PUT", body: { full_name: cur.full_name, business_name: cur.business_name, phone: cur.phone, ...out.prefill } }); // the switch of the diagnosis visits is only sent when it was said
       await extra.saved?.();
     },
   };
@@ -264,7 +270,7 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {} 
 export const EXAMPLES = {
   home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\"", "\"מה המצב אצל דנה?\""],
   customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה הפגישות שלי?\""],
-  customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע אבחון לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
+  customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע ביקור לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
   appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
   job: ["\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\""],
 };

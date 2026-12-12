@@ -56,7 +56,7 @@ def test_unfinished_phone_asks_for_it(client):
 
 def test_empty_and_long_input_refused(client):
     err(propose(client, "   "), 422, "validation_error")
-    err(propose(client, "א" * 2001), 422, "validation_error")
+    err(propose(client, "א" * 3001), 422, "validation_error")
 
 
 def test_bad_phone_is_refused_at_confirm_and_nothing_is_marked(client, fake):

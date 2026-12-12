@@ -60,7 +60,7 @@ def test_not_configured_is_503_with_a_code_the_browser_knows(client):
 
 def test_too_big_is_413_and_nothing_is_sent(client):
     f = with_fake(client)
-    r = up(client, WEBM + b"\0" * (2 * 1024 * 1024))
+    r = up(client, WEBM + b"\0" * (4 * 1024 * 1024 + 10))
     assert r.status_code == 413 and not f.calls
 
 

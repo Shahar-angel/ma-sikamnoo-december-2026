@@ -6,11 +6,12 @@ import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
 import { fullText, msgVisit } from "./messages.js";
-import { loadProfile } from "./wrap.js";
+import { diagOn, loadProfile, vatMode } from "./wrap.js";
+import { VISIT_BUTTON } from "./stage.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const post = (path, body) => api(path, { method: "POST", body });
-export const VISIT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור עבודה" };
+export const VISIT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
 
 // an instant -> the Israeli date and time for the two inputs
 export function ilParts(iso) { const t = ilDate(new Date(iso)); return { date: `${t.y}-${pad(t.m)}-${pad(t.d)}`, time: fmtT(iso) }; }
@@ -37,11 +38,12 @@ function speechButton(label, onText) {
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
 export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
-  const opts = [["diagnosis", VISIT_KIND.diagnosis], ["work", VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
-  if (only) opts.splice(0, opts.length, ...opts.filter(([v]) => v === only)); // one kind only (a treatment visit): a single radio, already chosen
-  const cur = only || kind || (none ? "none" : "diagnosis");
+  const diag = diagOn();
+  const opts = [...(diag || kind === "diagnosis" || only === "diagnosis" ? [["diagnosis", VISIT_KIND.diagnosis]] : []), ["work", VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
+  if (only) opts.splice(0, opts.length, ...opts.filter(([v]) => v === only)); // one kind only (the stage decides): a single radio, already chosen, shown as plain text
+  const cur = only || (kind === "diagnosis" && !diag ? "work" : kind) || (none ? "none" : diag ? "diagnosis" : "work");
   const fs = el("fieldset", { class: "choices" }, el("legend", {}, "ביקור"),
-    ...opts.map(([v, t], i) => el("div", { class: "opt" }, el("input", { type: "radio", name: id + "-kind", id: `${id}-kind${i}`, value: v, ...(v === cur ? { checked: true } : {}) }), el("label", { for: `${id}-kind${i}` }, t))));
+    ...opts.map(([v, t], i) => el("div", { class: opts.length === 1 ? "opt single" : "opt" }, el("input", { type: "radio", name: id + "-kind", id: `${id}-kind${i}`, value: v, ...(v === cur ? { checked: true } : {}), ...(opts.length === 1 ? { hidden: true } : {}) }), el("label", { for: `${id}-kind${i}` }, t))));
   const date = el("input", { id: id + "-date", name: id + "-date", type: "date", value: parts.date }), time = el("input", { id: id + "-time", name: id + "-time", type: "time", value: parts.time });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
   const when = el("div", { class: "visit-when" }, field(date, "תאריך הביקור"), field(time, "שעה"));
@@ -56,7 +58,7 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
       if (!r.date && !r.time) { announce("לא הבנתי את המועד. אפשר להקליד תאריך ושעה", { error: true }); return; }
       if (r.date) date.value = r.date;
       if (r.time) time.value = r.time;
-      if (fs.querySelector("input:checked").value === "none") { const d = fs.querySelector('input[value="diagnosis"]'); d.checked = true; d.dispatchEvent(new Event("change", { bubbles: true })); }
+      if (fs.querySelector("input:checked").value === "none") { const d = fs.querySelector('input[value="diagnosis"]') || fs.querySelector('input[value="work"]'); d.checked = true; d.dispatchEvent(new Event("change", { bubbles: true })); }
       date.dispatchEvent(new Event("input", { bubbles: true }));
       say.value = "";
       announce(`הוקלט: ${[r.date && r.date.split("-").reverse().join("."), r.time].filter(Boolean).join(" ")}${r.date && r.time ? "" : ". חסר " + (r.date ? "שעה" : "תאריך")}`);
@@ -84,6 +86,30 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
     return { kind: k, starts_at: r.iso };
   };
   return { node, read, get kind() { return fs.querySelector("input:checked").value; }, get hasTime() { return fs.querySelector("input:checked").value !== "none" && !!date.value && !!time.value; } };
+}
+
+// The price of a diagnosis visit: "בלי תשלום" is chosen until "בתשלום" is, so a price is never there by itself. read() -> { net, vat } | { error } ; node
+export function feeFields({ net = "", vat = null, id = "fee" } = {}) {
+  const paid = !!net;
+  const radio = (v, i, text, on) => el("div", { class: "opt" }, el("input", { type: "radio", name: id + "-pay", id: `${id}-pay${i}`, value: v, ...(on ? { checked: true } : {}) }), el("label", { for: `${id}-pay${i}` }, text));
+  const amount = el("input", { id: `${id}-amt`, name: `${id}-amt`, type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: net || "" });
+  const vatBox = el("input", { type: "checkbox", id: `${id}-vat`, name: `${id}-vat`, ...((vat === null ? vatMode() !== "exempt" : vat) ? { checked: true } : {}) });
+  const fs = el("fieldset", { class: "choices", id: `${id}-set` }, el("legend", {}, "תשלום על ביקור האבחון"), radio("free", 0, "בלי תשלום", !paid), radio("paid", 1, "בתשלום", paid));
+  const when = el("div", { class: "fee-when", hidden: !paid },
+    el("div", { class: "field" }, el("label", { for: amount.id }, "עלות הביקור ב-₪, לפני מע\"מ"), amount, speechButton("הקלטה: עלות הביקור", async (t) => {
+      let v = t; try { v = (await api("/ai/field-text", { method: "POST", body: { kind: "amount", text: t } })).value || t; } catch { /* typing always works */ }
+      amount.value = v; amount.dispatchEvent(new Event("input", { bubbles: true })); announce(`הוקלט: ${v}`);
+    }), el("span", { class: "error", id: `${amount.id}-err` })),
+    el("div", { class: "opt" }, vatBox, el("label", { for: vatBox.id }, "להוסיף מע\"מ")));
+  fs.addEventListener("change", () => { when.hidden = fs.querySelector("input:checked").value !== "paid"; });
+  const read = () => {
+    setError(amount, "");
+    if (fs.querySelector("input:checked").value !== "paid") return { net: null, vat: false };
+    const v = amount.value.trim().replace(",", ".");
+    if (!/^[0-9]{1,10}(\.[0-9]{1,2})?$/.test(v) || !(Number(v) > 0)) { showErrors([amount], [{ input: amount, message: "יש להזין את עלות הביקור, למשל 150, או לבחור בלי תשלום" }]); return null; }
+    return { net: Number(v).toFixed(2), vat: vatBox.checked };
+  };
+  return { node: el("div", { class: "fee-fields" }, fs, when), read, input: amount };
 }
 
 // ---- WhatsApp ----
@@ -125,16 +151,19 @@ export async function sendWa({ woId, phone, name, body }) {
 }
 
 // A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
-export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address }) });
+export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address, fee_total: appt.fee_total, add_vat: appt.add_vat }) });
 
 export const waLinkNode = (link) => el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)");
 
-// "קביעת ביקור": a sheet with kind, date, time and the WhatsApp offer. saved() runs when the sheet is closed after a visit was set.
-export function visitSheet({ woId, phone, name, address, opener, saved }) {
-  const f = visitFields({ none: false, id: "sv" }), wa = waOption({ phone, hasVisit: false, id: "sv-wa" });
-  const go = el("button", { type: "submit", class: "btn primary block" }, "קביעת הביקור");
-  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, wa.node, go);
-  const dlg = openSheet("קביעת ביקור", form, opener);
+// ONE scheduling sheet: its title, the kind of the visit and the message all follow the stage ("קביעת ביקור אבחון" before the estimate, "קביעת מועד לעבודה" after).
+// kind: "diagnosis" | "work". saved() runs when the sheet is closed after a visit was set.
+export function visitSheet({ woId, phone, name, address, opener, saved, kind = "work" }) {
+  kind = kind === "diagnosis" && !diagOn() ? "work" : kind;
+  const f = visitFields({ none: false, id: "sv", only: kind }), wa = waOption({ phone, hasVisit: false, id: "sv-wa" });
+  const fee = kind === "diagnosis" ? feeFields({ id: "sv-fee" }) : null;
+  const go = el("button", { type: "submit", class: "btn primary block", id: "sv-go" }, kind === "diagnosis" ? "קביעת ביקור האבחון" : "קביעת המועד");
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, fee?.node, wa.node, go);
+  const dlg = openSheet(VISIT_BUTTON[kind], form, opener);
   let did = false, busy = false;
   const refresh = () => wa.update(f.hasTime);
   form.addEventListener("input", refresh); form.addEventListener("change", refresh);
@@ -146,13 +175,15 @@ export function visitSheet({ woId, phone, name, address, opener, saved }) {
     const v = f.read();
     if (!v) return;
     if (!v.kind) { showErrors([document.getElementById("sv-date"), document.getElementById("sv-time")], [{ input: document.getElementById("sv-date"), message: "יש להזין תאריך ושעה" }]); return; }
+    const pay = fee ? fee.read() : { net: null, vat: false };
+    if (!pay) return;
     busy = true; go.setAttribute("aria-disabled", "true");
     try {
-      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at });
+      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at, ...(pay.net ? { net_amount: pay.net, add_vat: pay.vat } : {}) });
       did = true;
       let link = null, failed = null;
       if (wa.on) { try { link = await sendForApproval({ woId, phone, name, appt, address }); } catch (e) { failed = e.message; } }
-      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}`),
+      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${appt.fee_total}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח. הביקור ממתין לאישור שלו." : failed ? `הביקור נקבע, אבל הקישור ללקוח לא נוצר: ${failed}` : "הביקור נקבע. הלקוח עוד לא קיבל כלום."),
         link ? waLinkNode(link) : null);
       announce("✓ הביקור נקבע");

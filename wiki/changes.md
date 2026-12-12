@@ -1009,3 +1009,46 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-12 18:10] feature/stage-flow
+- עודכן: ` README.md `
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/app/services/google_calendar.py `
+- עודכן: ` backend/app/services/ics.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/app/services/stt.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- עודכן: ` backend/tests/test_calendar.py `
+- עודכן: ` backend/tests/test_profile_voice.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- נוסף: ` backend/tests/test_stage_flow.py `
+- עודכן: ` backend/tests/test_stt.py `
+- נוסף: ` backend/tests/test_stt_round.py `
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/SPEC.md `
+- עודכן: ` frontend/css/base.css `
+- נוסף: ` frontend/js/accessibility.js `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/dom.js `
+- עודכן: ` frontend/js/itemsedit.js `
+- ועוד 27

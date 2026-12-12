@@ -5,8 +5,8 @@ import { announce, el, setError, showErrors } from "./dom.js";
 import { micIcon } from "./agent.js";
 import { fmtDT } from "./ui.js";
 import { attachMic, canRecord } from "./voice.js";
-import { visitFields } from "./visit.js";
-import { vatMode } from "./wrap.js";
+import { feeFields, visitFields } from "./visit.js";
+import { diagOn, vatMode } from "./wrap.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const MONEY_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
@@ -14,18 +14,22 @@ const KINDS = [["part", "חלק"], ["labor", "עבודה"], ["other", "אחר"]]
 const money = (v) => (MONEY_RE.test(v) && Number(v) > 0 ? Number(v).toFixed(2) : null);
 
 // Per-field re-record: the recognized text REPLACES the field. Phone and price words become digits on the server (the agent's own helpers); hidden when the browser has no recognizer.
-export function micFor(input, label, kind) {
+export function micFor(input, label, kind, { long = false } = {}) {
   if (!canRecord()) return null;
   const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": `הקלטה מחדש: ${label}` }, micIcon());
   attachMic(b, async (v) => {
     if (kind !== "text") { try { v = (await api("/ai/field-text", { method: "POST", body: { kind, text: v } })).value || v; } catch { /* typing always works: keep the words as said */ } }
     input.value = v; input.dispatchEvent(new Event("input", { bubbles: true }));
     announce(`הוקלט: ${v}`); input.focus();
-  });
+  }, { long });
   return b;
 }
 
+// the diagnosis visits are off: whatever the sentence said about one is a visit for the work (same time), and there is no fee
+const noDiagnosis = (d) => ({ ...d, diagnosis: null, work: d.work || (d.diagnosis ? { kind: "work", starts_at: d.diagnosis.starts_at, local: d.diagnosis.local } : null), visit_kind: d.visit_kind === "diagnosis" ? "work" : d.visit_kind });
+
 export function openForm(d) {
+  if (!diagOn()) d = noDiagnosis(d);
   const field = (input, label, hint, kind, micLabel) => el("div", { class: "field" }, el("label", { for: input.id }, label), hint, input, kind ? micFor(input, micLabel || label, kind) : null, el("span", { class: "error", id: input.id + "-err" }));
   const text = (id, label, v, extra = {}, kind = "text") => { const i = el("input", { id, name: id, type: "text", maxlength: 300, autocomplete: "off", value: v || "", ...extra }); return { i, node: field(i, label, null, kind) }; };
   const name = text("f-name", "שם הלקוח", d.customer_name.value, { maxlength: 120 });
@@ -58,13 +62,13 @@ export function openForm(d) {
   addBtn.addEventListener("click", () => { addItem(); rows[rows.length - 1].desc.focus(); });
 
   const said = d.add_vat_source === "original", exempt = vatMode() === "exempt"; // words in the text beat the profile's default
-  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...((said ? d.add_vat || d.diagnosis?.add_vat : !exempt && (d.add_vat || d.diagnosis?.add_vat)) ? { checked: true } : {}) });
+  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...((said ? d.add_vat : !exempt && d.add_vat) ? { checked: true } : {}) });
   const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
     ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
   const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o" });
-  const fee = el("input", { id: "f-fee", name: "f-fee", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: d.diagnosis?.net_amount || "" });
-  const feeNode = field(fee, "עלות ביקור האבחון ב-₪ (ריק = בלי תשלום)");
+  const fee = feeFields({ net: d.diagnosis?.net_amount || "", vat: d.diagnosis ? !!d.diagnosis.add_vat : null, id: "f-fee" }); // free until "בתשלום" is chosen: a price never appears by itself
+  const feeNode = fee.node;
   const syncFee = () => { feeNode.hidden = visit.kind !== "diagnosis"; };
   visit.node.addEventListener("change", syncFee); syncFee();
 
@@ -78,7 +82,7 @@ export function openForm(d) {
     el("h3", {}, "פריטים ומחירים"), el("p", { class: "mut" }, "הצעת המחיר תישמר כטיוטה, עוד לא אושרה על ידי הלקוח."), list, addBtn, vatNode, visit.node, feeNode);
 
   function read() {
-    const errors = [], all = [name.i, phone.i, addr.i, title.i, note, fee, ...rows.flatMap((r) => [r.desc, r.amount])];
+    const errors = [], all = [name.i, phone.i, addr.i, title.i, note, fee.input, ...rows.flatMap((r) => [r.desc, r.amount])];
     for (const i of all) setError(i, "");
     if (phone.i.value.trim() && (!PHONE_RE.test(phone.i.value.trim()) || badPhone())) errors.push({ input: phone.i, message: "הטלפון אינו תקין, למשל 050-1234567" });
     const items = [];
@@ -89,16 +93,15 @@ export function openForm(d) {
       else if (!money(amt)) errors.push({ input: r.amount, message: "יש להזין סכום תקין, למשל 120 או 120.50" });
       else items.push({ kind: r.kind.value, description: desc, amount: money(amt) });
     }
-    const feeText = fee.value.trim().replace(",", ".");
-    if (visit.kind === "diagnosis" && feeText && !money(feeText)) errors.push({ input: fee, message: "יש להזין סכום תקין, או להשאיר ריק" });
     if (errors.length) { showErrors(all, errors); return null; }
+    const pay = visit.kind === "diagnosis" ? fee.read() : { net: null, vat: false };
+    if (!pay) return null;
     const v = visit.read();
     if (!v) return null;
     const when = v.kind ? { starts_at: v.starts_at, local: fmtDT(v.starts_at) } : null;
-    const net = v.kind === "diagnosis" && feeText ? money(feeText) : null;
     return {
       prefill: { title: title.i.value.trim(), description: d.description.value || "", address: addr.i.value.trim(), customer_name: name.i.value.trim(), customer_phone: phone.i.value.trim(), internal_note: note.value.trim(), items, add_vat: vat.checked },
-      diagnosis: v.kind === "diagnosis" ? { kind: "diagnosis", ...when, net_amount: net, add_vat: !!net && vat.checked } : null,
+      diagnosis: v.kind === "diagnosis" ? { kind: "diagnosis", ...when, net_amount: pay.net, add_vat: !!pay.net && pay.vat } : null,
       work: v.kind === "work" ? { kind: "work", ...when } : null,
     };
   }

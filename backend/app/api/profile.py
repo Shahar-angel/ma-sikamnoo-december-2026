@@ -20,7 +20,7 @@ async def get_profile(user: AuthUser = Depends(current_user), sb: Supabase = Dep
 @router.put("", response_model=ProfileOut)
 async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     data = body.model_dump(exclude_none=False)
-    for k in ("vat_mode", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"):
+    for k in ("vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"):
         if data[k] is None:  # not sent: leave as is
             del data[k]
     rows = await sb.update("profiles", {"id": eq(user.id)}, data)  # no upsert: PATCH first, then INSERT

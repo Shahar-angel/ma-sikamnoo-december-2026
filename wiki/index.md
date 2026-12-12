@@ -23,3 +23,5 @@
 - `docs/status.html` – דף מצב לבעל המוצר
 - `docs/guide.html` – מדריך פשוט לבעל המקצוע (מתעדכן בכל שינוי מסכים; הוק `memory-check.mjs` אוכף)
 - `README.md` – חלקים מתעדכנים אוטומטית (התקדמות, מספרים, פעולות אחרונות) דרך `.githooks/update-readme.mjs`
+
+עדכון 12.12.2026: מתג ביקורי אבחון, 4/5 שלבים ושלב אחד בכל פעם: ראו [[decisions]], [[security]], [[accessibility]] וה-log.
