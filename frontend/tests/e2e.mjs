@@ -702,6 +702,22 @@ await step('voice: the shared recorder (press, press, "מתמללים"), text on
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
+await step('microphones on the customers search box and on every profile text field (the same states); e-mail words become an address', async () => {
+  await page.evaluate(() => localStorage.setItem('__rec', '1'));
+  try {
+    await go('/pages/customers.html'); await page.waitForSelector('#q');
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'משה' } });
+    await page.click('button[aria-label="הקלטה מחדש: חיפוש לקוח"]'); await waitText('.mic-state', 'מקשיב'); await page.click('button[aria-label="הקלטה מחדש: חיפוש לקוח"]');
+    await page.waitForFunction(() => document.querySelector('#q').value === 'משה', { timeout: 5000 });
+    await go('/pages/profile.html'); await page.waitForSelector('#a11y_contact_email');
+    eq(await page.$$eval('#form .mic-btn', (n) => n.length), 6, 'six profile fields have a microphone');
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'דנה שטרודל גימייל נקודה קום' } });
+    await page.click('button[aria-label="הקלטה מחדש: אימייל איש הקשר לנגישות"]'); await page.click('button[aria-label="הקלטה מחדש: אימייל איש הקשר לנגישות"]');
+    await page.waitForFunction(() => document.querySelector('#a11y_contact_email').value === 'דנה@gmail.com', { timeout: 5000 });
+    await waitText('.mic-state', 'נקלט');
+  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
+});
+
 await step('login and signup stay typed: no microphone, no voice button', async () => {
   for (const p of ['/pages/login.html', '/pages/signup.html', '/pages/forgot.html']) { await go(p); eq(await page.$$eval('.mic, #mic, #voice, #say', (n) => n.length), 0, p); }
 });

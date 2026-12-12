@@ -87,3 +87,10 @@ def test_portal_appointment_carries_the_fee_while_proposed(client):
     assert a.status_code == 201, a.text
     ap = view(client, link(client, w))["appointments"][0]
     assert ap["status"] == "proposed" and ap["fee"]["total"] == "118.00" and ap["fee"]["net_amount"] == "100.00"
+
+
+def test_spoken_email_and_field_text_kind():
+    from app.api.ai import spoken_email
+    assert spoken_email("דנה שטרודל גימייל נקודה קום") == "דנה@gmail.com"
+    assert spoken_email("dana at") == "dana at"
+    assert spoken_email("a שטרודל b נקודה co נקודה il") == "a@b.co.il"

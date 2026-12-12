@@ -5,9 +5,13 @@ import { initMenu } from "./menu.js";
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
 import { micIcon, NOTE, profileFlow, talk } from "./agent.js";
+import { micFor } from "./openform.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"].map((id) => $("#" + id)), [name, biz, phone, aName, aPhone, aMail] = fields;
+// every text field has the shared microphone (phone and e-mail words become digits and an address); typing stays
+[[name, "שם מלא", "text"], [biz, "שם העסק", "text"], [phone, "טלפון", "phone"], [aName, "שם איש הקשר לנגישות", "text"], [aPhone, "טלפון איש הקשר לנגישות", "phone"], [aMail, "אימייל איש הקשר לנגישות", "email"]]
+  .forEach(([input, label, kind]) => { const m = micFor(input, label, kind); if (m) input.after(m); });
 const EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
 let first = false, busy = false;
 
