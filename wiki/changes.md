@@ -1004,3 +1004,8 @@
 
 ## [2026-12-10 09:52] feature/voice-stt
 - עודכן: ` wiki/log.md `
+
+## [2026-12-12 16:10] feature/main-release-voice
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
