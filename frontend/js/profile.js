@@ -39,7 +39,7 @@ if (requireSession("profile")) {
     const show = () => { $("#talk").replaceChildren(); form.hidden = false; voice.hidden = false; voice.focus(); };
     form.hidden = true; voice.hidden = true;
     const back = () => { const b = el("button", { type: "button", class: "link", id: "back" }, "חזרה להקלדה"); b.addEventListener("click", show); return b; };
-    talk($("#talk"), profileFlow({ back, saved: async () => { await load(); announce("✓ הפרטים נשמרו"); } }), { note: NOTE });
+    talk($("#talk"), profileFlow({ back, saved: async () => { await load(); announce("✓ הפרטים נשמרו"); } }), { note: NOTE, autoMic: true });
   });
   load();
 }

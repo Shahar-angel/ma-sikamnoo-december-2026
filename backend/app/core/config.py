@@ -20,6 +20,7 @@ class Settings:
     max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
     ai_engine: str = "mock"
     openai_model: str = "gpt-5-nano"  # OPENAI_MODEL: a model name, any
+    openai_stt_model: str = "gpt-4o-mini-transcribe"  # OPENAI_STT_MODEL
     openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
     messaging: str = "simulated"  # the only sender until a provider is chosen; anything else fails at startup
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
@@ -64,6 +65,9 @@ class Settings:
         openai_model = opt("OPENAI_MODEL", "gpt-5-nano")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", openai_model):
             raise RuntimeError("OPENAI_MODEL is not a valid model name")
+        stt_model = opt("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", stt_model):
+            raise RuntimeError("OPENAI_STT_MODEL is not a valid model name")
         days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
@@ -95,5 +99,6 @@ class Settings:
             ai_engine=opt("AI_ENGINE", "mock").lower(),
             openai_api_key=env.get("OPENAI_API_KEY", "").strip(),
             openai_model=openai_model,
+            openai_stt_model=stt_model,
             messaging=opt("MESSAGING", "simulated").lower(),
         )
