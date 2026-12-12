@@ -162,15 +162,15 @@ def test_texts_have_the_content_and_nothing_else(audience, kind, status):
 
 def test_changed_text_wording():
     pending = build_text({**ROW, "kind": "changed", "appointment_status": "proposed"})
-    assert "בקישור שכבר קיבלתם" in pending and "ממתינה לאישור" in pending
+    assert "בקישור שכבר קיבלתם" in pending and "ממתין לאישור" in pending
     delayed = build_text({**ROW, "kind": "changed", "appointment_status": "confirmed"})
-    assert delayed.startswith("מה סיכמנו: שלום דנה כהן, כאן אינסטלציה דוד. המועד של פגישת עבודה עודכן ל-16.06.2027 בשעה 10:00. אין צורך באישור נוסף.") and "התעכבה" not in delayed and "קישור" not in delayed
-    assert "בוטלה" in build_text({**ROW, "kind": "cancelled", "appointment_status": "cancelled"})
+    assert delayed.startswith("מה סיכמנו: שלום דנה כהן, כאן אינסטלציה דוד. המועד של ביקור לעבודה עודכן ל-16.06.2027 בשעה 10:00. אין צורך באישור נוסף.") and "התעכבה" not in delayed and "קישור" not in delayed
+    assert "בוטל." in build_text({**ROW, "kind": "cancelled", "appointment_status": "cancelled"})
     p = {**ROW, "audience": "professional", "kind": "response"}
     assert "אישר" in build_text({**p, "appointment_status": "confirmed"})
     assert "דחה" in build_text({**p, "appointment_status": "declined"})
     assert "ביקש מועד אחר" in build_text({**p, "appointment_status": "change_requested"})
-    assert "פגישת אבחון" in build_text({**ROW, "appointment_kind": "diagnosis"})
+    assert "ביקור אבחון" in build_text({**ROW, "appointment_kind": "diagnosis"})
     assert "050" not in build_text({**ROW, "professional_phone": None})
     with pytest.raises(ValueError):
         build_text({**ROW, "kind": "unknown_kind"})
@@ -230,7 +230,7 @@ def test_run_once_tells_the_professional_about_a_response(client, fake):
     s = SimulatedSender()
     assert run(fake, s) == Counter(claimed=1, sent=1)  # the profile has no phone: only the e-mail goes
     [(channel, to, text)] = s.outbox
-    assert (channel, to) == ("email", "pro@example.test") and text.startswith("מה סיכמנו: דנה כהן אישר את פגישת עבודה")
+    assert (channel, to) == ("email", "pro@example.test") and text.startswith("מה סיכמנו: דנה כהן אישר את ביקור לעבודה")
     assert len(rows(fake, kind="hours_before", status="pending")) == 4 and len(rows(fake, kind="day_before", status="pending")) == 4  # not due yet
 
 
@@ -422,7 +422,7 @@ def test_get_defaults_and_copy_text(client, fake):
     respond(client, tok, item(client, tok, ap["id"]), "confirm")
     t = rem(client, ap["id"]).json()["copy_text"]
     assert t.startswith("מה סיכמנו: ")
-    assert "פגישת עבודה" in t and re.search(r"\d\d\.\d\d\.\d{4} בשעה \d\d:\d\d", t)
+    assert "ביקור לעבודה" in t and re.search(r"\d\d\.\d\d\.\d{4} בשעה \d\d:\d\d", t)
     assert not [x for x in ("רחוב", "הרצל", "050-123-4567", "http", "₪") if x in t]  # no address, no customer phone, no link
     fake.tables["profiles"][0].update(business_name="אינסטלציה\n<b>דוד</b>", phone="052-111-2222")
     t = rem(client, ap["id"]).json()["copy_text"]

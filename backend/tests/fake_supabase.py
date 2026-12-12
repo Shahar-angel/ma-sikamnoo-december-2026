@@ -26,7 +26,7 @@ GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
            "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
-    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"},
+    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
     "work_orders": {"owner_id", "customer_id", "title", "description", "address", "status"},
     "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat",
@@ -43,7 +43,7 @@ INSERT_COLS = {
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
 }
 UPDATE_COLS = {
-    "profiles": {"full_name", "phone", "business_name", "vat_mode", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "news_seen_at"},
+    "profiles": {"full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "news_seen_at"},
     "customers": {"full_name", "phone", "email", "address"},
     "work_orders": {"title", "description", "address", "status"},
     "work_agreements": {"total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat", "is_estimate", "overrun_cap"},
@@ -426,7 +426,7 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, "vat_mode": "add", "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "news_seen_at": None, **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": True, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "news_seen_at": None, **row})
         if row["vat_mode"] not in ("add", "exempt"):
             raise Err(400, "23514")
 
@@ -807,7 +807,7 @@ class FakeSupabase:
         """The security definer trigger: history row and the customer-visible event, same wording as the migration."""
         if old is not None and new["version"] == old["version"]:
             return
-        k = "פגישת אבחון" if new["kind"] == "diagnosis" else "פגישת עבודה"
+        k = "ביקור אבחון" if new["kind"] == "diagnosis" else "ביקור לעבודה"
         at, prev = _il(new["starts_at"]), old and _il(old["starts_at"])
         if old is None:
             action = "created"
@@ -816,13 +816,13 @@ class FakeSupabase:
                 new["status"], ("confirmed" if old["status"] != "confirmed" else "delayed" if _dt(new["starts_at"]) > _dt(old["starts_at"]) else "rescheduled")
                 if new["status"] == "confirmed" else "rescheduled")
         note = new["response_note"] if new["last_actor"] == "customer" else new["note"]
-        d = {"created": f"נקבעה {k} ל-{at} (ממתין לאישור הלקוח)",
+        d = {"created": f"נקבע {k} ל-{at} (ממתין לאישור הלקוח)",
              "rescheduled": f"מועד {k} עודכן מ-{prev} ל-{at}" + (" (ממתין לאישור הלקוח)" if new["status"] == "proposed"
                                                                     else " (בתוך חצי שעה מהמועד שאושר, ללא אישור חדש)"),
-             "delayed": f"{k} התעכבה מ-{prev} ל-{at} (בתוך חצי שעה מהמועד שאושר, ללא אישור חדש)",
-             "cancelled": f"בעל המקצוע ביטל את {k} שנקבעה ל-{at}", "confirmed": f"הלקוח אישר {k} ל-{at}",
-             "declined": f"הלקוח דחה {k} שנקבעה ל-{at}",
-             "change_requested": f"הלקוח ביקש מועד אחר ל{k} שנקבעה ל-{at}"
+             "delayed": f"{k} התעכב מ-{prev} ל-{at} (בתוך חצי שעה מהמועד שאושר, ללא אישור חדש)",
+             "cancelled": f"בעל המקצוע ביטל את {k} שנקבע ל-{at}", "confirmed": f"הלקוח אישר {k} ל-{at}",
+             "declined": f"הלקוח דחה {k} שנקבע ל-{at}",
+             "change_requested": f"הלקוח ביקש מועד אחר ל{k} שנקבע ל-{at}"
              + (f" (מועד מבוקש: {_il(new['requested_starts_at'])})" if new["requested_starts_at"] else "")}[action]
         if action in ("created", "confirmed") and new["fee_total"] is not None:
             d += f". עלות ביקור {new['fee_total']}" + (' כולל מע"מ' if new["add_vat"] else "") + ", לא מקוזזת ממחיר העבודה"

@@ -211,7 +211,7 @@ def test_input_limits_for_every_voice_route(client, fake, path):
     w = open_wo(client)
     ap = post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": (datetime.now(timezone.utc) + timedelta(days=5)).replace(second=0, microsecond=0).isoformat()}).json()
     path = path.replace("WO", f"/work-orders/{w['id']}").replace("AP", f"/appointments/{ap['id']}")
-    for body in ({"text": ""}, {"text": "  "}, {"text": "x" * 2001}, {}, {"text": "x", "owner_id": A}, {"text": 5}, {"text": "a\x00b"}):
+    for body in ({"text": ""}, {"text": "  "}, {"text": "x" * 3001}, {}, {"text": "x", "owner_id": A}, {"text": 5}, {"text": "a\x00b"}):
         err(post(client, path, body), 422, "validation_error")
     assert not fake.tables["ai_tasks"]
     assert client.post(API + path, json={"text": "x"}).status_code == 401

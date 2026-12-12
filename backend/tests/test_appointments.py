@@ -379,8 +379,8 @@ def test_events_are_the_databases_and_use_israel_time(client, fake, w):
     winter = mk_ap(client, w, starts_at=z(datetime(year, 1, 15, 10, 0, tzinfo=timezone.utc)))
     events = {e["source_reference"]: e for e in fake.tables["work_events"] if e["event_type"] == "appointment"}
     s, t = events[f"appointment {summer['id']} v1"], events[f"appointment {winter['id']} v1"]
-    assert s["description"] == f'נקבעה פגישת אבחון ל-10.07.{year} 13:00 (ממתין לאישור הלקוח). עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה'
-    assert t["description"] == f"נקבעה פגישת עבודה ל-15.01.{year} 12:00 (ממתין לאישור הלקוח)"
+    assert s["description"] == f'נקבע ביקור אבחון ל-10.07.{year} 13:00 (ממתין לאישור הלקוח). עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה'
+    assert t["description"] == f"נקבע ביקור לעבודה ל-15.01.{year} 12:00 (ממתין לאישור הלקוח)"
     assert s["source_type"] == "professional_confirmed" and s["created_by"] is None and s["visibility"] == "customer"
     # a professional cannot write one, by the API or the table
     assert EventType.appointment not in PROFESSIONAL_EVENT_TYPES and EventType.approval not in PROFESSIONAL_EVENT_TYPES
@@ -397,7 +397,7 @@ ROW = {"id": "11111111-1111-4111-8111-111111111111", "starts_at": "2026-12-01T08
 
 
 def test_ics_structure_and_status():
-    text = ics.render(ROW, "פגישת אבחון - דנה", "תל אביב")
+    text = ics.render(ROW, "ביקור אבחון - דנה", "תל אביב")
     lines = text.split("\r\n")
     assert lines[0] == "BEGIN:VCALENDAR" and lines[-2:] == ["END:VCALENDAR", ""] and "\n" not in text.replace("\r\n", "")
     for want in ("VERSION:2.0", "METHOD:PUBLISH", "UID:appt-11111111-1111-4111-8111-111111111111@ma-sikamnoo", "SEQUENCE:0", "DTSTAMP:20261130T073015Z",
@@ -459,11 +459,11 @@ def test_ics_endpoints(client, fake, w):
         assert "\r\n" in r.text and f"UID:appt-{ap['id']}@ma-sikamnoo" in t and "STATUS:TENTATIVE" in t and t.count("BEGIN:VALARM") == 2
         assert "118.00" not in t and "100.00" not in t and "<script>" not in t and tok not in t and "http" not in t and sha(tok) not in t
         assert "LOCATION:רחוב הרצל 1\\, תל אביב" in t
-    assert "SUMMARY:פגישת אבחון - דנה\\; כהן\\, \\\\ 'x' 050-123-4567" in unfold(mine.text)
-    assert "SUMMARY:פגישת אבחון - אינסטלציה בע\"מ" in unfold(theirs.text) and "050-123-4567" not in theirs.text and "דנה" not in theirs.text
+    assert "SUMMARY:ביקור אבחון - דנה\\; כהן\\, \\\\ 'x' 050-123-4567" in unfold(mine.text)
+    assert "SUMMARY:ביקור אבחון - אינסטלציה בע\"מ" in unfold(theirs.text) and "050-123-4567" not in theirs.text and "דנה" not in theirs.text
     # without a business name the customer sees the professional's name
     client.put(f"{_API}/profile", json={"full_name": "ישראל ישראלי", "business_name": None}, headers=hdr())
-    assert "SUMMARY:פגישת אבחון - ישראל ישראלי" in unfold(client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(tok)).text)
+    assert "SUMMARY:ביקור אבחון - ישראל ישראלי" in unfold(client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(tok)).text)
     # the file follows the appointment: version and time
     out = resched(client, ap, at(6))
     t = unfold(client.get(f"{_API}/appointments/{ap['id']}/calendar.ics", headers=hdr()).text)
@@ -535,7 +535,7 @@ def test_timeline_wording_author_and_reserved_reference(client, fake, w):
     assert ap["status"] == "confirmed"
     evs = [e for e in fake.tables["work_events"] if e["event_type"] == "appointment"]
     assert len(evs) == 4
-    assert "התעכבה מ-" in evs[2]["description"] and evs[3]["description"].startswith("מועד פגישת אבחון עודכן מ-")
+    assert "התעכב מ-" in evs[2]["description"] and evs[3]["description"].startswith("מועד ביקור אבחון עודכן מ-")
     assert "בתוך חצי שעה מהמועד שאושר, ללא אישור חדש" in evs[3]["description"] and "ממתין" not in evs[3]["description"]
     assert evs[1]["description"].endswith('. עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה') and evs[1]["description"].startswith("הלקוח אישר")
     assert "הערה פרטית" not in str(evs)

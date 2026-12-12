@@ -29,6 +29,10 @@
 <div class="opt"><input type="radio" id="vat_add" name="vat_mode" value="add" checked><label for="vat_add">עוסק מורשה: מוסיפים מע"מ למחירים</label></div>
 <div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
 </fieldset>
+<fieldset class="choices"><legend>ביקורי אבחון</legend>
+<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on" checked><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
+<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off"><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
+</fieldset>
 <fieldset class="choices"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
 <div class="field"><label for="a11y_contact_name">שם איש הקשר</label><input id="a11y_contact_name" name="a11y_contact_name" type="text" autocomplete="off" maxlength="120" required aria-required="true"><span class="error" id="a11y_contact_name-err"></span></div>
 <div class="field"><label for="a11y_contact_phone">טלפון</label><input id="a11y_contact_phone" name="a11y_contact_phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" required aria-required="true"><span class="error" id="a11y_contact_phone-err"></span></div>

@@ -56,7 +56,7 @@ export const q = (params) => new URLSearchParams(params).toString();
 
 export const WO_STATUS = { draft: "טיוטה", open: "פתוחה", awaiting_customer_approval: "ממתינה לאישור הלקוח", awaiting_action: "ממתינה לפעולה", in_progress: "בביצוע", completed: "הושלמה", closed: "נסגרה" };
 export const APPT_STATUS = { proposed: "ממתינה לאישור הלקוח", confirmed: "מאושרת", declined: "הלקוח דחה", change_requested: "הלקוח ביקש מועד אחר", cancelled: "בוטלה" };
-export const APPT_KIND = { diagnosis: "פגישת אבחון", work: "פגישת עבודה" };
+export const APPT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
 
 // A wall-clock time in Israel (as typed into a datetime-local box, which the browser would read in ITS zone) -> a UTC ISO string. The offset is the one at noon of that day.
 export function ilInstant(y, m, d, h, mi) {

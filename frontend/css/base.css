@@ -213,7 +213,7 @@ dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgb
 
 /* the stage line: a thin line through four circles; done = check, current = filled with the accent, future = hollow */
 .stages{list-style:none;margin:0;padding:0;display:flex;justify-content:space-between;position:relative}
-.stages::before{content:"";position:absolute;top:15px;inset-inline:12.5%;height:2px;background:var(--card-line)}
+.stages::before{content:"";position:absolute;top:15px;inset-inline:calc(50% / var(--n,4));height:2px;background:var(--card-line)}
 .stages li{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:14px;line-height:1.25;position:relative;color:var(--mut)}
 .stages .dot{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sf);border:2px solid var(--ctl);font-weight:800;font-size:15px;color:var(--mut)}
 .stages .done .dot{background:var(--pri);border-color:var(--pri);color:#fff}
@@ -306,3 +306,19 @@ dialog.sheet fieldset.item-edit>.field,.items-edit fieldset>.field,.items-edit f
 .pro-note{border:2px solid var(--pri);border-radius:var(--r);background:var(--sf);padding:10px 14px;margin-top:10px}
 .pro-note h3{font-size:20px;margin:0 0 4px;color:var(--pri)}
 .job-row{border-inline-start:4px solid var(--ok)}
+
+/* recording states: listening (red, pulsing, level bars, timer), processing (spinner), captured. Always with words; the motion stops under "reduce motion". */
+.btn.secondary.mic-btn.rec,.btn.mic-btn.rec{background:#a3201a;border-color:#a3201a;color:#fff;animation:micpulse 1.3s ease-out infinite}
+@keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(163,32,26,.55)}100%{box-shadow:0 0 0 14px rgba(163,32,26,0)}}
+.mic-state{display:flex;align-items:center;gap:10px;flex-basis:100%;width:100%;font-weight:800;font-size:17px;padding:8px 12px;border-radius:12px;margin-top:6px;border:2px solid var(--ctl)}
+.mic-state[data-state=listening]{background:#fdecea;color:#7a1712;border-color:#a3201a}
+.mic-state[data-state=processing]{background:var(--holdbg);color:var(--hold);border-color:var(--hold)}
+.mic-state[data-state=captured]{background:var(--okbg);color:var(--ok);border-color:var(--ok)}
+.mic-state .mic-bars,.mic-state .mic-time{display:none}
+.mic-state[data-state=listening] .mic-bars{display:inline-flex;align-items:flex-end;gap:3px;height:26px}
+.mic-state[data-state=listening] .mic-time{display:inline;font-variant-numeric:tabular-nums;direction:ltr}
+.mic-bars i{display:block;width:5px;height:6px;background:#a3201a;border-radius:2px}
+.mic-state .mic-spin{display:none;width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--hold);animation:spin 1s linear infinite}
+.mic-state[data-state=processing] .mic-spin{display:inline-block}
+.mic-state[data-state=captured]::before{content:"✓"}
+@media (forced-colors:active){.mic-state{border-color:CanvasText}.btn.mic-btn.rec{outline:3px solid CanvasText}}

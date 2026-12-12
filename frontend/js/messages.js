@@ -2,13 +2,15 @@
 // A builder takes what is NEW for that event and returns (prof) => { body, label }; sendWa adds the greeting, the professional's phone and, last,
 // the label line and the portal link ALONE on its own line (WhatsApp makes a bare https line tappable; no text, punctuation or marks touch it).
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
-const VISIT = { diagnosis: "ביקור אבחון", work: "ביקור עבודה" };
+const VISIT = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
 const dtf = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export const when = (iso) => dtf.format(new Date(iso)).replace(",", " ב-").replace(/\s+/g, " ");
 const sh = (v) => `₪${String(v).replace(/\.00$/, "")}`;
 const lineOf = (i) => `• ${KIND[i.kind] || i.kind}: ${i.description} ${i.amount === null || i.amount === undefined ? "(עוד לא ידוע)" : sh(i.amount)}`;
 const itemLines = (items) => (items || []).map(lineOf);
 const vatLine = (rate, amount) => (amount && Number(amount) ? `מע"מ ${String(rate).replace(/\.00$/, "")}%: ${sh(amount)}` : null);
+// the diagnosis visit's own price, said before the customer answers (it is also on the customer's page, in the visit card)
+const feeLine = (v) => (v && v.kind === "diagnosis" && v.fee_total && Number(v.fee_total) ? `עלות הביקור: ${sh(v.fee_total)}${v.add_vat ? " כולל מע\"מ" : ""}, בנפרד ממחיר העבודה.` : null);
 const text = (...parts) => parts.flat().filter((x) => x !== null && x !== undefined && x !== "").join("\n");
 
 export const LABEL = { approve: "לצפייה ולאישור:", view: "לצפייה:", visit: "לאישור, לבקשת מועד אחר או לדחייה:", answer: "לאישור המועד החדש או לבקשת מועד אחר:", final: "איך היה השירות? לחשבון המלא ולכתיבת משוב:" };
@@ -25,19 +27,19 @@ export const compose = (m, url) => `${m.label}\n${url}`;
 // a job was opened: what was agreed, the estimate when there is one, the visit when there is one
 export const msgOpened = ({ title, said, address, visit, items = [], total, approved = false }) => () => ({
   body: text("נפתחה עבודה: " + title + (address ? `, ${address}` : "") + ".", said && said !== title ? `מה סוכם: ${said}` : null,
-    visit ? `${VISIT[visit.kind] || "ביקור"} נקבע ל-${when(visit.starts_at)}.` : null,
+    visit ? `${VISIT[visit.kind] || "ביקור"} נקבע ל-${when(visit.starts_at)}.` : null, feeLine(visit),
     items.length ? [approved ? "הצעת המחיר המאושרת:" : "הצעת מחיר:", ...itemLines(items), total ? `סך הכול ${sh(total)}` : null] : null),
   label: LABEL.visit });
 
 // a visit was set: diagnosis or work, date, time and address
-export const msgVisit = ({ kind, starts_at, address }) => () => ({
-  body: text(`קבענו ${VISIT[kind] || "ביקור"} ב-${when(starts_at)}${address ? `, ${address}` : ""}.`), label: LABEL.visit });
+export const msgVisit = ({ kind, starts_at, address, fee_total, add_vat }) => () => ({
+  body: text(`קבענו ${VISIT[kind] || "ביקור"} ב-${when(starts_at)}${address ? `, ${address}` : ""}.`, feeLine({ kind, fee_total, add_vat })), label: LABEL.visit });
 
 // an estimate went out for approval: the items and the total
 // visit: a treatment visit set together with the estimate; now: the professional treats it in the same visit
 export const msgEstimate = ({ items, vat_rate, vat_amount, total, total_amount, has_unknown, visit = null, now = false }) => () => ({
   body: text("שלחנו לך הצעת מחיר:", ...itemLines(items), vatLine(vat_rate, vat_amount), `סך הכול ${sh(total ?? total_amount)}`, has_unknown ? "(חלק מהסכומים עוד לא ידועים)" : null,
-    visit ? `ביקור טיפול נקבע ל-${when(visit.starts_at)}.` : null, now ? "אנחנו מטפלים בזה כבר עכשיו, בכפוף לאישור ההצעה." : null), label: LABEL.approve });
+    visit ? `${VISIT.work} נקבע ל-${when(visit.starts_at)}.` : null, now ? "אנחנו מטפלים בזה כבר עכשיו, בכפוף לאישור ההצעה." : null), label: LABEL.approve });
 
 // the work started: a short summary of the approved estimate, and whether anything changed since
 export const msgStarted = ({ bill }) => () => {

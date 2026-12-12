@@ -64,6 +64,8 @@ async function load(message) {
     ...cards,
     ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
+  const foot = document.querySelector(".site-footer a"); // the statement shows THIS professional's contact: the token goes in the hash, which is never sent anywhere
+  if (foot) foot.href = `/pages/accessibility.html#${encodeURIComponent(token)}`;
   if (message) announce(message);
 }
 
@@ -202,6 +204,7 @@ function visit(a, v) {
   const card = el("div", { class: "card portal-visit", role: "group", "aria-labelledby": `v-${a.id}` },
     el("h2", { id: `v-${a.id}` }, VISIT_KIND[a.kind] || "ביקור"),
     el("ul", { class: "receipt" }, el("li", { class: "rrow" }, el("span", {}, "מועד"), bdi(fmtDT(a.starts_at))), where ? el("li", { class: "rrow" }, el("span", {}, "כתובת"), el("span", {}, where)) : null,
+      a.kind === "diagnosis" ? el("li", { class: "rrow", id: `fee-${a.id}` }, el("span", {}, "עלות הביקור"), a.fee ? el("span", {}, money(a.fee.total), a.fee.vat_rate ? ` כולל מע"מ ${a.fee.vat_rate}%` : "", ", בנפרד ממחיר העבודה") : el("span", {}, "בלי תשלום")) : null, // the price is said BEFORE the customer answers
       el("li", { class: "rrow" }, el("span", {}, "מצב"), el("span", {}, STATUS[a.status] || a.status))),
     a.requested_starts_at ? el("p", {}, "ביקשתם: ", bdi(fmtDT(a.requested_starts_at))) : null);
   const can = new Set(a.actions || []);

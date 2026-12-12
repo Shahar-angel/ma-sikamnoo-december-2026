@@ -53,7 +53,7 @@ def test_low_confidence_asks_instead_of_guessing(client, fake):
     assert b["result"]["question"] and b["result"]["data"] is None and "תקלה" not in json.dumps(b["result"], ensure_ascii=False)
 
 
-@pytest.mark.parametrize("body", [{"text": ""}, {"text": "  "}, {"text": "x" * 1501}, {}, {"text": "x", "owner_id": A}, {"text": 5}])
+@pytest.mark.parametrize("body", [{"text": ""}, {"text": "  "}, {"text": "x" * 3001}, {}, {"text": "x", "owner_id": A}, {"text": 5}])
 def test_input_limits(client, fake, body):
     err(post(client, "/ai/propose-work-order", body), 422, "validation_error")
     assert not fake.tables["ai_tasks"]

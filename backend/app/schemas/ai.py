@@ -183,6 +183,7 @@ class ProfileData(Strict):
     full_name: Labeled
     business_name: Labeled
     phone: Labeled
+    diagnosis_enabled: bool | None = None  # "אני לא עושה ביקורי אבחון": null = not said
     question: str | None = Field(default=None, max_length=300)
 
 
@@ -212,11 +213,11 @@ class Envelope(Strict):
 
 
 class ProposeIn(In):
-    text: Block(1500)
+    text: Block(3000)
 
 
 class VoiceIn(In):
-    text: Block(2000)
+    text: Block(3000)
 
 
 class PrevItem(In):

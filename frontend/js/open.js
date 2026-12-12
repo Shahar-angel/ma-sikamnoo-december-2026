@@ -7,6 +7,9 @@ import { talk, proposeFlow } from "./agent.js";
 import { boot, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
 import { sendWa, waLinkNode, waOption } from "./visit.js";
+import { base, step } from "./steps.js";
+import { openForm } from "./openform.js";
+import { diagOn, loadProfile } from "./wrap.js";
 
 const content = $("#content");
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
@@ -14,16 +17,41 @@ let draft = null;
 try { draft = JSON.parse(sessionStorage.getItem("ms.open")); } catch { draft = null; }
 const forcedId = new URLSearchParams(location.search).get("customer"); // "עבודה חדשה" from a customer's card
 if (forcedId && draft?.forced !== forcedId) draft = null;
+let created = null; // the job that was made: the earlier screens are not drawn again (a second job from the same draft is never created)
+const toJob = () => { location.replace(`/pages/job.html?${q({ id: created })}`); };
 const same = (a, b) => !!a && !!b && a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
 const SAME_Q = "יש כבר לקוח בשם הזה: אותו לקוח (עבודה חדשה) או לקוח אחר?";
 
 
 
-const fixBtn = () => { // back to the sentence: nothing was saved yet
+const fixBtn = () => { // back to the card: nothing was saved yet (the browser's back button does the same)
   const b = el("button", { type: "button", class: "link", id: "fix-open" }, "לתקן");
-  b.addEventListener("click", () => { $("#h1").textContent = "פתיחת עבודה"; talk(content, proposeFlow(), { text: draft.prefill.description || "" }); });
+  b.addEventListener("click", () => history.back());
   return b;
 };
+// the sentence and the card, drawn again from the draft (what was typed and what was edited stays)
+const sayScreen = () => { if (created) return toJob(); $("#h1").textContent = "פתיחת עבודה"; talk(content, proposeFlow(forcedId ? { customer: draft.matches?.[0] } : {}), { text: draft.prefill.description || "" }); };
+const toData = (dr) => ({ customer_name: { value: dr.prefill.customer_name }, customer_phone: { value: dr.prefill.customer_phone }, address: { value: dr.prefill.address }, title: { value: dr.prefill.title },
+  description: { value: dr.prefill.description || "" }, internal_note: dr.prefill.internal_note || null, items: dr.prefill.items || [], add_vat: !!dr.prefill.add_vat, add_vat_source: "original", diagnosis: dr.diagnosis, work: dr.work,
+  visit_kind: null, engine: "ai", ai_fallback: false, unsure_note: null });
+function cardScreen() {
+  if (created) return toJob();
+  $("#h1").textContent = "פתיחת עבודה";
+  const form = openForm(toData(draft));
+  const yes = el("button", { type: "button", class: "btn", id: "yes" }, "נכון");
+  const fix = el("button", { type: "button", class: "btn", id: "fix" }, "לתקן");
+  fix.addEventListener("click", () => history.back());
+  yes.addEventListener("click", () => {
+    const edited = form.read();
+    if (!edited) return; // an error is shown on the field
+    draft = { ...draft, ...edited };
+    try { sessionStorage.setItem("ms.open", JSON.stringify(draft)); } catch { /* the draft is only a convenience */ }
+    go1();
+  });
+  content.replaceChildren(el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" }, el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form.node, el("div", { class: "choice" }, yes, fix)));
+}
+const go1 = () => step(step1);
+const go2 = (who) => step(() => step2(who), { who });
 const post = (path, body) => api(path, { method: "POST", body });
 const radio = (name, i, value, label, sub) => el("div", { class: "opt" }, el("input", { type: "radio", name, id: `${name}${i}`, value }), el("label", { for: `${name}${i}` }, label, sub ? el("span", { class: "sub" }, " · " + sub) : null));
 
@@ -35,12 +63,13 @@ function said(p) {
   if (p.internal_note) rows.push(row("הערה פנימית", p.internal_note));
   for (const i of p.items || []) rows.push(row(`${KINDS[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
   if ((p.items || []).length) rows.push(row("מע\"מ", p.add_vat ? "יתווסף" : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
-  if (draft.work) rows.push(row("ביקור עבודה", bdi(draft.work.local)));
+  if (draft.work) rows.push(row("ביקור לעבודה", bdi(draft.work.local)));
   if (draft.diagnosis) rows.push(row("ביקור אבחון", bdi(draft.diagnosis.local)));
   return el("ul", { class: "receipt" }, ...rows);
 }
 
 function step1() {
+  if (created) return toJob();
   const p = draft.prefill, matches = draft.matches || [];
   const extra = []; // customers found by the search box
   const err = el("span", { class: "error", id: "who-err" });
@@ -66,7 +95,7 @@ function step1() {
   form.append(fs, fresh, finder, dupBox, go);
   const twins = matches.filter((m) => same(m.full_name, p.customer_name)); // the sentence names a customer that already exists: ask BEFORE anything is created
   if (twins.length) {
-    const yes = twins.map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `same-${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}${c.address ? `, ${c.address}` : ""}`); b.addEventListener("click", () => step2({ id: c.id, label: c.full_name })); return b; });
+    const yes = twins.map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `same-${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}${c.address ? `, ${c.address}` : ""}`); b.addEventListener("click", () => go2({ id: c.id, label: c.full_name })); return b; });
     const other = el("button", { type: "button", class: "btn secondary", id: "other-cust" }, "לקוח אחר");
     const q1 = el("div", { class: "warn", id: "same-q", role: "group", "aria-labelledby": "same-t", tabindex: "-1" }, el("p", { id: "same-t" }, SAME_Q), el("div", { class: "row" }, ...yes, other));
     other.addEventListener("click", () => { q1.remove(); const nw = fs.querySelector("#who99"); nw.checked = true; nw.dispatchEvent(new Event("change", { bubbles: true })); name.focus(); });
@@ -97,7 +126,7 @@ function step1() {
     const pick = fs.querySelector("input:checked")?.value;
     err.textContent = "";
     if (!pick) { err.textContent = "בחרו לקוח קיים או לקוח חדש"; announce("בחרו לקוח קיים או לקוח חדש", { error: true }); fs.querySelector("input").focus(); return; }
-    if (pick !== "new") { step2({ id: pick, label: fs.querySelector("input:checked + label").textContent }); return; }
+    if (pick !== "new") { go2({ id: pick, label: fs.querySelector("input:checked + label").textContent }); return; }
     const errors = [];
     if (!name.value.trim()) errors.push({ input: name, message: "יש להזין שם" });
     if (!PHONE_RE.test(phone.value.trim())) errors.push({ input: phone, message: "יש להזין טלפון תקין, למשל 050-1234567" });
@@ -111,23 +140,24 @@ function step1() {
       const dup = [...byName, ...(await api(`/customers?${q({ q: phone.value.trim() })}`)).items.filter((c) => !byName.some((b) => b.id === c.id))];
       const mine = { full_name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim() };
       if (dup.length) {
-        const pickBtns = dup.slice(0, 3).map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `dup-pick${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}`); b.addEventListener("click", () => step2({ id: c.id, label: c.full_name })); return b; });
+        const pickBtns = dup.slice(0, 3).map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `dup-pick${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}`); b.addEventListener("click", () => go2({ id: c.id, label: c.full_name })); return b; });
         const other = el("button", { type: "button", class: "btn secondary", id: "dup-new" }, "לקוח אחר, ליצור בכל זאת");
-        other.addEventListener("click", () => step2({ fresh: mine, label: mine.full_name }));
+        other.addEventListener("click", () => go2({ fresh: mine, label: mine.full_name }));
         dupBox.append(el("div", { class: "warn", id: "dup-warn", role: "group", "aria-labelledby": "dup-t", tabindex: "-1" }, el("p", { id: "dup-t" }, byName.length ? SAME_Q : `כבר קיים לקוח עם הטלפון הזה: ${dup.map((c) => c.full_name).join(", ")}. מה לעשות?`), el("div", { class: "row" }, ...pickBtns, other)));
         announce(byName.length ? SAME_Q : "כבר קיים לקוח עם הטלפון הזה. בחרו אותו, או צרו לקוח אחר בכל זאת.", { error: true });
         dupBox.querySelector("#dup-warn").focus();
         return;
       }
-      step2({ fresh: mine, label: mine.full_name });
+      go2({ fresh: mine, label: mine.full_name });
     } catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { busy = false; go.removeAttribute("aria-disabled"); }
   });
   fs.querySelector("input")?.focus();
 }
 
 function step2(who) {
+  if (created) return toJob();
   const d = draft.diagnosis, w = draft.work, p = draft.prefill, v = d || w;
-  const visitRow = v ? el("p", {}, d ? `ביקור אבחון: ${d.local}${d.net_amount ? `, בתשלום ₪${d.net_amount}${d.add_vat ? " + מע\"מ" : ""}` : ", בלי תשלום"}` : `ביקור עבודה: ${w.local}`)
+  const visitRow = v ? el("p", {}, d ? `ביקור אבחון: ${d.local}${d.net_amount ? `, בתשלום ₪${d.net_amount}${d.add_vat ? " + מע\"מ" : ""}` : ", בלי תשלום"}` : `ביקור לעבודה: ${w.local}`)
     : el("p", { class: "warn" }, "לא נקבע מועד לביקור");
   const phone = who.fresh?.phone || "";
   const hasEst = (p.items || []).length > 0, can = !!v || (hasEst && !d); // with no diagnosis the estimate goes out with the opening message
@@ -135,8 +165,8 @@ function step2(who) {
   const est = d && hasEst ? el("div", { class: "opt" }, el("input", { type: "checkbox", id: "send-est", name: "send-est" }), el("label", { for: "send-est" }, "לשלוח גם הצעת מחיר")) : null; // after a diagnosis the estimate waits, unless asked
   if (who.id) api(`/customers/${who.id}`).then((c) => { who.phone = c.phone; wa.update(can, c.phone); }).catch(() => {}); // an existing customer: the phone is read from the card
   const go = el("button", { type: "submit", class: "btn primary block", id: "go2" }, "פתיחת העבודה");
-  const back = el("button", { type: "button", class: "link" }, "חזרה לבחירת הלקוח");
-  back.addEventListener("click", step1);
+  const back = el("button", { type: "button", class: "link" }, draft.forced ? "חזרה" : "חזרה לבחירת הלקוח");
+  back.addEventListener("click", () => history.back());
   const form = el("form", { class: "form", novalidate: true, method: "post" }, visitRow, est, wa.node, go, back);
   content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "לקוח"), el("p", {}, who.label), said(p)), form);
   $("#h1").textContent = d ? "ביקור אבחון" : "סיכום ופתיחה";
@@ -172,6 +202,8 @@ function step2(who) {
 }
 
 function done(made) {
+  created = made.wo;
+  base(() => toJob()); // the back button never returns to a form of a job that exists
   $("#h1").textContent = "העבודה נפתחה";
   content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
     made.waError ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${made.waError}. אפשר לשלוח מכרטיס הלקוח.`) : null,
@@ -184,10 +216,16 @@ function done(made) {
 }
 
 // started last: every const above is initialised before the first screen runs
-if (boot("open")) {
+if (boot("open")) await start();
+async function start() {
   if (!draft || !draft.prefill) { // opened directly: start from the sentence; from a customer's card, that customer is already chosen
     if (forcedId) api(`/customers/${forcedId}`).then((c) => talk(content, proposeFlow({ customer: c })), () => talk(content, proposeFlow()));
     else talk(content, proposeFlow());
-  } else if (draft.forced && draft.matches?.[0]) step2({ id: draft.matches[0].id, label: draft.matches[0].full_name });
-  else step1();
+  } else {
+    await loadProfile();
+    base(sayScreen);
+    step(cardScreen, {}, { quiet: true });
+    if (draft.forced && draft.matches?.[0]) go2({ id: draft.matches[0].id, label: draft.matches[0].full_name });
+    else go1();
+  }
 }

@@ -71,6 +71,11 @@ export function openSheet(title, content, opener) {
     el("div", { class: "sheet-body" }, el("div", { class: "sheet-head" }, el("h2", { id }, title), close),
       el("p", { class: "msg sheet-live-status", role: "status" }), el("p", { class: "msg error sheet-live-alert", role: "alert" }), content));
   const done = () => { dlg.close(); };
+  let popped = false; // closed by the browser's back button (the entry is already gone) or by itself (the entry it added is taken back)
+  const sid = `${Date.now()}-${Math.random()}`;
+  history.pushState({ ...history.state, sheet: sid }, "");
+  const onPop = () => { if (dlg.open && history.state?.sheet !== sid) { popped = true; dlg.close(); } };
+  addEventListener("popstate", onPop);
   close.addEventListener("click", done);
   dlg.addEventListener("click", (e) => { if (e.target === dlg) done(); }); // backdrop click
   dlg.addEventListener("keydown", (e) => { // explicit trap: Tab wraps inside the sheet instead of leaving the page
@@ -80,7 +85,7 @@ export function openSheet(title, content, opener) {
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
-  dlg.addEventListener("close", () => { dlg.remove(); (opener || document.body).focus(); });
+  dlg.addEventListener("close", () => { removeEventListener("popstate", onPop); dlg.remove(); (opener || document.body).focus(); if (!popped && history.state?.sheet === sid) history.back(); });
   document.body.append(dlg);
   dlg.showModal();
   close.focus();

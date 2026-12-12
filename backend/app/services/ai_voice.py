@@ -182,6 +182,8 @@ def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
         return {"customer_id": pick, "kind": d["kind"], "starts_at": d["starts_at"]}
     if task_type == AiTask.profile:  # PUT /profile replaces the whole row, so only the said fields are here: the frontend merges them into the saved profile
         said = {k: d[k]["value"] for k in ("full_name", "business_name", "phone") if d[k]["value"]}
+        if d.get("diagnosis_enabled") is not None:
+            said["diagnosis_enabled"] = d["diagnosis_enabled"]
         ProfileIn.model_validate({"full_name": "x", **said})  # the route's own rules, so a bad phone is refused at confirm (422), before anything is marked
         return said
     return None
