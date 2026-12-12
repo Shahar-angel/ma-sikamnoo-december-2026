@@ -38,6 +38,17 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
                              lambda d: voice.enrich_propose(sb, d))
 
 
+_EMAIL_WORDS = (("שטרודל", "@"), ("סטרודל", "@"), ("נקודה", "."), ("קו תחתון", "_"), ("מקף", "-"), ("גימייל", "gmail"), ("ג'ימייל", "gmail"), ("ג׳ימייל", "gmail"), ("קום", "com"))
+
+
+def spoken_email(text: str) -> str:
+    t = text.strip()
+    for w, r in _EMAIL_WORDS:
+        t = t.replace(w, f" {r} ")
+    t = "".join(t.split())
+    return t if "@" in t and "." in t.split("@")[-1] else text
+
+
 @router.post("/ai/field-text", response_model=FieldTextOut, dependencies=[Depends(field_text_limit)])
 async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     """One re-recorded card field: "אפס חמש ארבע..." -> 054-..., "מאה וחמישים" -> 150. Not understood: the text as said. Nothing stored, no model."""
@@ -47,6 +58,8 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     if body.kind == "amount":
         v = next((a["value"] for a in H.amounts(toks) if a["value"] is not None), None)
         return {"value": f"{v.normalize():f}" if v is not None else body.text}
+    if body.kind == "email":  # "דנה שטרודל גימייל נקודה קום" -> dana@gmail.com; anything else is kept as said
+        return {"value": spoken_email(body.text)}
     if body.kind == "datetime":
         d, t = O.when_parts(body.text, voice.now())
         return {"value": body.text, "date": d, "time": t}

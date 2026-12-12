@@ -1052,3 +1052,14 @@
 - עודכן: ` frontend/js/dom.js `
 - עודכן: ` frontend/js/itemsedit.js `
 - ועוד 27
+
+## [2026-12-12 18:25] feature/stage-flow
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/tests/test_stage_flow.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

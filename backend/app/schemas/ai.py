@@ -232,7 +232,7 @@ class ItemsVoiceIn(In):  # an estimate or an addition said or typed; `previous` 
 
 
 class FieldTextIn(In):  # one re-recorded field: words become digits (phone, amount) with the same helpers the agent uses
-    kind: Literal["phone", "amount", "text", "datetime"]
+    kind: Literal["phone", "amount", "text", "datetime", "email"]
     text: Block(300)
 
 
