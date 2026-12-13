@@ -1,6 +1,6 @@
 # פריסה
 
-> שני פרויקטי Supabase הוקמו וחוברו ל-GitHub. Railway לא הוקם. אין קבצי תצורה של Railway, לפי האפיון.
+> שני פרויקטי Supabase הוקמו וחוברו ל-GitHub. ב-Railway פועל פרויקט `ma-sikamnoo` (סביבת `dev` פעילה; `production` טרם). אין קבצי תצורה של Railway בריפו, לפי האפיון: ההגדרות במשתני הסביבה ובלוח של Railway.
 
 ## GitHub
 
@@ -33,39 +33,75 @@
 
 | סביבה | ענף | שירותים |
 |---|---|---|
-| dev | `dev` | frontend, backend |
-| production | `main` | frontend, backend |
+| dev | `dev` | `app` (שרת אחד), שלוש משימות מתוזמנות |
+| production | `main` | אותו דבר, בהמשך |
 
-| | backend | frontend |
+**שירות אחד** מגיש את ה-API ואת הדפים על אותו מקור. נבנה מה-`Dockerfile` שבשורש (Python 3.14, התקנה עם `--require-hashes` מ-`backend/requirements.txt`) ומופעל ב-`python serve.py` (מקשיב על `0.0.0.0:$PORT`). בדיקת תקינות: `/health`. ב-image רק `backend/app`, `serve.py`, `run_local.py` ושלוש המשימות; אין בו את `run_live_tests.py`.
+
+**משימות מתוזמנות** (שירותי Cron נפרדים באותו פרויקט, אותו image, אותם משתני סביבה; נוצרים ב-Railway, לא בריפו):
+
+| שירות | פקודת הפעלה | תזמון | מה עושה |
+|---|---|---|---|
+| reminders | `python run_reminders.py` | כל 5 דקות | שולח תזכורות פגישה (מדומה עד שנבחר ספק) |
+| calendar | `python run_calendar.py` | כל 5 דקות | כותב אירועים ליומן Google. בלי הגדרות Google: מדפיס "not configured" ויוצא |
+| purge | `python run_purge.py` | פעם ביום | מוחק הקלטות ותמונות ישנות מהאחסון. **כבוי** (יוצא מיד) עד שמוגדר `RETENTION_FILES_DAYS` |
+
+**לוגים והתראות.** הלוגים הם שורות JSON ב-stdout (`level`, `msg`; בלי תוכן הודעות ובלי traceback). ב-Railway להגדיר: ניטור זמינות על `/health`, והתראה על שורות עם `"level": "ERROR"` ועל כישלון של משימה מתוזמנת.
+
+## הרשמה בהזמנה בלבד
+
+אין הרשמה פומבית: אין דף הרשמה, וב-Supabase Auth ההרשמה כבויה. בעל המוצר מזמין כל בעל מקצוע:
+
+1. Supabase Dashboard ← הפרויקט ← Authentication ← Sign In / Providers ← כיבוי **Allow new users to sign up** (ב-`dev` בוצע בקובץ התצורה המקומי `supabase/config.toml`: `enable_signup = false`; את ההגדרה בענן מחילים ידנית בלוח, כי Auth אינו נפרס מ-GitHub).
+2. Authentication ← Users ← **Invite user** ← האימייל של בעל המקצוע.
+3. בעל המקצוע מקבל מייל, לוחץ, מגיע ל-`login.html` ובוחר סיסמה (הקישור מגיע עם `type=invite`). בכניסה הראשונה הוא מאשר את מדיניות הפרטיות, ואז ממלא את הפרופיל.
+4. ב-Authentication ← URL Configuration: להוסיף את כתובת האפליקציה (`.../pages/login.html`) ל-Redirect URLs, אחרת קישור ההזמנה והאיפוס לא יחזרו לאפליקציה.
+5. **ב-PROD**: אותו כיבוי של ההרשמה לפני שהפרויקט נפתח, ואימות אימייל פעיל. אין seed.
+
+### משתני סביבה
+
+| משתנה | שירות | סודי |
 |---|---|---|
-| Root directory | `/backend` | `/frontend` |
-| Build | התקנה מ-`requirements.txt` | יצירת `js/config.js` ממשתני הסביבה |
-| Start | `uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT` | שרת קבצים סטטי |
-| Health check | `/health` | `/` |
-| Watch paths | `/backend/**` | `/frontend/**` |
+| `SUPABASE_URL` | app ומשימות | לא |
+| `SUPABASE_PUBLISHABLE_KEY` | app | לא |
+| `SUPABASE_SECRET_KEY` | app ומשימות | **כן** |
+| `OPENAI_API_KEY` | app | **כן** |
+| `OPENAI_MODEL` | app | לא. שם מודל תקין, ברירת מחדל `gpt-5-mini`. `AI_ENGINE=openai` + `OPENAI_API_KEY`. בלי מפתח, או בכל שגיאה: המפענח הכללי עונה |
+| `OPENAI_STT_MODEL`, `OPENAI_STT_MODEL_LONG` | app | לא. תמלול קצר (`gpt-4o-mini-transcribe`) וארוך (`gpt-4o-transcribe`) |
+| `ALLOWED_ORIGINS`, `PORTAL_BASE_URL` | app | לא. `PORTAL_BASE_URL` = כתובת האתר כולל `/pages` (הקישור: `<base>/portal.html#<token>`) |
+| `ALLOWED_HOSTS`, `RAILWAY_PUBLIC_DOMAIN` | app | לא. הדומיינים שהשרת עונה להם (Railway מגדיר את השני); כותרת Host אחרת נדחית |
+| `TRUST_PROXY` | app | לא. `serve.py` מגדיר `true` כברירת מחדל: כתובת הלקוח נלקחת מהערך הימני ב-`X-Forwarded-For` (זה שה-proxy של Railway הוסיף). לא להגדיר `false` בענן |
+| `PORTAL_TOKEN_DAYS` (30) | app | לא. אחרי סיום עבודה הקישור נחתך ל-14 יום |
+| `ENV` | app | לא. `production` רק בהשקה מסחרית: אז `serve.py` מסרב לעלות אם חסרה אחת מהבאות |
+| `A11Y_COORDINATOR_NAME`, `A11Y_COORDINATOR_EMAIL`, `A11Y_COORDINATOR_PHONE` | app | לא (ציבורי בהצהרה). רכז הנגישות של המפעיל. עד ההשקה נשארים ריקים וההצהרה מציגה מציין מקום מסומן |
+| `A11Y_AUDIT_DATE`, `A11Y_UPDATED_DATE`, `A11Y_RESPONSE_DAYS` (14) | app | לא. תאריך הבדיקה המקצועית, תאריך עדכון ההצהרה וזמן המענה בימים |
+| `OPERATOR_NAME`, `OPERATOR_EMAIL` | app | לא. שם המפעיל ואימייל לענייני פרטיות, במדיניות הפרטיות |
+| `RETENTION_FILES_DAYS` | משימת purge | לא. ריק או 0: כבוי. מספר חיובי: הקלטות ותמונות ישנות מכך נמחקות מהאחסון |
+| `API_BASE_URL` | frontend | לא (לא בשימוש כשהשרת מגיש את הדפים) |
 
-שיטת ההגשה הסטטית ופקודת ה-build של frontend ייקבעו וייבדקו ב-P7. סדר: Supabase, backend, frontend, ואז עדכון `ALLOWED_ORIGINS`.
+הפרטים האישיים של הרכז והמפעיל נכנסים רק כאן, לא לריפו הציבורי. ערכים שונים לכל סביבה. `main` מוגן: merge רק אחרי בדיקות על dev.
+
+### מה יוצא לצד שלישי
+
+| שירות | מקום | מה נשלח | מתי |
+|---|---|---|---|
+| Supabase | פרנקפורט | כל הנתונים (מסד, התחברות, קבצים) | תמיד |
+| Railway | לפי אזור הפרויקט | התעבורה והלוגים של השרת (בלי תוכן הודעות) | תמיד |
+| OpenAI | ארה"ב | **תמלול:** קובץ ההקלטה (לא נשמר). **שבע משימות הבנה** (פתיחה, ביקור, הערכה, חיפוש, תוספת, שינוי מועד, סיכום סיום): הטקסט החופשי שנאמר או הוקלד, שעשוי לכלול שם, טלפון וכתובת של לקוח, ובהערכה ובתוספת גם התשובות הקודמות באותה שיחה, והתאריך והשעה בישראל. לא נשלחים מזהים, סכומים מהמסד או נתונים שלא נאמרו | בלחיצה על מיקרופון או שליחת משפט, עם `AI_ENGINE=openai` ומפתח |
+| Google (זיהוי דיבור של הדפדפן) | לפי הדפדפן | האודיו, לפי מדיניות הדפדפן (בכרום: שירות של גוגל) | רק כשהתמלול בשרת לא זמין |
+| Google Calendar | גוגל | כותרת, זמן ומקום של פגישה | רק אם בעל המקצוע חיבר יומן |
+
+מדיניות הפרטיות (`frontend/pages/privacy.html`) מפרטת אותם ללקוחות ולבעלי המקצוע. היא **טיוטה לבדיקת עורך דין**, ובה מציינים מקום לשם המפעיל ולתקופות השמירה.
+
+### עלות ומכסות
+
+מכסות יומיות במסד (לא מתאפסות בפריסה): 200 קריאות מודל למשתמש ו-2000 לכולם; 60 תמלולים למשתמש ו-2000 לכולם. מעבר ← 429. אם המסד לא עונה לבדיקת המכסה, מכסות הזיכרון ממשיכות להגן.
 
 ### הרצה מקומית (סבב מסכים 1)
 
 `backend/run_local.py`, מתיקיית `backend` עם python של ה-venv: API ודפים באותו מקור על `127.0.0.1:8080`. מסרב לכל פרויקט שאינו DEV. `/config.js` נבנה בשרת מ-`SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` בלבד, בלי המפתח הסודי. ב-P7 (הגשה בענן) `config.js` ייווצר בבנייה מאותם משתנים (`API_BASE_URL` במקום `/api/v1`), והכותרות שב-`mount_frontend` יעברו לשרת הסטטי. כדי שקישור איפוס סיסמה מהמייל יעבוד, צריך להוסיף את כתובת האפליקציה ל-Redirect URLs ב-Supabase Auth (טרם הוגדר).
 
 כותרות הדפים (CSP, `nosniff`, `Referrer-Policy`) ו-`TrustedHostMiddleware` (רק `127.0.0.1`/`localhost`) הם של `run_local.py` בלבד; גם ל-API נוספות שם `nosniff`, `X-Frame-Options: DENY` ו-`frame-ancestors 'none'`. ה-API בייצור מוגדר בנפרד: יש להגדיר אותן (ו-allowed hosts) בשכבת ההגשה ב-P7.
-
-### משתני סביבה
-
-| משתנה | שירות | סודי |
-|---|---|---|
-| `SUPABASE_URL` | שניהם | לא |
-| `SUPABASE_PUBLISHABLE_KEY` | שניהם | לא |
-| `SUPABASE_SECRET_KEY` | backend בלבד | **כן** |
-| `OPENAI_API_KEY`, `ELEVENLABS_API_KEY` | backend | **כן** |
-| `OPENAI_MODEL` | backend | לא. שם מודל תקין (ברירת מחדל `gpt-5-nano`, הזול ברשימת ה-SDK). `AI_ENGINE=openai` + `OPENAI_API_KEY`. בלי מפתח, או בכל שגיאה: המפענח הכללי עונה |
-| `ALLOWED_ORIGINS`, `PORTAL_BASE_URL` | backend | לא. `PORTAL_BASE_URL` = כתובת האתר כולל `/pages` (הקישור: `<base>/portal.html#<token>`) |
-| `PORTAL_TOKEN_DAYS` (30) | backend | לא |
-| `API_BASE_URL` | frontend | לא |
-
-ערכים שונים לכל סביבה. `main` מוגן: merge רק אחרי בדיקות על dev.
 
 ### שער חובה לפני ספק הודעות אמיתי
 

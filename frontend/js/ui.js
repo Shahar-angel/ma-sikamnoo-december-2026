@@ -3,12 +3,14 @@ import { goLogin, requireSession, signOut } from "./auth.js";
 import { $, el, focusHeading, stateBox } from "./dom.js";
 import { initMenu } from "./menu.js";
 import { VISIT_KIND, grp } from "./messages.js";
+import { termsGate } from "./terms.js";
 
 export function boot(name) {
   if (!requireSession(name)) return false;
   initMenu();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
+  termsGate((location.pathname.match(/(\w+)\.html$/) || [])[1]); // before first use: the terms and privacy notice (redirects when not yet accepted)
   return true;
 }
 

@@ -30,7 +30,7 @@ def _cal(request: Request, user: AuthUser) -> calendar_sync.Calendar:
     cal = request.app.state.calendar
     if cal is None:
         raise OFF
-    request.app.state.limiter.hit(f"calendar:{user.id}")
+    request.app.state.user_limiter.hit(f"calendar:{user.id}")
     return cal
 
 
@@ -62,7 +62,7 @@ async def status(request: Request, sb: Supabase = Depends(db)):
 async def disconnect(request: Request, user: AuthUser = Depends(current_user)):
     """Revokes the grant at Google when it can (revoked says whether it did) and always deletes the stored token and the waiting
     jobs here. Events already written stay in the user's Google calendar: nothing is deleted there."""
-    request.app.state.limiter.hit(f"calendar:{user.id}")
+    request.app.state.user_limiter.hit(f"calendar:{user.id}")
     # works with the feature off too: the token is deleted here, and Google is asked to revoke only when it is configured
     revoked = await calendar_sync.disconnect(request.app.state.sb, request.app.state.calendar, user.id)
     await audit.record(request.app.state.sb, user.id, None, "professional", "calendar_disconnected", {"revoked": revoked})

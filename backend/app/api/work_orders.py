@@ -10,7 +10,7 @@ from app.models.records import EventType, SourceType, Status
 from app.models.work_order import COMPLETE_FROM, WorkOrderStatus, can_transition
 from app.schemas.work_order import CompletionSummaryIn, WorkOrderIn, WorkOrderOut, WorkOrderPatch
 from app.schemas.records import EventOut, SummaryOut
-from app.services import audit, bill
+from app.services import audit, bill, portal
 from app.services.summary import load_rows, summarize
 from app.services.supabase import Supabase, eq
 
@@ -84,6 +84,7 @@ async def complete(work_order_id: UUID, request: Request, user: AuthUser = Depen
     if not rows:
         raise AppError(409, "status_changed", "סטטוס העבודה השתנה. רעננו ונסו שוב")
     await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "work_order_completed", {"from": old.value})
+    await portal.cap_links(request.app.state.sb, user.id, work_order_id)
     return rows[0]
 
 

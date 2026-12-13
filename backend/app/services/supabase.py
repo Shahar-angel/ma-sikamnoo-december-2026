@@ -130,6 +130,14 @@ class Supabase:
         await self._send("POST", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage upload", content=chunks,
                          headers={"Content-Type": content_type, "Content-Length": str(size), "x-upsert": "false"})
 
+    async def remove(self, path: str) -> None:
+        """Delete one stored object (service key only: the bucket has no delete policy for users). Already gone (404) is fine."""
+        try:
+            await self._send("DELETE", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage delete")
+        except AppError as e:
+            if e.status != 404:
+                raise
+
     async def sign(self, path: str, seconds: int) -> str:
         out = await self._send("POST", f"{self.base}/storage/v1/object/sign/{BUCKET}/{path}", "storage sign", body={"expiresIn": seconds})
         url = out.get("signedURL") if isinstance(out, dict) else None

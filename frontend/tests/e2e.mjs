@@ -115,13 +115,17 @@ await step('login: empty submit shows linked errors, focus on the first, alert t
   has(await text('#email-err'), 'כתובת האימייל אינה תקינה', 'bad email');
 });
 
-await step('signup: short password, then success lands on the profile (first login)', async () => {
-  await go('/pages/signup.html'); await shot('signup');
-  await page.type('#email', EMAIL); await page.type('#password', '123'); await page.click('#submit');
-  has(await text('#password-err'), 'לפחות 8 תווים', 'short password'); eq((await active()).id, 'password', 'focus');
-  await type('#password', PASS);
-  await nav(() => page.click('#submit'));
-  eq(path(), '/pages/profile.html', 'path');
+await step('invite-only: no signup page; login says so; an invited account logs in, accepts the terms once, and lands on the profile (first login)', async () => {
+  eq((await fetch(base + '/pages/signup.html')).status, 404, 'no signup page');
+  await go('/pages/login.html'); eq(await text('#invite-only'), 'ההרשמה בהזמנה בלבד', 'notice'); eq(await page.$$eval('a[href*=signup]', (n) => n.length), 0, 'no signup link'); await shot('login');
+  await ctl('adduser', EMAIL + '|' + PASS + '|1|0'); // the owner invited this person (Supabase dashboard); the terms are not accepted yet
+  await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
+  await page.waitForFunction(() => location.pathname === '/pages/terms.html', { timeout: 8000 }); // the gate: nothing opens before the terms are accepted
+  eq(await text('#h1'), 'לפני שמתחילים', 'terms h1'); eq(await ctl('count', 'terms_acceptances'), '0', 'nothing recorded yet'); await shot('terms');
+  has(await page.$eval('a[href="/pages/privacy.html"]', (n) => n.textContent), 'מדיניות פרטיות', 'privacy link');
+  await nav(() => page.click('#accept'));
+  eq(await ctl('count', 'terms_acceptances'), '1', 'acceptance recorded');
+  await page.waitForFunction(() => location.pathname === '/pages/profile.html', { timeout: 8000 }); // no profile yet: home sends it to the profile form
 });
 
 await step('profile first login: welcome, validation, HTML kept as text, saves and goes home', async () => {
@@ -160,7 +164,7 @@ await step('no-scroll at 375x700 and no sideways scroll at 320 (home, profile)',
 });
 
 await step('no-scroll at 375x700 on the login pages', async () => {
-  for (const p of ['/pages/login.html', '/pages/signup.html', '/pages/forgot.html']) {
+  for (const p of ['/pages/login.html', '/pages/forgot.html']) {
     await go(p); const o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error(`${p} overflow ${JSON.stringify(o)}`);
   }
 });
@@ -212,7 +216,7 @@ await step('login by keyboard only (Tab order, typing, Enter) then home', async 
   await go('/pages/login.html');
   const order = [];
   for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|הרשמה|שכחתי סיסמה|הצהרת נגישות', 'tab order');
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
   await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
@@ -279,18 +283,11 @@ await step('sign out with an expired access token: refresh first, then logout, t
   has(calls[last], 'POST logout', 'last call'); has(calls[last - 1], 'refresh_token', 'refresh just before logout');
 });
 
-await step('signup with e-mail confirmation: message, login blocked until confirmed', async () => {
-  await ctl('autoconfirm', 0);
-  await go('/pages/signup.html'); await type('#email', 'new@example.co'); await type('#password', PASS); await page.click('#submit');
-  await waitText('#status', 'שלחנו אליכם הודעה');
+await step('an invited account whose e-mail is not confirmed cannot log in', async () => {
+  await ctl('adduser', 'new@example.co|' + PASS + '|0|1');
   await go('/pages/login.html'); await type('#email', 'new@example.co'); await type('#password', PASS); await page.click('#submit');
   await waitText('#email-err, #alert', 'האימייל עדיין לא אושר');
-  await ctl('confirm', 1); await ctl('autoconfirm', 1);
-});
-
-await step('signup with an existing e-mail: message on the e-mail field', async () => {
-  await go('/pages/signup.html'); await type('#email', EMAIL); await type('#password', PASS); await page.click('#submit');
-  await waitText('#email-err', 'כבר קיים חשבון'); eq((await active()).id, 'email', 'focus');
+  await ctl('confirm', 1);
 });
 
 await step('forgot password: same message for a known and an unknown address', async () => {
@@ -709,6 +706,20 @@ await step('voice: the shared recorder (press, press, "מתמללים"), text on
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
+await step('the first recording of a tab shows a one-line notice about the outside service, with a link to the privacy page; later ones do not', async () => {
+  await page.evaluate(() => { localStorage.setItem('__rec', '1'); sessionStorage.removeItem('ms.micNotice'); });
+  try {
+    await go('/pages/customers.html'); await page.waitForSelector('#q');
+    const mic = 'button[aria-label="הקלטה מחדש: חיפוש לקוח"]';
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'משה' } });
+    await page.click(mic); await waitText('.mic-notice', 'נשלחת לתמלול בשירות חיצוני');
+    eq(await page.$eval('.mic-notice', (n) => n.hidden), false, 'visible while recording'); eq(await page.$eval('.mic-notice a', (n) => n.getAttribute('href')), '/pages/privacy.html', 'link');
+    await page.click(mic); await waitText('.mic-state', 'נקלט'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'gone after');
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'דנה' } });
+    await page.click(mic); await waitText('.mic-state', 'מקשיב'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'not shown the second time'); await page.click(mic); await waitText('.mic-state', 'נקלט');
+  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
+});
+
 await step('microphones on the customers search box and on every profile text field (the same states); e-mail words become an address', async () => {
   await page.evaluate(() => localStorage.setItem('__rec', '1'));
   try {
@@ -725,8 +736,8 @@ await step('microphones on the customers search box and on every profile text fi
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
-await step('login and signup stay typed: no microphone, no voice button', async () => {
-  for (const p of ['/pages/login.html', '/pages/signup.html', '/pages/forgot.html']) { await go(p); eq(await page.$$eval('.mic, #mic, #voice, #say', (n) => n.length), 0, p); }
+await step('login stays typed: no microphone, no voice button', async () => {
+  for (const p of ['/pages/login.html', '/pages/forgot.html']) { await go(p); eq(await page.$$eval('.mic, #mic, #voice, #say', (n) => n.length), 0, p); }
 });
 
 await step('e-mail link: an expired link shows a clear error, the address is cleaned', async () => {
@@ -743,7 +754,7 @@ await step('e-mail link: confirmation (#access_token… and ?code=…) says "ה�
 });
 
 await step('e-mail link: recovery -> "בחרו סיסמה חדשה", validation, new password works, old does not, token never stored', async () => {
-  await page.evaluate(async () => { await fetch(window.MS_CONFIG.supabaseUrl + '/auth/v1/signup', { method: 'POST', headers: { apikey: window.MS_CONFIG.supabasePublishableKey, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'reset@example.co', password: 'old-password-1' }) }); });
+  await ctl('adduser', 'reset@example.co|old-password-1|1|1');
   const tok = await ctl('mint', 'reset@example.co');
   await goFresh(`/pages/login.html#access_token=${tok}&refresh_token=r&type=recovery&token_type=bearer&expires_in=3600`);
   await page.waitForSelector('#reset:not([hidden])'); eq(await text('#h1'), 'בחרו סיסמה חדשה', 'h1'); eq((await active()).id, 'newpw', 'focus'); eq(new URL(page.url()).hash, '', 'hash removed');
@@ -1417,6 +1428,17 @@ await step('final fixes: mobile scroll at 320 and 390 with long lists and a long
 // ---------- axe on every page and state, at 1280 / 200% / 320 ----------
 const results = [];
 const A = async (target, state) => { results.push(...await check(page, base + target, state && { name: state[0], code: state[1] })); await page.setViewport(PHONE); };
+await step('e-mail link: an invitation (type=invite) asks for a password, then the account logs in with it', async () => {
+  await ctl('adduser', 'invited@example.co|temp-password-1|1|1');
+  const tok = await ctl('mint', 'invited@example.co');
+  await goFresh(`/pages/login.html#access_token=${tok}&refresh_token=r&type=invite&token_type=bearer&expires_in=3600`);
+  await page.waitForSelector('#reset:not([hidden])'); eq(await text('#h1'), 'ברוכים הבאים: בחרו סיסמה', 'h1'); eq(new URL(page.url()).hash, '', 'hash removed'); eq((await store()).includes(tok.slice(-30)), false, 'token not stored');
+  eq(await page.$eval('#invite-only', (n) => n.hidden), true, 'the invite-only line is out of the way');
+  await type('#newpw', 'my-first-password-1'); await type('#newpw2', 'my-first-password-1'); await page.click('#reset-go'); await waitText('#status', 'הסיסמה עודכנה');
+  await type('#email', 'invited@example.co'); await type('#password', 'my-first-password-1'); await page.click('#submit');
+  await page.waitForFunction(() => location.pathname !== '/pages/login.html', { timeout: 8000 });
+});
+
 const clickAll = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const fill = (sel, v) => `{const n=document.querySelector(${JSON.stringify(sel)});n.value=${JSON.stringify(v)};}`;
 
@@ -1425,8 +1447,7 @@ await step('axe: public pages and their states', async () => {
   await A('/pages/login.html');
   await A('/pages/login.html', ['empty-submit errors', clickAll('#submit')]);
   await A('/pages/login.html', ['wrong password', fill('#email', EMAIL) + fill('#password', 'bad-bad-bad') + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
-  await A('/pages/signup.html');
-  await A('/pages/signup.html', ['errors', fill('#email', 'x') + clickAll('#submit')]);
+  await A('/pages/privacy.html');
   await A('/pages/forgot.html');
   await A('/pages/forgot.html', ['sent', fill('#email', EMAIL) + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
   await A('/pages/accessibility.html');
@@ -1510,8 +1531,9 @@ await step('axe: signed-in pages and states', async () => {
   await A('/pages/home.html'); await A('/pages/profile.html');
   rules.abortApi = false;
   // first login (no profile yet)
-  await page.evaluate(() => sessionStorage.clear()); await go('/pages/signup.html');
+  await page.evaluate(() => sessionStorage.clear()); await ctl('adduser', 'fresh@example.co|' + PASS + '|1|0'); await go('/pages/login.html');
   await type('#email', 'fresh@example.co'); await type('#password', PASS); await nav(() => page.click('#submit'));
+  await A('/pages/terms.html'); await nav(() => page.click('#accept'));
   await A('/pages/profile.html');
 });
 

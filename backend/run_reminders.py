@@ -28,7 +28,8 @@ async def run(settings: Settings, transport: httpx.AsyncBaseTransport | None = N
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    from app.core import logs
+    logs.setup()
     logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines carry full request URLs
     try:
         settings = Settings.from_env()

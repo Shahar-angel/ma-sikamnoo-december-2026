@@ -17,14 +17,12 @@ export const sessionEmail = () => load()?.email || "";
 
 const AUTH_MSG = {
   invalid_credentials: "האימייל או הסיסמה שגויים",
-  user_already_exists: "כבר קיים חשבון עם האימייל הזה. אפשר להיכנס במקום להירשם",
-  email_exists: "כבר קיים חשבון עם האימייל הזה. אפשר להיכנס במקום להירשם",
   weak_password: "הסיסמה חלשה מדי. בחרו סיסמה ארוכה יותר, עם אותיות ומספרים",
   email_not_confirmed: "האימייל עדיין לא אושר. בדקו את תיבת הדואר ולחצו על הקישור",
   over_email_send_rate_limit: "נשלחו יותר מדי הודעות. נסו שוב בעוד כמה דקות",
   over_request_rate_limit: "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות",
   email_address_invalid: "כתובת האימייל אינה תקינה",
-  signup_disabled: "ההרשמה סגורה כרגע",
+  signup_disabled: "ההרשמה בהזמנה בלבד",
   same_password: "הסיסמה החדשה זהה לישנה. בחרו סיסמה אחרת",
   bad_jwt: "הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש",
   no_authorization: "הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש",
@@ -49,14 +47,7 @@ export async function signIn(email, password) {
   store(await call("token", { query: "?grant_type=password", body: { email, password } }), email);
 }
 
-// -> "signed-in" when the project signs people in at once, "confirm" when an e-mail must be confirmed first.
-export async function signUp(email, password) {
-  const d = await call("signup", { body: { email, password } });
-  if (d && d.access_token) { store(d, email); return "signed-in"; }
-  return "confirm";
-}
-
-// The recovery link's session sets the new password. The token is used once and never stored.
+// The recovery (or invitation) link's session sets the new password. The token is used once and never stored.
 export const setPassword = (token, password) => call("user", { method: "PUT", token, body: { password } }).then(() => undefined);
 
 export const recover = (email) => call("recover", { body: { email } }).then(() => undefined);

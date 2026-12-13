@@ -21,7 +21,7 @@ def fixed(monkeypatch):
 
 
 def writes(fake, n):
-    return {e[1] for e in fake.log[n:] if e[0] != "GET" and e[1] != "rpc/search_customers"}  # the search is a read, run as the user
+    return {e[1] for e in fake.log[n:] if e[0] != "GET" and e[1] not in ("rpc/search_customers", "rpc/usage_hit")}  # the search is a read, run as the user
 
 
 def test_shared_voice_story_offline(client, fake):

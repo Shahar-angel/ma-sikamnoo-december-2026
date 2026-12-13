@@ -1,5 +1,5 @@
-// login.html, signup.html and forgot.html: one small module, chosen by <body data-page>.
-import { recover, setPassword, signIn, signUp, nextUrl } from "./auth.js";
+// login.html and forgot.html (there is no public signup: professionals are invited, and the invitation e-mail lands on login.html like a password reset): one small module, chosen by <body data-page>.
+import { recover, setPassword, signIn, nextUrl } from "./auth.js";
 import { $, announce, clearAnnounce, showErrors } from "./dom.js";
 
 const page = document.body.dataset.page;
@@ -19,14 +19,15 @@ if (page === "login") {
     const failed = h.get("error_code") || h.get("error") || s.get("error_code") || s.get("error"), token = h.get("access_token"), type = h.get("type");
     history.replaceState(null, "", location.pathname + keep);
     if (failed) announce("הקישור פג תוקף או כבר נוצל. אפשר לבקש קישור חדש דרך \"שכחתי סיסמה\".", { error: true });
-    else if (token && type === "recovery") { recoveryToken = token; showReset(); }
+    else if (token && (type === "recovery" || type === "invite")) { recoveryToken = token; showReset(type === "invite"); }
     else announce("✓ האימייל אושר, אפשר להיכנס.");
   }
 }
 
-function showReset() {
-  $("#form").hidden = true; $("#links").hidden = true; $("#reset").hidden = false;
-  $("#h1").textContent = "בחרו סיסמה חדשה"; document.title = "בחרו סיסמה חדשה – מה סיכמנו";
+function showReset(invited = false) {
+  $("#form").hidden = true; $("#links").hidden = true; $("#invite-only").hidden = true; $("#reset").hidden = false;
+  const title = invited ? "ברוכים הבאים: בחרו סיסמה" : "בחרו סיסמה חדשה";
+  $("#h1").textContent = title; document.title = `${title} – מה סיכמנו`;
   $("#newpw").focus();
 }
 
@@ -44,14 +45,14 @@ $("#reset")?.addEventListener("submit", async (ev) => {
   try {
     await setPassword(recoveryToken, a.value);
     recoveryToken = null; a.value = ""; b.value = "";
-    $("#reset").hidden = true; $("#form").hidden = false; $("#links").hidden = false;
+    $("#reset").hidden = true; $("#form").hidden = false; $("#links").hidden = false; $("#invite-only").hidden = false;
     $("#h1").textContent = "כניסה"; document.title = "כניסה – מה סיכמנו";
     announce("✓ הסיסמה עודכנה. אפשר להיכנס עם הסיסמה החדשה."); email.focus();
   } catch (e) {
     if (e.code === "same_password" || e.code === "weak_password") showErrors([a, b], [{ input: a, message: e.message }]);
     else {
       announce(e.message, { error: true });
-      if (!e.retry) { recoveryToken = null; $("#reset").hidden = true; $("#form").hidden = false; $("#links").hidden = false; $("#h1").textContent = "כניסה"; } // an expired link cannot be retried
+      if (!e.retry) { recoveryToken = null; $("#reset").hidden = true; $("#form").hidden = false; $("#links").hidden = false; $("#invite-only").hidden = false; $("#h1").textContent = "כניסה"; } // an expired link cannot be retried
     }
   } finally { busy = false; $("#reset-go").removeAttribute("aria-disabled"); }
 });
@@ -62,7 +63,6 @@ function validate(values) {
   else if (!EMAIL_RE.test(values.email.trim())) errors.push(["email", "כתובת האימייל אינה תקינה. למשל: name@example.com"]);
   if (values.password !== undefined) {
     if (!values.password) errors.push(["password", "יש להזין סיסמה"]);
-    else if (page === "signup" && values.password.length < 8) errors.push(["password", "הסיסמה צריכה להיות לפחות 8 תווים"]);
   }
   return errors;
 }
@@ -77,20 +77,16 @@ form?.addEventListener("submit", async (ev) => {
   if (errors.length) return;
   busy = true;
   submit.setAttribute("aria-disabled", "true");
-  announce(page === "login" ? "מתבצעת כניסה…" : page === "signup" ? "מתבצעת הרשמה…" : "שולחים…");
+  announce(page === "login" ? "מתבצעת כניסה…" : "שולחים…");
   try {
     const mail = email.value.trim();
     if (page === "login") { await signIn(mail, password.value); location.replace(nextUrl() || "/pages/home.html"); return; }
-    if (page === "signup") {
-      if ((await signUp(mail, password.value)) === "signed-in") { location.replace("/pages/profile.html"); return; }
-      password.value = "";
-      announce("✓ שלחנו אליכם הודעה לאישור האימייל. אחרי האישור אפשר להיכנס.");
-    } else {
+    if (page === "forgot") {
       await recover(mail);
       announce("✓ אם קיים חשבון עם האימייל הזה, נשלח אליו קישור לאיפוס הסיסמה.");
     }
   } catch (e) {
-    const target = e.retry ? null : page === "login" && e.code === "invalid_credentials" ? password : e.code?.includes("email") || e.code === "user_already_exists" ? email : page === "signup" && e.code === "weak_password" ? password : null;
+    const target = e.retry ? null : page === "login" && e.code === "invalid_credentials" ? password : e.code?.includes("email") ? email : null;
     if (target) showErrors(inputs, [{ input: target, message: e.message }]); else announce(e.message, { error: true });
     if (page === "login" && target === password) password.select();
   } finally { busy = false; submit.removeAttribute("aria-disabled"); }

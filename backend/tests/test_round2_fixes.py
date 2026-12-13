@@ -76,7 +76,7 @@ def test_guard_swallows_error_even_when_close_fails():
 
 def test_deployment_start_command():
     text = (pathlib.Path(__file__).parents[2] / "docs" / "DEPLOYMENT.md").read_text(encoding="utf-8")
-    assert "uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT" in text
+    assert "python serve.py" in text and "$PORT" in text  # one service, started by serve.py (the Dockerfile CMD)
     assert "app.main:app" not in text
 
 

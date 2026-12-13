@@ -62,7 +62,7 @@ def test_request_settings_follow_the_spec():
     sys_ = c.get("system") or c.get("instructions")
     assert sys_.index("Never invent") < sys_.index("2026-12-05 12:30")
     fmt = c["text"]["format"]
-    assert c["model"] == "gpt-5-nano" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
+    assert c["model"] == "gpt-5-mini" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
     g = Fake(GOOD)
     run(g, model="gpt-4.1-nano")
     assert "reasoning" not in g.calls[0]  # a non-reasoning model takes no effort
@@ -148,7 +148,7 @@ def test_engine_selection_and_settings(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "p")
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    assert Settings.from_env().openai_model == "gpt-5-nano"
+    assert Settings.from_env().openai_model == "gpt-5-mini"
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1-nano")
     assert Settings.from_env().openai_model == "gpt-4.1-nano"
     monkeypatch.setenv("OPENAI_MODEL", "x y")

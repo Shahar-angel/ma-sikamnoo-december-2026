@@ -66,7 +66,7 @@ Python + FastAPI. חוזה: [API_SPEC](../docs/API_SPEC.md), אבטחה: [ARCHIT
 ## פתיחה עם מודל שפה (סבב 3)
 
 - `app/agents/extract.py`: ללא ספק. ההנחיה, הסכמה, האימות בשרת והחזרה למפענח הכללי (`LLMEngine`). ספק חדש = קובץ מתאם נוסף עם `_make` ו-`_call`.
-- `app/agents/openai_engine.py`: `OpenAIEngine` (`AI_ENGINE=openai`, SDK `openai` 3.65.0, `responses.create` עם `json_schema` ו-`strict: true`, `max_output_tokens` 1500, `reasoning.effort=minimal` למודלי חשיבה, `timeout=15`, `max_retries=1`). רק ל-`propose_work_order`; כל משימה אחרת נשארת על ה-mock. `OPENAI_API_KEY`, `OPENAI_MODEL` (שם מודל תקין, ברירת מחדל `gpt-5-nano`, הזול ברשימת ה-SDK).
+- `app/agents/openai_engine.py`: `OpenAIEngine` (`AI_ENGINE=openai`, SDK `openai` 3.65.0, `responses.create` עם `json_schema` ו-`strict: true`, `max_output_tokens` 1500, `reasoning.effort=minimal` למודלי חשיבה, `timeout=15`, `max_retries=1`). לשבע משימות: `propose_work_order`, `visit`, `estimate`, `lookup`, `change`, `reschedule`, `completion` (`LLMEngine.run` ב-`extract.py`); כל משימה אחרת (ניתוח, בדיקת הרשאה, טיוטות) נשארת על ה-mock. `OPENAI_API_KEY`, `OPENAI_MODEL` (שם מודל תקין, ברירת מחדל `gpt-5-mini`). כל משימה שולחת למודל רק את הטקסט החופשי שנאמר או הוקלד (ובהערכה ובתוספת גם את התשובות הקודמות שבאותה שיחה) ואת התאריך והשעה בישראל; בלי מזהים, בלי סכומים מהמסד ובלי פרטי לקוח שלא נאמרו.
 - כל שדה עובר המרה ואימות בשרת. כל כשל: המפענח הכללי עונה עם `ai_fallback: true`. תאריך ושעה של עכשיו (Asia/Jerusalem) בסוף ההנחיה, אחרי החלק הקבוע. לוג: סוג השגיאה בלבד.
 - `tests/live/eval_opening.py`: הערכה מול המנוע האמיתי שב-`AI_ENGINE` (עולה כסף, בהרשאת בעל המוצר בכל ריצה; מדלג בלי המפתח שלו).
 - `POST /ai/transcribe-audio` (תמלול OpenAI, `OPENAI_STT_MODEL`, 503 `stt_unavailable` בלי מפתח; לא נרשם תוכן): ראו [API_SPEC](../docs/API_SPEC.md).
@@ -76,3 +76,14 @@ Python + FastAPI. חוזה: [API_SPEC](../docs/API_SPEC.md), אבטחה: [ARCHIT
 ## עדכון 12.12.2026
 
 פרופיל: `diagnosis_enabled`. STT: מודל ארוך, תקרות יומיות ומקביליות (`services/stt.py`). חילוץ פתיחה: עלות ביקור אבחון נשמרת רק אם נאמרה במפורש (`fee_supported`). טקסטים של תזכורות ויומן: "ביקור אבחון" / "ביקור לעבודה".
+
+
+## סבב Grok 2 (13.12.2026)
+- **הגבלות קצב (G-11, G-12):** `serve.py` לא נותן ל-uvicorn לסמוך על `X-Forwarded-For` (`proxy_headers=False`); `client_ip()` לוקח את הערך הימני ביותר (`TRUST_PROXY`, ב-`serve.py` ברירת מחדל `true`). טבלאות נפרדות לכתובת IP, למשתמש (`user_limiter`) ולאסימון פורטל (`token_limiter`), כך שתנועה אנונימית לא מוחקת מונים של משתמשים. מכסות יומיות במסד (`usage_hit`, יום ישראלי): 200 קריאות מודל למשתמש ו-2000 לכולם, 60 תמלולים למשתמש ו-2000 לכולם. תמלול שנדחה ב-503 לא מחייב מכסה. אין מפתח שירות או שהמסד לא עונה: המכסות בזיכרון ממשיכות להגן.
+- **לוגים (G-16):** `app/core/logs.py`, שורת JSON לכל רישום ב-stdout (רמה והודעה בלבד, בלי traceback), ברמת INFO, בשרת ובמשימות המתוזמנות.
+- **פורטל (G-28):** `GET /portal` לא מחזיר טלפון של לקוח (הוא נשאר בתוך `view_hash`); קישור נחתך ל-14 יום אחרי סיום העבודה (גם קישור חדש לעבודה שהסתיימה); `last_used_at` נכתב לכל היותר פעם בדקה.
+- **תנאים ופרטיות (G-02):** `GET/POST /terms` (`app/api/terms.py`), גרסה בקבוע `VERSION`, רישום בטבלה `terms_acceptances` דרך `accept_terms`. מסכי בעל המקצוע בודקים זאת.
+- **מחיקה (G-03):** `anonymise_customer(owner, customer)` (service_role בלבד) ו-`run_purge.py` למחיקת הקלטות ותמונות ישנות מהאחסון; כבוי עד שמוגדר `RETENTION_FILES_DAYS`.
+- **הגדרות אתר (G-09):** `A11Y_COORDINATOR_NAME/EMAIL/PHONE`, `A11Y_AUDIT_DATE`, `A11Y_UPDATED_DATE`, `A11Y_RESPONSE_DAYS` (14), `OPERATOR_NAME`, `OPERATOR_EMAIL` מוגשים ב-`/config.js` (`site`). `ENV=production` עם חסר: `serve.py` מסרב לעלות ומדפיס שמות בלבד.
+- **כותרות (G-27):** `Strict-Transport-Security` ו-`Permissions-Policy` מ-`mount_frontend`.
+- **תלויות (G-15):** `requirements.in` (נעוצות) ו-`requirements.txt` עם hashes (`pip-compile --generate-hashes`), `requirements-dev.in` ו-`requirements-dev.txt`; ה-image מתקין עם `--require-hashes`.
