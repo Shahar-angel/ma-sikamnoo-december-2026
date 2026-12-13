@@ -4,7 +4,7 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
-import { boot, q, row, bdi } from "./ui.js";
+import { APPT_KIND, boot, grp, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
 import { sendWa, waLinkNode, waOption } from "./visit.js";
 import { base, step } from "./steps.js";
@@ -32,7 +32,7 @@ const fixBtn = () => { // back to the card: nothing was saved yet (the browser's
 // the sentence and the card, drawn again from the draft (what was typed and what was edited stays)
 const sayScreen = () => { if (created) return toJob(); $("#h1").textContent = "פתיחת עבודה"; talk(content, proposeFlow(forcedId ? { customer: draft.matches?.[0] } : {}), { text: draft.prefill.description || "" }); };
 const toData = (dr) => ({ customer_name: { value: dr.prefill.customer_name }, customer_phone: { value: dr.prefill.customer_phone }, address: { value: dr.prefill.address }, title: { value: dr.prefill.title },
-  description: { value: dr.prefill.description || "" }, internal_note: dr.prefill.internal_note || null, items: dr.prefill.items || [], add_vat: !!dr.prefill.add_vat, add_vat_source: "original", diagnosis: dr.diagnosis, work: dr.work,
+  description: { value: dr.prefill.description || "" }, internal_note: dr.prefill.internal_note || null, items: dr.prefill.items || [], add_vat: !!dr.prefill.add_vat, add_vat_source: dr.prefill.add_vat_source || "ai_inference", diagnosis: dr.diagnosis, work: dr.work,
   visit_kind: null, engine: "ai", ai_fallback: false, unsure_note: null });
 function cardScreen() {
   if (created) return toJob();
@@ -61,23 +61,23 @@ function said(p) {
   const rows = [row("בעיה", p.title || "לא נאמר")];
   if (p.address) rows.push(row("כתובת", p.address));
   if (p.internal_note) rows.push(row("הערה פנימית", p.internal_note));
-  for (const i of p.items || []) rows.push(row(`${KINDS[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
+  for (const i of p.items || []) rows.push(row(`${KINDS[i.kind] || i.kind}: ${i.description}`, bdi(`₪${grp(i.amount)}`)));
   if ((p.items || []).length) rows.push(row("מע\"מ", p.add_vat ? "יתווסף" : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
-  if (draft.work) rows.push(row("ביקור לעבודה", bdi(draft.work.local)));
-  if (draft.diagnosis) rows.push(row("ביקור אבחון", bdi(draft.diagnosis.local)));
+  if (draft.work) rows.push(row(APPT_KIND.work, bdi(draft.work.local)));
+  if (draft.diagnosis) rows.push(row(APPT_KIND.diagnosis, bdi(draft.diagnosis.local)));
   return el("ul", { class: "receipt" }, ...rows);
 }
 
 function step1() {
   if (created) return toJob();
-  const p = draft.prefill, matches = draft.matches || [];
+  const p = draft.prefill, matches = draft.matches || [], w0 = draft.who || {}; // w0: what was typed and chosen here before going forward (back must not lose it)
   const extra = []; // customers found by the search box
   const err = el("span", { class: "error", id: "who-err" });
   const fs = el("fieldset", { class: "choices", "aria-describedby": "who-err" }, el("legend", {}, "מי הלקוח?"));
   const form = el("form", { class: "form", novalidate: true, method: "post" });
-  const name = el("input", { id: "c-name", name: "name", type: "text", maxlength: 120, autocomplete: "off", value: p.customer_name || "" });
-  const phone = el("input", { id: "c-phone", name: "phone", type: "tel", dir: "ltr", maxlength: 30, inputmode: "tel", autocomplete: "off", value: p.customer_phone || "" });
-  const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: p.address || "" });
+  const name = el("input", { id: "c-name", name: "name", type: "text", maxlength: 120, autocomplete: "off", value: w0.name ?? (p.customer_name || "") });
+  const phone = el("input", { id: "c-phone", name: "phone", type: "tel", dir: "ltr", maxlength: 30, inputmode: "tel", autocomplete: "off", value: w0.phone ?? (p.customer_phone || "") });
+  const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: w0.addr ?? (p.address || "") });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
   const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"));
   const search = el("input", { id: "c-search", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "c-search-hint" });
@@ -90,9 +90,16 @@ function step1() {
   fs.append(newOpt, err);
   for (const m of matches) add(m);
   fs.addEventListener("change", () => { fresh.hidden = fs.querySelector("input:checked")?.value !== "new"; });
+  const back = w0.pick && [...fs.querySelectorAll("input")].find((i) => i.value === w0.pick);
+  if (back) { back.checked = true; fresh.hidden = back.value !== "new"; }
   const go = el("button", { type: "submit", class: "btn primary block", id: "go1" }, "המשך");
   const dupBox = el("div", { id: "dup-box" });
   form.append(fs, fresh, finder, dupBox, go);
+  const keep = () => { // the choice and the typed fields survive a step back (UX.md)
+    draft = { ...draft, who: { pick: fs.querySelector("input:checked")?.value || null, name: name.value, phone: phone.value, addr: addr.value } };
+    try { sessionStorage.setItem("ms.open", JSON.stringify(draft)); } catch { /* only a convenience */ }
+  };
+  form.addEventListener("input", keep); form.addEventListener("change", keep);
   const twins = matches.filter((m) => same(m.full_name, p.customer_name)); // the sentence names a customer that already exists: ask BEFORE anything is created
   if (twins.length) {
     const yes = twins.map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `same-${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}${c.address ? `, ${c.address}` : ""}`); b.addEventListener("click", () => go2({ id: c.id, label: c.full_name })); return b; });
@@ -157,7 +164,7 @@ function step1() {
 function step2(who) {
   if (created) return toJob();
   const d = draft.diagnosis, w = draft.work, p = draft.prefill, v = d || w;
-  const visitRow = v ? el("p", {}, d ? `ביקור אבחון: ${d.local}${d.net_amount ? `, בתשלום ₪${d.net_amount}${d.add_vat ? " + מע\"מ" : ""}` : ", בלי תשלום"}` : `ביקור לעבודה: ${w.local}`)
+  const visitRow = v ? el("p", {}, d ? `${APPT_KIND.diagnosis}: ${d.local}${d.net_amount ? `, בתשלום ₪${grp(d.net_amount)}${d.add_vat ? " + מע\"מ" : ""}` : ", בלי תשלום"}` : `${APPT_KIND.work}: ${w.local}`)
     : el("p", { class: "warn" }, "לא נקבע מועד לביקור");
   const phone = who.fresh?.phone || "";
   const hasEst = (p.items || []).length > 0, can = !!v || (hasEst && !d); // with no diagnosis the estimate goes out with the opening message

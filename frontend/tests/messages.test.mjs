@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fullText, msgAddition, msgCompletion, msgEstimate, msgOpened, msgReschedule, msgStarted, msgVisit, wrapText } from "../js/messages.js";
+import { LABEL, VISIT_KIND, grp, fullText, msgAddition, msgCompletion, msgEstimate, msgOpened, msgReschedule, msgStarted, msgVisit, wrapText } from "../js/messages.js";
 
 const prof = { full_name: "יוסי בדוי", business_name: "אינסטלציה בדויה", phone: "050-000-0000" };
 const URL = "https://example.test/portal.html#abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
@@ -57,4 +57,12 @@ assert.ok(!msgVisit({ kind: "diagnosis", starts_at: at })(prof).body.includes("�
 assert.ok(!msgVisit({ kind: "work", starts_at: at, fee_total: "118.00" })(prof).body.includes("עלות"), "a work visit never carries a diagnosis fee");
 assert.ok(msgReschedule({ kind: "work", oldAt: at, newAt: at2 })(prof).body.includes("שינינו את מועד הביקור לעבודה"));
 assert.ok(msgOpened({ title: "נזילה", visit: { kind: "diagnosis", starts_at: at, fee_total: "59.00", add_vat: false } })(prof).body.includes("עלות הביקור: ₪59"));
+// G-24: an opening with an estimate and no visit asks the customer to approve, not to answer a visit
+assert.equal(msgOpened({ title: "נזילה", items: [{ kind: "labor", description: "עבודה", amount: "300.00" }], total: "300.00" })(prof).label, LABEL.approve);
+assert.equal(msgOpened({ title: "נזילה", visit: { kind: "diagnosis", starts_at: at } })(prof).label, LABEL.visit);
+// G-01: thousands are grouped, in the screens and in the messages
+assert.deepEqual(["12360.00", "1234567", "999", "-1500.5", "0.00", "1000"].map(grp), ["12,360.00", "1,234,567", "999", "-1,500.5", "0.00", "1,000"]);
+assert.ok(msgEstimate({ items: [{ kind: "labor", description: "עבודה", amount: "10000.00" }], total: "12360.00", total_amount: "12360.00" })(prof).body.includes("₪12,360"));
+// G-33: one wording for the two visits
+assert.deepEqual(VISIT_KIND, { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" });
 console.log("messages.test: passed");

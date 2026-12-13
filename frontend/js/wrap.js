@@ -3,7 +3,14 @@
 import { api } from "./api.js";
 
 let profile = null, pending = null;
-export const loadProfile = () => (pending ||= api("/profile").then((p) => (profile = p), () => null)); // 404 (no profile yet) or offline: no details, no VAT default
+const KEY = "ms.switches"; // the last known switches: a failed fetch must not flip "ביקורי אבחון" back on (the server enforces it too)
+const remember = (p) => { try { sessionStorage.setItem(KEY, JSON.stringify({ vat_mode: p.vat_mode, diagnosis_enabled: p.diagnosis_enabled })); } catch { /* only a convenience */ } };
+export const loadProfile = () => (pending ||= api("/profile").then((p) => { remember(p); return (profile = p); }, (e) => {
+  if (e.status === 404) return (profile = null); // no profile yet: the defaults
+  pending = null; // offline or a server error: try again next time, and keep what was last known
+  try { profile ||= JSON.parse(sessionStorage.getItem(KEY)); } catch { /* none */ }
+  return profile;
+}));
 export const vatMode = () => profile?.vat_mode || "add";
 export const diagOn = () => profile?.diagnosis_enabled !== false; // the profile switch "ביקורי אבחון": on unless it was turned off (no profile yet: on)
 

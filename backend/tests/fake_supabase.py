@@ -542,7 +542,7 @@ class FakeSupabase:
         row.update({"source_reference": None, "visibility": "customer", "created_by": None, "corrects_event_id": None, **row})
         if row["event_type"] not in EVENT_TYPES or row["source_type"] not in SOURCES or not row["description"].strip():
             raise Err(400, "23514")
-        if row["visibility"] not in ("customer", "internal") or (row["visibility"] == "internal" and row["event_type"] != "system"):
+        if row["visibility"] not in ("customer", "internal") or (row["visibility"] == "internal" and row["event_type"] not in ("system", "file")):
             raise Err(400, "23514")
         if (row["event_type"] == "correction") != (row["corrects_event_id"] is not None):
             raise Err(400, "23514")

@@ -3,7 +3,7 @@
 // Nothing is saved before "נכון": a proposal is an ai_tasks row; the real routes run only inside `done`.
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
-import { fmtD, fmtDT, row, bdi, q, APPT_KIND } from "./ui.js";
+import { fmtD, fmtDT, grp, row, bdi, q, APPT_KIND } from "./ui.js";
 import { routeText } from "./route.js";
 import { openForm } from "./openform.js";
 import { diagOn, loadProfile } from "./wrap.js";
@@ -97,7 +97,8 @@ function proposal(box, cfg, task, said) {
   const yes = el("button", { type: "button", class: "btn", id: "yes" }, "נכון");
   const fix = el("button", { type: "button", class: "btn", id: "fix" }, "לתקן");
   const card = el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" },
-    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)), fs, el("div", { class: "choice" }, yes, fix));
+    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
+    !form && task.result.engine === "rules" ? el("p", { class: "warn", id: "ai-fallback" }, "הובן בכללים (הבינה המלאכותית לא זמינה)") : null, fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
   base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
   const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
@@ -157,9 +158,9 @@ export function proposeFlow(extra = {}) {
     describe(task) {
       const d = task.result.data, none = "לא נאמר", rows = [row("לקוח", d.customer_name.value || none), row("טלפון", d.customer_phone.value ? bdi(d.customer_phone.value) : none),
         row("כתובת", d.address.value || none), row("בעיה", d.title.value || none)];
-      if (d.diagnosis) rows.push(row("ביקור אבחון", bdi(d.diagnosis.local)), row("עלות הביקור", d.diagnosis.net_amount ? bdi(`₪${d.diagnosis.net_amount}${d.diagnosis.add_vat ? " + מע\"מ" : ""}`) : "בלי תשלום"));
-      if (d.work) rows.push(row("ביקור לעבודה", bdi(d.work.local)));
-      for (const i of d.items) rows.push(row(`${KIND_LABEL[i.kind] || i.kind}: ${i.description}`, bdi(`₪${i.amount}`)));
+      if (d.diagnosis) rows.push(row(APPT_KIND.diagnosis, bdi(d.diagnosis.local)), row("עלות הביקור", d.diagnosis.net_amount ? bdi(`₪${grp(d.diagnosis.net_amount)}${d.diagnosis.add_vat ? " + מע\"מ" : ""}`) : "בלי תשלום"));
+      if (d.work) rows.push(row(APPT_KIND.work, bdi(d.work.local)));
+      for (const i of d.items) rows.push(row(`${KIND_LABEL[i.kind] || i.kind}: ${i.description}`, bdi(`₪${grp(i.amount)}`)));
       if (d.items.length) rows.push(row("מע\"מ", d.add_vat ? (d.add_vat_source === "original" ? "יתווסף" : "יתווסף (לא נאמר, בדקו)") : "לא יתווסף"), row("הצעת מחיר", "טיוטה, עוד לא אושרה על ידי הלקוח"));
       return rows;
     },
@@ -178,7 +179,7 @@ export function visitFlow(extra = {}) {
     ask: async (t) => { await loadProfile(); return post("/ai/propose-visit", { text: t }); },
     describe(task) {
       const d = task.result.data;
-      return [row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query), row("סוג", d.kind === "diagnosis" && diagOn() ? "ביקור אבחון" : "ביקור"), row("מועד", bdi(d.local))];
+      return [row("לקוח", d.candidates.length === 1 ? `${d.candidates[0].full_name}, ${d.candidates[0].address}` : d.query), row("סוג", APPT_KIND[d.kind === "diagnosis" && diagOn() ? "diagnosis" : "work"]), row("מועד", bdi(d.local))];
     },
     candidates: (task) => task.result.data.candidates.map((c) => ({ id: c.id, label: c.full_name, sub: c.address })),
     async done(task, out) {

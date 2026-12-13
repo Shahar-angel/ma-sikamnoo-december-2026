@@ -38,7 +38,7 @@ export function attachMic(btn, onText, { long = false } = {}) {
     const spin = document.createElement("span"); spin.className = "mic-spin"; spin.setAttribute("aria-hidden", "true");
     const time = document.createElement("span"); time.className = "mic-time"; time.setAttribute("aria-hidden", "true");
     const msg = document.createElement("span"); msg.className = "mic-msg";
-    status = document.createElement("span"); status.className = "mic-state"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.hidden = true;
+    status = document.createElement("span"); status.className = "mic-state sr-only"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); // never hidden: a live region that is created hidden may not announce
     status.append(bars, spin, time, msg);
     (btn.closest(".field") || btn.parentNode).append(status);
     return status;
@@ -47,10 +47,10 @@ export function attachMic(btn, onText, { long = false } = {}) {
   function show(state, text = "") {
     clearTimeout(hide);
     const s = ui();
-    s.hidden = state === "idle"; s.dataset.state = state;
+    s.classList.toggle("sr-only", state === "idle"); s.dataset.state = state; // only the text changes: the region stays in the page
     s.querySelector(".mic-msg").textContent = text;
     btn.classList.toggle("rec", state === "listening");
-    btn.toggleAttribute("disabled", state === "processing");
+    if (state === "processing") btn.setAttribute("aria-disabled", "true"); else btn.removeAttribute("aria-disabled"); // not "disabled": the focused button keeps its focus (busy guards the click)
     if (state === "listening") btn.setAttribute("aria-pressed", "true"); else btn.removeAttribute("aria-pressed"); // the name stays; aria-pressed says it is recording
     if (state === "processing") btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
     if (state === "captured") hide = setTimeout(() => show("idle"), 3500);
@@ -102,7 +102,7 @@ export function attachMic(btn, onText, { long = false } = {}) {
 
   async function viaServer() {
     show("processing", "מכינים את המיקרופון…");
-    btn.removeAttribute("disabled"); // a pending permission prompt is not "processing": the button stays pressable
+    btn.removeAttribute("aria-disabled"); // a pending permission prompt is not "processing": the button stays pressable
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia(AUDIO); }
     catch (e) { fail(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? DENIED : FAIL); return; }
@@ -138,6 +138,8 @@ export function attachMic(btn, onText, { long = false } = {}) {
     timer = setTimeout(() => { announce("הגעתם לזמן המקסימלי. ההקלטה נשלחת"); stop?.(); }, max);
   }
 
+  if (btn.parentNode) ui(); // the live region exists before the first message, so it is announced: now, or (a button not in the page yet) when the user reaches it
+  else for (const ev of ["focus", "pointerdown"]) btn.addEventListener(ev, ui, { once: true });
   btn.addEventListener("click", () => {
     if (stop) { stop(); return; }
     if (busy) return;

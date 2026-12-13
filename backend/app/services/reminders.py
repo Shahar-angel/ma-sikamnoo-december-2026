@@ -6,8 +6,9 @@ import logging
 import re
 import unicodedata
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime
 
+from app.agents.hebrew import to_local
 from app.core.errors import AppError
 from app.services import messaging
 from app.services.wrap import opening
@@ -37,13 +38,8 @@ def clean(value, limit: int = 60) -> str:
 
 
 def local_text(value: datetime) -> str:
-    """DD.MM.YYYY HH:MM in Israel, as the database prints it. shortcut: the clock-change rule (Friday before the last Sunday of
-    March 02:00 to the last Sunday of October 02:00) instead of tz data, which this host does not ship; revisit if the law changes."""
-    d = value.astimezone(timezone.utc)
-    last_sunday = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
-    start = datetime.combine(last_sunday(3) - timedelta(days=2), time(0, 0), timezone.utc)
-    end = datetime.combine(last_sunday(10), time(0, 0), timezone.utc) - timedelta(hours=1)
-    return (d + timedelta(hours=3 if start <= d < end else 2)).strftime("%d.%m.%Y %H:%M")
+    """DD.MM.YYYY HH:MM in Israel, as the database prints it (the one zone helper, agents/hebrew.py)."""
+    return to_local(value).strftime("%d.%m.%Y %H:%M")
 
 
 def when(local_starts_at: str) -> str:

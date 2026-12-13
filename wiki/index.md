@@ -24,4 +24,6 @@
 - `docs/guide.html` – מדריך פשוט לבעל המקצוע (מתעדכן בכל שינוי מסכים; הוק `memory-check.mjs` אוכף)
 - `README.md` – חלקים מתעדכנים אוטומטית (התקדמות, מספרים, פעולות אחרונות) דרך `.githooks/update-readme.mjs`
 
+עדכון 13.12.2026: תיקוני Grok סבב 1 בענף `feature/grok-fixes-1` (25 ממצאים; מיגרציה ממתינה ל-DEV), ראו [[log]], [[database]], [[accessibility]]. הצהרת "כל הבדיקות עוברות" מ-12.12 נכונה רק ב-Windows.
+
 עדכון 12.12.2026: מתג ביקורי אבחון, 4/5 שלבים ושלב אחד בכל פעם: ראו [[decisions]], [[security]], [[accessibility]] וה-log.

@@ -420,7 +420,8 @@ def parse(text: str, now: datetime | None) -> dict:
     cands = []
     for li, ts in enumerate(T):
         for s, e in _clauses(ts, used[li]):
-            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and (heb(t) or t.isdigit()) and t not in LABELS]
+            corr = {k for k, t in enumerate(ts) if t in ("רגע", "סליחה") or t == "לא" and ts[k + 1:k + 2] == ["רגע"]}  # a self-correction marker is not part of the problem
+            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and k not in corr and (heb(t) or t.isdigit()) and t not in LABELS]
             while w and (w[0] in REPORT or w[0] in ("על", "ש", "את")):
                 w.pop(0)
             if w and any(heb(t) for t in w):

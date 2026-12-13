@@ -22,7 +22,7 @@ def build_router(max_file: int) -> APIRouter:
     router = APIRouter(tags=["attachments"])
 
     @router.post("/work-orders/{work_order_id}/attachments", status_code=201, max_body_size=max_file + files.FRAMING)
-    async def upload(work_order_id: UUID, file: UploadFile, event_id: UUID | None = Form(None),
+    async def upload(work_order_id: UUID, file: UploadFile, event_id: UUID | None = Form(None), show_to_customer: bool = Form(False),
                      user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
         await get_work_order(sb, work_order_id)
         if event_id and not await sb.select("work_events", {"id": eq(event_id), "work_order_id": eq(work_order_id)}):
@@ -43,9 +43,10 @@ def build_router(max_file: int) -> APIRouter:
 
         await sb.upload(path, mime, file.size, chunks())  # the user's JWT; insert only, no upsert
         try:
-            if not event_id:  # a file without an event would be invisible to the customer: give it a customer-visible one
+            if not event_id:  # a file needs an event; it is INTERNAL unless the professional chose to show it (the portal lists only files of customer events)
                 event_id = UUID((await sb.insert("work_events", {
                     "owner_id": str(user.id), "work_order_id": str(work_order_id), "event_type": EventType.file.value,
+                    "visibility": "customer" if show_to_customer else "internal",
                     "description": f"הועלה קובץ: {name}", "source_type": SourceType.original.value, "created_by": str(user.id)}))["id"])
             return await sb.insert("attachments", {
                 "owner_id": str(user.id), "work_order_id": str(work_order_id), "event_id": str(event_id),

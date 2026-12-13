@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-625-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-642-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -257,26 +257,26 @@ pie showData
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 15 |
+| קבצי migration | 16 |
 | טבלאות במסד | 23 |
 | נקודות קצה ב-API | 78 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 529 |
-| בדיקות מסד נתונים | 96 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 544 |
+| בדיקות מסד נתונים | 98 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-13` תיקוני Grok סבב 1 (\`feature/grok-fixes-1\`)
 - `2026-12-12` מיקרופון בחיפוש לקוח ובכל שדות הפרופיל
 - `2026-12-12` ביקורי אבחון כמתג, 4/5 שלבים, שלב אחד בכל פעם (\`feature/stage-flow\`)
 - `2026-12-12` הקול האמיתי ל-\`main\` באישור הבעלים
 - `2026-12-10` איפוס DEV לבקשת הבעלים
 - `2026-12-10` פריסת הקול האמיתי ל-Railway dev
-- `2026-12-10` קול אמיתי: תמלול בשרת והקלטה אחת לכל המיקרופונים
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-12
+2026-12-13
 <!-- /AUTO:updated -->
 
 ## ענפים

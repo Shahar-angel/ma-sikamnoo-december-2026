@@ -1,6 +1,7 @@
 """Voice (round 5) on top of the AI tasks: the engine parses the spoken text; everything that decides something (the customer search,
 the 30-minute rule, the overrun check, the prefill for the normal routes) is computed here from the database's own rules.
 Every function is a proposal helper: nothing here writes."""
+import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
@@ -11,6 +12,7 @@ from app.agents.hebrew import to_local
 from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiTask
 from app.schemas.profile import ProfileIn
+from app.services.wrap import profile_flags
 from app.services.ics import ts
 from app.services.summary import CENT, d as dec, load_rows, summarize
 from app.services.supabase import Supabase
@@ -63,7 +65,23 @@ async def find_customers(sb: Supabase, query: str, limit: int) -> list[dict]:
     return [{"id": r["id"], "full_name": r["full_name"], "address": r["address"]} for r in await find_rows(sb, query, limit)]  # only what the choice needs
 
 
+VAT_WORDS = re.compile(r"מע[\"״]?מ")
+
+
+def apply_profile(data: dict, flags: dict) -> dict:
+    """The professional's saved switches beat a default the engines made up (they cannot see the profile):
+    an exempt dealer gets no VAT unless the text says "מע"מ"; with diagnosis visits switched off, none is proposed."""
+    if flags["vat_mode"] == "exempt" and not VAT_WORDS.search(data["description"]["value"] or ""):
+        diag = data.get("diagnosis")
+        data = {**data, "add_vat": False, "add_vat_source": "ai_inference", "diagnosis": {**diag, "add_vat": False} if diag else None}
+    if not flags["diagnosis_enabled"]:
+        asked = "אבחון" in (data.get("question") or "")
+        data = {**data, "diagnosis": None, "visit_kind": None if data.get("visit_kind") == "diagnosis" else data.get("visit_kind"), "question": None if asked else data.get("question")}
+    return data
+
+
 async def enrich_propose(sb: Supabase, data: dict) -> dict:
+    data = apply_profile(data, await profile_flags(sb))
     name, phone = data["customer_name"]["value"], data["customer_phone"]["value"]
     hits: dict[str, dict] = {}
     for q in (name, phone):
@@ -83,6 +101,8 @@ async def enrich_lookup(sb: Supabase, data: dict) -> dict:
 
 
 async def enrich_visit(sb: Supabase, data: dict) -> dict:
+    if data["kind"] == "diagnosis" and not (await profile_flags(sb))["diagnosis_enabled"]:
+        raise Ask("ביקורי אבחון כבויים בפרופיל. אפשר לקבוע ביקור לעבודה")
     at = datetime.fromisoformat(data["starts_at"].replace("Z", "+00:00"))
     if not now() < at <= now() + timedelta(days=730):
         raise Ask("המועד חייב להיות בעתיד, עד שנתיים קדימה. מתי?")
@@ -155,7 +175,7 @@ def prefill(task_type: str, d: dict, customer_id: UUID | None) -> dict | None:
     """The request body of the normal route. Nothing is created here; the route validates it again."""
     if task_type == AiTask.propose_work_order:  # customers and work orders create: the frontend maps the five fields
         return {**{k: d[k]["value"] for k in ("title", "description", "address", "customer_name", "customer_phone")},
-                "items": [_item(i) for i in d.get("items", [])], "add_vat": d.get("add_vat", False)}  # the visit is in the task data; the frontend creates it through its own route
+                "items": [_item(i) for i in d.get("items", [])], "add_vat": d.get("add_vat", False), "add_vat_source": d.get("add_vat_source", "ai_inference")}  # the visit is in the task data; the frontend creates it through its own route
     if task_type == AiTask.estimate:  # POST /work-orders/{id}/agreements
         cap = d["overrun_cap"]
         return {"items": [_item(i) for i in d["items"]], "add_vat": d["add_vat"], "is_estimate": True, **({"overrun_cap": cap} if cap else {}),

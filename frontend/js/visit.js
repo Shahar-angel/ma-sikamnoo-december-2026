@@ -4,14 +4,14 @@ import { api } from "./api.js";
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
-import { fmtDT, fmtT, ilDate, ilInstant } from "./ui.js";
-import { fullText, msgVisit } from "./messages.js";
+import { fmtDT, fmtT, grp, ilDate, ilInstant, newWindow } from "./ui.js";
+import { VISIT_KIND, fullText, msgVisit } from "./messages.js";
 import { diagOn, loadProfile, vatMode } from "./wrap.js";
 import { VISIT_BUTTON } from "./stage.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 const post = (path, body) => api(path, { method: "POST", body });
-export const VISIT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
+export { VISIT_KIND };
 
 // an instant -> the Israeli date and time for the two inputs
 export function ilParts(iso) { const t = ilDate(new Date(iso)); return { date: `${t.y}-${pad(t.m)}-${pad(t.d)}`, time: fmtT(iso) }; }
@@ -153,7 +153,7 @@ export async function sendWa({ woId, phone, name, body }) {
 // A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
 export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address, fee_total: appt.fee_total, add_vat: appt.add_vat }) });
 
-export const waLinkNode = (link) => el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)");
+export const waLinkNode = (link) => el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)", newWindow());
 
 // ONE scheduling sheet: its title, the kind of the visit and the message all follow the stage ("קביעת ביקור אבחון" before the estimate, "קביעת מועד לעבודה" after).
 // kind: "diagnosis" | "work". saved() runs when the sheet is closed after a visit was set.
@@ -183,7 +183,7 @@ export function visitSheet({ woId, phone, name, address, opener, saved, kind = "
       did = true;
       let link = null, failed = null;
       if (wa.on) { try { link = await sendForApproval({ woId, phone, name, appt, address }); } catch (e) { failed = e.message; } }
-      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${appt.fee_total}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
+      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${grp(appt.fee_total)}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח. הביקור ממתין לאישור שלו." : failed ? `הביקור נקבע, אבל הקישור ללקוח לא נוצר: ${failed}` : "הביקור נקבע. הלקוח עוד לא קיבל כלום."),
         link ? waLinkNode(link) : null);
       announce("✓ הביקור נקבע");

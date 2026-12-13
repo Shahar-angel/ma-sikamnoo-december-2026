@@ -77,12 +77,17 @@ function panel(c) {
   if (f.key === "inquiry") {
     const e = c.est && c.est.status === "draft" ? c.est : null;
     return [sec("פנייה: מה הצעד הבא?", el("p", { class: "mut" }, c.w.title),
-      e ? el("p", {}, "הצעת מחיר מוכנה מהשיחה הראשונה: ", money(e.total_amount), ". היא עוד לא נשלחה ללקוח.") : null, f.diag ? el("p", {}, "אין מועד לביקור. אפשר לקבוע ביקור אבחון.") : e ? null : el("p", {}, "עוד לא נשלחה הצעת מחיר."), c.parts.opening,
+      e ? el("p", {}, "הצעת מחיר מוכנה מהשיחה הראשונה: ", money(e.total_amount), ". היא עוד לא נשלחה ללקוח.") : null, f.diag ? el("p", {}, "אין מועד לביקור. אפשר לקבוע ביקור אבחון.") : f.skipped ? el("p", {}, "אין מועד לביקור. אפשר לשלוח את ההצעה, או לקבוע ביקור אבחון.") : e ? null : el("p", {}, "עוד לא נשלחה הצעת מחיר."), c.parts.opening,
       f.diag ? actions(schedule(c, "diagnosis"), btn("next-estimate", "בלי ביקור אבחון: שליחת הצעת מחיר", "secondary", openEstimate), resendVisit(c))
-        : actions(btn("next-estimate", "שליחת הצעת מחיר", "primary", openEstimate), resendVisit(c)))];
+        : actions(btn("next-estimate", "שליחת הצעת מחיר", "primary", openEstimate), f.skipped ? schedule(c, "diagnosis", "secondary") : null, resendVisit(c)))]; // a draft estimate = the diagnosis was skipped; a visit can still be set
   }
   if (f.key === "diagnosis") {
-    return [sec("אבחון: הביקור אצל הלקוח", c.parts.diag, note(c, c.parts.diagAppt), actions(btn("next-estimate", "הביקור הסתיים: שליחת הצעת מחיר", "primary", openEstimate), resendVisit(c)))];
+    // the visit's own state decides the primary action: an answered, future visit -> the estimate; waiting or moved -> set the time again (or send it again while it is still ahead)
+    const a = c.parts.diagAppt, st = a?.status, ahead = a && Date.parse(a.starts_at) > Date.now(), asked = st === "change_requested", waiting = st === "proposed";
+    const say = asked ? "הלקוח ביקש מועד אחר" : waiting ? "ממתין ללקוח" : null;
+    const again = asked || (waiting && !ahead); // a new time has to be set; a proposal still ahead is just sent again
+    return [sec("אבחון: הביקור אצל הלקוח", c.parts.diag, say ? el("p", {}, stateTag(asked ? "act" : "hold", say)) : null, note(c, st === "confirmed" ? a : null),
+      actions(again ? schedule(c, "diagnosis") : null, btn("next-estimate", "שליחת הצעת מחיר", again ? "secondary" : "primary", openEstimate), resendVisit(c)))];
   }
   if (f.key === "estimate") {
     return [el("section", { class: "stage-panel", "aria-label": "שליחת הצעת מחיר" }, estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: c.again }))];

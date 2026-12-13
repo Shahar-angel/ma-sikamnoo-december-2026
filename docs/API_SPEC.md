@@ -15,8 +15,8 @@
 | GET / PATCH | `/customers/{id}` | |
 | GET / POST | `/work-orders` | סינון לפי סטטוס |
 | GET / PATCH | `/work-orders/{id}` | פרטים, סטטוס |
-| GET / POST | `/work-orders/{id}/events` | ציר זמן כרונולוגי, `limit`/`offset`. בעל מקצוע לא יוצר `approval` או `customer_approved`; `internal` רק ל-`system`; `correction` דורש `corrects_event_id` מאותה עבודה |
-| POST | `/work-orders/{id}/attachments` | multipart: `file`, `event_id` (אופציונלי; בלי `event_id` נוצר קודם אירוע `file` גלוי ללקוח, כדי שהלקוח יראה את הקובץ). עד 25MB (413 תוך כדי קליטה), הסוג לפי תוכן הקובץ בלבד (415), שם הקובץ נשמר כמטא-דאטה מנוקה ולא בנתיב |
+| GET / POST | `/work-orders/{id}/events` | ציר זמן כרונולוגי, `limit`/`offset`. בעל מקצוע לא יוצר `approval` או `customer_approved`; `internal` רק ל-`system` ול-`file`; `correction` דורש `corrects_event_id` מאותה עבודה |
+| POST | `/work-orders/{id}/attachments` | multipart: `file`, `event_id` (אופציונלי; בלי `event_id` נוצר אירוע `file` **פנימי** (הלקוח לא רואה את הקובץ); `show_to_customer=true` יוצר אותו גלוי ללקוח). עד 25MB (413 תוך כדי קליטה), הסוג לפי תוכן הקובץ בלבד (415), שם הקובץ נשמר כמטא-דאטה מנוקה ולא בנתיב |
 | GET | `/work-orders/{id}/attachments` | רשימת קבצים (`id, event_id, file_name, file_type, created_at`), `limit`/`offset` |
 | GET | `/attachments/{id}/url` | `{url, expires_in}`, 120 שניות |
 | GET / POST | `/work-orders/{id}/agreements` | גרסה חדשה |
@@ -94,6 +94,8 @@
 - `GET /appointments?from=&to=&include_cancelled=` ("הפגישות שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח.
 - `POST /appointments/{id}/reschedule` `{version, starts_at}`, `/cancel` `{version}`. התשובה כוללת `needs_customer_approval`. שגיאות: 409 `stale_version`, `status_changed`, `invalid_state`, `no_change`; 422 `invalid_time`.
 - `GET /appointments/{id}/calendar.ics`, `GET /portal/appointments/{id}/calendar.ics`: UID קבוע, SEQUENCE לפי גרסה, תזכורות יום ו-3 שעות לפני, בלי סכומים.
+- `POST /work-orders/{id}/appointments`: 422 `diagnosis_disabled` כשביקורי אבחון כבויים בפרופיל (השרת אוכף, לא רק המסך). `GET /appointments`: `from`/`to` בשנים 2000 עד 2100 בלבד (422 אחרת).
+- `GET /portal`: גם `expires_at` (עד מתי הקישור בתוקף) ו-`bill.vat_by_rate[]` (שורת מע"מ לכל שיעור).
 - `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
 - `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
 

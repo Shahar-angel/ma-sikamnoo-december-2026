@@ -56,7 +56,7 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     if body.kind == "phone":
         return {"value": H.phone_from_speech(toks) or body.text}
     if body.kind == "amount":
-        v = next((a["value"] for a in H.amounts(toks) if a["value"] is not None), None)
+        v = H.last_amount(toks)
         return {"value": f"{v.normalize():f}" if v is not None else body.text}
     if body.kind == "email":  # "דנה שטרודל גימייל נקודה קום" -> dana@gmail.com; anything else is kept as said
         return {"value": spoken_email(body.text)}

@@ -24,8 +24,8 @@ export function billRows(bill, { customer = false } = {}) {
     }
   }
   for (const c of bill.changes.filter((x) => x.basis === "rejected")) rows.push(row(`${c.description} (לא אושרה, לא נכללת)`, el("span", {}, "לא נכלל: ", money(c.amount))));
-  const rate = bill.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate;
-  if (Number(bill.vat_total)) rows.push(row(`מע"מ ${rate}%`, money(bill.vat_total)));
+  if (bill.vat_by_rate?.length) for (const v of bill.vat_by_rate) rows.push(row(`מע"מ ${v.rate}%`, money(v.amount))); // one line per rate: two rates are never shown as one
+  else if (Number(bill.vat_total)) rows.push(row(`מע"מ ${bill.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate}%`, money(bill.vat_total)));
   if (Number(bill.pending_total)) rows.push(row("מזה ממתין לאישור הלקוח", money(bill.pending_total)), row("סך הכול אם יאושר", money(bill.grand_total), "total"));
   else rows.push(row("סה״כ לעבודה", money(bill.total), "total"));
   return rows;

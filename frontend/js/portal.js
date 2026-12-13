@@ -3,9 +3,9 @@
 // with approve / decline / a question, additions waiting for approval, updates inside the overrun ("ראיתי"), and the final bill.
 // Every answer is bound to the version and the view_hash that were shown. The internal note and the internal events never come from the server.
 import { ApiError, MSG, readJson, send } from "./api.js";
-import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, focusHeading, showErrors, stateBox } from "./dom.js";
 import { billList, hasBill } from "./billview.js";
-import { bdi, fmtDT, guard, money, row } from "./ui.js";
+import { bdi, fmtD, fmtDT, grp, guard, money, newWindow, row } from "./ui.js";
 import { VISIT_KIND, toInstant, waUrl } from "./visit.js";
 
 const token = decodeURIComponent(location.hash.slice(1));
@@ -24,6 +24,20 @@ async function call(path, method = "GET", body) {
   if (res.status === 404 || res.status === 401) throw new ApiError(res.status, "bad_link", BAD_LINK, { badLink: true });
   if (res.status === 409) throw new ApiError(409, (e && e.code) || "conflict", "הביקור עודכן בינתיים. הצגנו את המצב העדכני.", { refetch: true });
   throw new ApiError(res.status, (e && e.code) || "http_error", (e && typeof e.message === "string" && e.message) || MSG.generic);
+}
+
+let drawn = false; // after an answer the page is drawn again: the focused button is gone, so focus goes to the heading
+let cfId = 0;
+
+// A binding answer asks once more, inside the page (not a browser dialog): the question with the amount, "כן" and "חזרה". The first button gets the focus.
+function confirmFirst(actions, question, yesText, run) {
+  const id = "cf-" + ++cfId;
+  const yes = el("button", { type: "button", class: "btn secondary", id: id + "-yes", "aria-describedby": id }, yesText), back = el("button", { type: "button", class: "btn secondary", id: id + "-back" }, "חזרה");
+  const box = el("div", { class: "form", role: "group", "aria-label": "אישור התשובה" }, el("p", { class: "tag", id }, question), el("div", { class: "actions" }, yes, back));
+  const opener = document.activeElement;
+  actions.hidden = true; actions.after(box); yes.focus();
+  yes.addEventListener("click", () => { box.remove(); actions.hidden = false; run(); });
+  back.addEventListener("click", () => { box.remove(); actions.hidden = false; opener?.focus(); });
 }
 
 async function load(message) {
@@ -51,7 +65,7 @@ async function load(message) {
   else {
     const next = visits.filter((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))[0];
     const unseen = v.updates.filter((u) => !u.seen);
-    head = next || showBill || unseen.length ? "תודה, הכול מעודכן אצלנו" : `היי ${first || "שלום"}, תודה שפנית אלינו`;
+    head = unseen.length ? "עדכון קטן בעבודה שלך" : next || showBill ? "תודה, הכול מעודכן אצלנו" : `היי ${first || "שלום"}, תודה שפנית אלינו`; // an update waiting for "ראיתי" is not "all up to date"
     cards = [...(next ? [visit(next, v)] : []), ...(showBill ? [bill(v.bill, false)] : []), ...(unseen.length ? [updates({ ...v, updates: unseen }, biz)] : [])];
   }
   if (!final && v.events.some((e) => e.event_type === "work_progress")) cards.push(progress(v.events)); // notes the professional chose to show
@@ -63,22 +77,25 @@ async function load(message) {
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
     ...cards,
     ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
+    ...(v.expires_at ? [el("p", { class: "mut", id: "link-expiry" }, "הקישור בתוקף עד ", bdi(fmtD(v.expires_at)))] : []),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   const foot = document.querySelector(".site-footer a"); // the statement shows THIS professional's contact: the token goes in the hash, which is never sent anywhere
   if (foot) foot.href = `/pages/accessibility.html#${encodeURIComponent(token)}`;
+  if (drawn) focusHeading();
+  drawn = true;
   if (message) announce(message);
 }
 
 // "יש לי שאלה": the customer asks the professional directly (WhatsApp, or a phone call when there is no usable number); nothing is stored here.
 function ask(prof, title, what) {
   const link = waUrl(prof.phone, `שלום, יש לי שאלה על ${what}${title ? ` (${title})` : ""}: `);
-  return link ? el("a", { class: "btn secondary", href: link, target: "_blank", rel: "noopener" }, "יש לי שאלה")
+  return link ? el("a", { class: "btn secondary", href: link, target: "_blank", rel: "noopener" }, "יש לי שאלה", newWindow())
     : el("p", { class: "mut" }, prof.phone ? "יש לי שאלה: אפשר להתקשר למספר שלמעלה." : "יש לי שאלה: אפשר לפנות לבעל המקצוע.");
 }
 
 // One answer call for a decision card (estimate, addition, permission); the buttons stay while it runs, a stale view reloads what is there now.
-function decisionButtons(type, it, labels, extraNodes = []) {
-  const ok = el("button", { type: "button", class: "btn", id: `dec-ok-${it.id}` }, labels[0]), no = el("button", { type: "button", class: "btn secondary", id: `dec-no-${it.id}` }, labels[1]);
+function decisionButtons(type, it, labels, extraNodes = [], confirmQ = null) {
+  const ok = el("button", { type: "button", class: "btn secondary", id: `dec-ok-${it.id}` }, labels[0]), no = el("button", { type: "button", class: "btn secondary", id: `dec-no-${it.id}` }, labels[1]); // approve and decline: the same component (UX.md)
   let busy = false;
   const run = async (decision) => {
     if (busy) return;
@@ -91,8 +108,9 @@ function decisionButtons(type, it, labels, extraNodes = []) {
       announce(e.message, { error: true });
     } finally { busy = false; for (const b of [ok, no]) b.removeAttribute("aria-disabled"); }
   };
-  ok.addEventListener("click", () => run("approved")); no.addEventListener("click", () => run("rejected"));
-  return el("div", { class: "actions" }, ok, no, ...extraNodes);
+  const choice = el("div", { class: "actions" }, ok, no);
+  ok.addEventListener("click", () => (confirmQ ? confirmFirst(choice, confirmQ, "כן, לאשר", () => run("approved")) : run("approved"))); no.addEventListener("click", () => run("rejected"));
+  return el("div", { class: "form" }, choice, ...(extraNodes.length ? [el("div", { class: "actions" }, ...extraNodes)] : [])); // the question to the professional has its own row
 }
 
 function lines(it) {
@@ -105,9 +123,9 @@ function estimate(a, v, asked) {
   const card = el("div", { class: "card portal-estimate", role: "group", "aria-labelledby": `e-${a.id}` }, el("h2", { id: `e-${a.id}` }, "הצעת מחיר"),
     el("ul", { class: "receipt" }, ...(a.items ? lines(a) : [row("תיאור", a.terms)]), row(a.is_estimate ? "סך הכול (הערכה)" : "סך הכול", money(a.total_amount), "total")),
     a.has_unknown ? el("p", { class: "mut" }, "חלק מהסכומים עוד לא ידועים, והם לא נכללים בסכום.") : null,
-    a.overrun_cap ? el("p", { class: "tag", id: `cap-${a.id}` }, `ייתכן שינוי עד ₪${a.overrun_cap} בלי אישור נוסף`) : null,
+    a.overrun_cap ? el("p", { class: "tag", id: `cap-${a.id}` }, `ייתכן שינוי עד ₪${grp(a.overrun_cap)} בלי אישור נוסף`) : null,
     a.awaiting_decision ? null : el("p", { class: "tag" }, DECIDED[a.status] || a.status));
-  if (a.awaiting_decision) card.append(decisionButtons("agreement", a, ["מאשר/ת את ההצעה", "לא מאשר/ת"], [asked("הצעת המחיר")]));
+  if (a.awaiting_decision) card.append(decisionButtons("agreement", a, ["מאשר/ת את ההצעה", "לא מאשר/ת"], [asked("הצעת המחיר")], `לאשר הצעה על ₪${grp(a.total_amount)}?`));
   return card;
 }
 
@@ -115,13 +133,13 @@ function addition(c, asked) {
   return el("div", { class: "card portal-change", role: "group", "aria-labelledby": `c-${c.id}` }, el("h2", { id: `c-${c.id}` }, "תוספת שממתינה לאישור"),
     el("p", {}, c.description), el("p", {}, "סכום התוספת כולל מע\"מ: ", money(c.additional_amount), ". הפירוט מופיע בחשבון למעלה, מסומן \"ממתין לאישור\"."),
     c.additional_time ? el("p", { class: "mut" }, "זמן נוסף: " + c.additional_time) : null,
-    decisionButtons("change_request", c, ["מאשר/ת את התוספת", "לא מאשר/ת"], [asked("התוספת")]));
+    decisionButtons("change_request", c, ["מאשר/ת את התוספת", "לא מאשר/ת"], [asked("התוספת")], `לאשר תוספת של ₪${grp(c.additional_amount)}?`));
 }
 
 function permission(p) {
   return el("div", { class: "card portal-permission", role: "group", "aria-labelledby": `p-${p.id}` }, el("h2", { id: `p-${p.id}` }, "אישור מראש לעבודה נוספת"),
     el("p", {}, p.permitted_scope), el("ul", { class: "receipt" }, row("עד סכום של", money(p.maximum_amount), "total")), p.conditions ? el("p", { class: "mut" }, p.conditions) : null,
-    decisionButtons("permission", p, ["מאשר/ת", "לא מאשר/ת"]));
+    decisionButtons("permission", p, ["מאשר/ת", "לא מאשר/ת"], [], `לאשר עבודה נוספת עד ₪${grp(p.maximum_amount)}?`));
 }
 
 // updates inside the agreed overrun: informational ("ראיתי"), never an approval; the question goes to the professional
@@ -132,17 +150,18 @@ function updates(v, biz) {
     const seen = el("button", { type: "button", class: "btn primary", id: `seen-${u.id}` }, "ראיתי");
     const qin = el("textarea", { id: `q-${u.id}`, name: "q", rows: 2, maxlength: 1000 }), qsend = el("button", { type: "button", class: "btn primary" }, "שליחת השאלה");
     const qform = el("div", { class: "form", hidden: true }, el("div", { class: "field" }, el("label", { for: qin.id }, "מה השאלה?"), qin, el("span", { class: "error", id: qin.id + "-err" })), qsend);
-    const qopen = el("button", { type: "button", class: "btn secondary", id: `qopen-${u.id}` }, "יש לי שאלה");
+    const qopen = el("button", { type: "button", class: "btn secondary", id: `qopen-${u.id}`, "aria-expanded": "false", "aria-controls": `qf-${u.id}` }, "יש לי שאלה");
+    qform.id = `qf-${u.id}`;
     const act = async (path, body, msg) => {
       clearAnnounce();
       try { await call(path, "POST", body); await load(msg); } catch (e) { if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); return; } if (e.status === 409) { await load(); announce(e.message, { error: true }); return; } announce(e.message, { error: true }); }
     };
     seen.addEventListener("click", () => act(`/portal/updates/${u.id}/seen`, undefined, "✓ סומן שראיתם"));
-    qopen.addEventListener("click", () => { qform.hidden = !qform.hidden; if (!qform.hidden) qin.focus(); });
+    qopen.addEventListener("click", () => { qform.hidden = !qform.hidden; qopen.setAttribute("aria-expanded", String(!qform.hidden)); if (!qform.hidden) qin.focus(); });
     qsend.addEventListener("click", () => { if (!qin.value.trim()) { showErrors([qin], [{ input: qin, message: "יש לכתוב את השאלה" }]); return; } act(`/portal/updates/${u.id}/question`, { question: qin.value.trim() }, "✓ השאלה נשלחה"); });
     wrap.append(el("div", { class: "card portal-updates", role: "group", "aria-labelledby": `up-h-${u.id}` }, el("h2", { id: `up-h-${u.id}` }, `עדכון מ${biz}`), el("p", { class: "mut" }, "לא צריך לאשר"),
       el("ul", { class: "receipt" }, el("li", { class: "rrow addition" }, el("span", {}, u.description, el("small", { class: "sub-label" }, bdi(fmtDT(u.created_at)))), el("span", {}, "+", money(u.amount))), total ? row("סה״כ", money(total), "total") : null),
-      o ? el("p", { class: "mut" }, `החריגה המוסכמת: עד ₪${o.maximum}. נוצלו ₪${o.used}, נשארו ₪${o.remaining}.`) : null,
+      o ? el("p", { class: "mut" }, `החריגה המוסכמת: עד ₪${grp(o.maximum)}. נוצלו ₪${grp(o.used)}, נשארו ₪${grp(o.remaining)}.`) : null,
       u.question ? el("p", { class: "mut" }, "השאלה שלכם: " + u.question) : null,
       u.seen ? el("p", { class: "tag" }, "✓ ראיתם") : el("div", { class: "actions" }, seen, u.question ? null : qopen), u.seen || u.question ? null : qform));
   }
@@ -209,11 +228,12 @@ function visit(a, v) {
     a.requested_starts_at ? el("p", {}, "ביקשתם: ", bdi(fmtDT(a.requested_starts_at))) : null);
   const can = new Set(a.actions || []);
   if (!can.size) return card;
-  const ok = el("button", { type: "button", class: "btn", id: `ok-${a.id}` }, "מאשר"), other = el("button", { type: "button", class: "btn secondary", id: `other-${a.id}` }, "מועד אחר"), no = el("button", { type: "button", class: "btn secondary", id: `no-${a.id}` }, "לא מתאים");
+  const ok = el("button", { type: "button", class: "btn secondary", id: `ok-${a.id}` }, "מאשר"), other = el("button", { type: "button", class: "btn secondary", id: `other-${a.id}` }, "מועד אחר"), no = el("button", { type: "button", class: "btn secondary", id: `no-${a.id}` }, "לא מתאים");
   const date = el("input", { id: `d-${a.id}`, name: "d", type: "date" }), time = el("input", { id: `t-${a.id}`, name: "t", type: "time" });
   const field = (i, t) => el("div", { class: "field" }, el("label", { for: i.id }, t), i, el("span", { class: "error", id: i.id + "-err" }));
   const send2 = el("button", { type: "button", class: "btn primary block" }, "שליחת המועד");
-  const picker = el("div", { class: "form", hidden: true }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
+  const picker = el("div", { class: "form", hidden: true, id: `pk-${a.id}` }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
+  other.setAttribute("aria-expanded", "false"); other.setAttribute("aria-controls", picker.id);
   card.append(el("div", { class: "actions" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
   let busy = false;
   const answer = async (response, extra = {}) => {
@@ -230,8 +250,9 @@ function visit(a, v) {
     } finally { busy = false; for (const b of [ok, other, no, send2]) b.removeAttribute("aria-disabled"); }
   };
   ok.addEventListener("click", () => answer("confirm"));
-  no.addEventListener("click", () => answer("decline"));
-  other.addEventListener("click", () => { picker.hidden = !picker.hidden; if (!picker.hidden) date.focus(); });
+  const actionsRow = card.querySelector(".actions"); // declining a visit is binding: it asks once more
+  no.addEventListener("click", () => confirmFirst(actionsRow, `לדחות את ${VISIT_KIND[a.kind] || "הביקור"} ב-${fmtDT(a.starts_at)}?`, "כן, לדחות", () => answer("decline")));
+  other.addEventListener("click", () => { picker.hidden = !picker.hidden; other.setAttribute("aria-expanded", String(!picker.hidden)); if (!picker.hidden) date.focus(); });
   send2.addEventListener("click", () => {
     const r = toInstant(date.value, time.value);
     if (r.error) { showErrors([date, time], [{ input: !date.value ? date : time, message: r.error }]); return; }

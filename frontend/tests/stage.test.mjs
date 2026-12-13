@@ -21,6 +21,12 @@ const cases = [
   [{ status: "open", appts: [ap("diagnosis", "confirmed", past), ap("work", "proposed")] }, "work", 5, "work visit scheduled"],
   [{ status: "in_progress", appts: [ap("diagnosis", "confirmed", past)] }, "work", 5, "in progress"],
   [{ status: "completed", appts: [ap("diagnosis", "confirmed", past)], agreements: [{ status: "approved" }] }, "done", 5, "completed"],
+  // G-08: the diagnosis stage ends only when the visit was confirmed and its time passed
+  [{ status: "open", appts: [ap("diagnosis", "proposed", past)] }, "diagnosis", 5, "a past visit nobody answered stays in diagnosis"],
+  [{ status: "open", appts: [ap("diagnosis", "change_requested", past)] }, "diagnosis", 5, "a past visit the customer asked to move stays in diagnosis"],
+  [{ status: "open", appts: [ap("diagnosis", "confirmed")] }, "diagnosis", 5, "a confirmed future visit"],
+  // G-23: a draft estimate means the diagnosis was skipped: 4 stages, and sending it is the next step
+  [{ status: "open", agreements: [{ status: "draft" }] }, "inquiry", 4, "switch on, draft estimate, no visit: 4 stages"],
   // without: 4 stages
   [{ status: "open", diag: false }, "inquiry", 4, "switch off, nothing yet"],
   [{ status: "open", diag: false, agreements: [{ status: "draft" }] }, "inquiry", 4, "switch off: the draft estimate is sent right after the opening"],
@@ -51,3 +57,7 @@ assert.deepEqual(flowOf({ status: "open", now: NOW }).names, ["פנייה", "א�
 assert.deepEqual(flowOf({ status: "open", diag: false, now: NOW }).names, ["פנייה", "הצעה", "עבודה", "סיום"]);
 assert.equal(stageOf({ status: "completed" }), 4);
 console.log(`stage.test: ${cases.length + 3} passed`);
+// G-23: the draft estimate means "diagnosis skipped": the panel offers the estimate first and still lets a visit be set
+assert.equal(flowOf({ status: "open", agreements: [{ status: "draft" }], now: NOW }).skipped, true);
+assert.equal(flowOf({ status: "open", now: NOW }).skipped, false);
+assert.equal(flowOf({ status: "open", diag: false, agreements: [{ status: "draft" }], now: NOW }).skipped, false);

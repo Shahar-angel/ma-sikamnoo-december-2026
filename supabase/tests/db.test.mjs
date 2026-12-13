@@ -113,6 +113,21 @@ test('timeline is append-only and business events cannot be hidden', async () =>
   await denied(pro(A, `insert into work_events (owner_id, work_order_id, event_type, description, source_type, created_by, visibility) values ($1,$2,'change','x','original',$1,'internal')`, [A, woA]), /check constraint/)
 })
 
+test('G-13: a file event can be internal (an upload is not shown to the customer by default); business events still cannot', async () => {
+  const [{ id }] = await pro(A, `insert into work_events (owner_id, work_order_id, event_type, description, source_type, created_by, visibility) values ($1,$2,'file','הועלה קובץ: x.png','original',$1,'internal') returning id`, [A, woA])
+  assert.ok(id)
+  for (const t of ['change', 'approval', 'new_finding', 'completion_summary'])
+    await denied(svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, visibility) values ($1,$2,$3,'x','original','internal')`, [A, woA, t]), /check constraint/)
+})
+
+test('G-17: a newer migration never carries a literal tab or carriage return (a CRLF and an LF checkout must build the same database)', async () => {
+  const dir = new URL('../migrations/', import.meta.url)
+  const bad = readdirSync(dir).filter(f => f > '20261130150000_money.sql' && /[\t\r]/.test(readFileSync(new URL(f, dir), 'utf8')))  // the old literal is replaced by 20261213090000
+  assert.deepEqual(bad, [])
+  const [{ ok }] = (await db.query(`select length(btrim(E'\t\r\n ', E' \t\r\n')) = 0 as ok`)).rows
+  assert.equal(ok, true)
+})
+
 test('approval binds to the exact version, and editing a pending request voids it', async () => {
   const done = await newChange(50)
   await decide(done, 1)

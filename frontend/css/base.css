@@ -322,3 +322,10 @@ dialog.sheet fieldset.item-edit>.field,.items-edit fieldset>.field,.items-edit f
 .mic-state[data-state=processing] .mic-spin{display:inline-block}
 .mic-state[data-state=captured]::before{content:"✓"}
 @media (forced-colors:active){.mic-state{border-color:CanvasText}.btn.mic-btn.rec{outline:3px solid CanvasText}}
+
+/* review fixes (13.12): money never breaks inside a number; approve and decline are one size; the controls that can be pressed keep the control border; the ring is white on the green hero */
+.rrow bdi,.rrow>bdi:last-child{white-space:nowrap;overflow-wrap:normal}
+.btn{overflow-wrap:normal}
+@media (max-width:420px){.actions{flex-wrap:wrap}.actions>.btn{flex:1 1 100%}}
+details.disc,a.item,button.item{border-color:var(--ctl)}
+.portal-hero :focus-visible{outline-color:#fff}

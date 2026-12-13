@@ -12,6 +12,7 @@ from app.core.exact import ExactRoute
 from app.models.records import AppointmentStatus as S
 from app.schemas.appointments import (AppointmentIn, AppointmentOut, CancelIn, MyAppointmentOut, Reschedule, check_future)
 from app.services import audit, ics
+from app.services.wrap import profile_flags
 from app.services.supabase import Supabase, any_ids, any_of, eq, gte, lt
 
 router = APIRouter(tags=["appointments"], route_class=ExactRoute)
@@ -35,6 +36,8 @@ async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: 
                              sb: Supabase = Depends(db)):
     await get_work_order(sb, work_order_id)
     check_future(body.starts_at)
+    if body.kind == "diagnosis" and not (await profile_flags(sb))["diagnosis_enabled"]:  # the profile switch is the server's rule too, not only the screen's
+        raise AppError(422, "diagnosis_disabled", "ביקורי אבחון כבויים בפרופיל. אפשר לקבוע ביקור לעבודה")
     # status, version, location, fee, VAT and the actor are the database's; the owner comes from the JWT
     row = await sb.insert("appointments", {**body.model_dump(mode="json"), "owner_id": str(user.id), "work_order_id": str(work_order_id)})
     await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "appointment_created",
@@ -57,7 +60,7 @@ async def my_appointments(from_: datetime = Query(alias="from"), to: datetime | 
     lo = from_
     try:  # extreme years and offsets overflow in the arithmetic or the UTC conversion
         hi = to or lo + timedelta(days=31)
-        if lo.tzinfo is None or hi.tzinfo is None or hi <= lo or hi - lo > MAX_RANGE:
+        if lo.tzinfo is None or hi.tzinfo is None or hi <= lo or hi - lo > MAX_RANGE or not (2000 <= lo.year <= 2100 and 2000 <= hi.year <= 2100):
             raise bad
         window = f"(starts_at.{gte(lo)},starts_at.{lt(hi)})"
     except OverflowError:

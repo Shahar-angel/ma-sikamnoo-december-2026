@@ -33,7 +33,7 @@ def eq(value: UUID | Enum | int) -> str:
 def _utc(value: datetime) -> str:
     if value.tzinfo is None:
         raise TypeError("filter datetimes must be timezone-aware")
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # safe by construction: no comma, plus or space
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")  # zero-padded year on every OS (strftime("%Y") is not on glibc); safe by construction: no comma, plus or space
 
 
 def gte(value: datetime) -> str:
