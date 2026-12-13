@@ -454,3 +454,9 @@ Sonnet ביצע:
 ## [2026-12-13] docs | מדריך: אישור התנאים לכל מי שנכנס, ומצב הסגירה של סבבי Grok
 - `docs/guide.html`: בכניסה של אדם אחר באותו דפדפן מתבקש אישור תנאים מחדש (בעקבות תיקון האבטחה ב-`auth.js`). נגישות 0 הפרות.
 - סבבי Grok 1+2 מוזגו ל-dev (71e7093). 4 מיגרציות מ-13.12 ממתינות להחלה על DEV (הבעלים מריץ `supabase db push`), ואחריהן פריסה ל-Railway dev ושירותי cron.
+
+## [2026-12-13] build | מיגרציות 13.12 הוחלו על DEV, פריסה ל-Railway dev ושירותי cron
+- 4 המיגרציות הוחלו על DEV (הבעלים הריץ `supabase db push`).
+- נפרס ל-Railway dev (SUCCESS, Python 3.14 עם התקנה מגובבת). נבדק: `/health` 200, `signup.html` 404, `/api/v1/terms` בלי התחברות 401, HSTS ו-Permissions-Policy קיימים.
+- שירותי cron חדשים ב-dev בלבד: `reminders` (כל 15 דקות, `python run_reminders.py`) ו-`calendar` (כל 10 דקות). המשתנים הם הפניות לשירות `app` (`${{app.NAME}}`), בלי לקרוא ערכים. ריצה ידנית: "nothing due" ו-"not configured" (אין מפתחות Google ב-dev). WORKDIR בתמונה הוא `/srv/backend`. `purge` לא הוקם: כבוי עד החלטת תקופות.
+- פתוח: כיבוי הרשמה ב-Supabase והוספת Redirect URLs (הבעלים); בדיקת X-Forwarded-For בשרת; ניטור והתראות ב-Railway לא הוגדרו.
