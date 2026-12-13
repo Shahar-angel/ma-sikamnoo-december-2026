@@ -95,10 +95,10 @@ async def transcribe_audio(request: Request, file: UploadFile, long: bool = Fals
     per_user, everyone = request.app.state.stt_limiters
     per_user.hit(f"stt:{user.id}")
     everyone.hit("stt:all")
-    await daily_quota(request, f"stt:{user.id}", stt.USER_DAILY)
-    await daily_quota(request, "stt:all", stt.GLOBAL_DAILY)
     t0 = time.monotonic()
-    async with slots:
+    async with slots:  # charged only while holding a slot: a call that waited or was refused costs no quota
+        await daily_quota(request, f"stt:{user.id}", stt.USER_DAILY)
+        await daily_quota(request, "stt:all", stt.GLOBAL_DAILY)
         try:
             text = await engine.transcribe(data, found[0], long=long)
         except Exception as e:  # noqa: BLE001 - the class name only: the provider's message can echo request data

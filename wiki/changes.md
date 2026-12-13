@@ -1149,3 +1149,10 @@
 - עודכן: ` backend/tests/fake_supabase.py `
 - נוסף: ` backend/tests/test_grok2.py `
 - ועוד 53
+
+## [2026-12-13 10:53] feature/grok-fixes-2
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` frontend/js/auth.js `
+- עודכן: ` frontend/js/terms.js `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

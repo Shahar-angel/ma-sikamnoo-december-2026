@@ -11,7 +11,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 const load = () => { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } };
 const save = (s) => sessionStorage.setItem(KEY, JSON.stringify(s));
-export const clearSession = () => sessionStorage.removeItem(KEY);
+export const clearSession = () => { sessionStorage.removeItem(KEY); sessionStorage.removeItem("ms.terms"); }; // the terms answer belongs to the user who leaves
 export const hasSession = () => !!load()?.refresh_token;
 export const sessionEmail = () => load()?.email || "";
 

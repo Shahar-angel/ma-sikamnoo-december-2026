@@ -11,7 +11,7 @@ export async function termsGate(name) {
   try {
     const t = await api("/terms");
     if (t.accepted) { remember(); return true; }
-  } catch { return true; } // offline or an error: do not lock anyone out because of a failed check
+  } catch (e) { if (!e?.status) return true; } // offline only: an HTTP error (401, 500, missing route) never skips the gate
   location.replace("/pages/terms.html" + (name ? `?next=${name}` : ""));
   return false;
 }
