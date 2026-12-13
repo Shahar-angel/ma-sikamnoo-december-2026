@@ -1156,3 +1156,6 @@
 - עודכן: ` frontend/js/terms.js `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-13 10:55] dev
+- עודכן: ` docs/guide.html `
