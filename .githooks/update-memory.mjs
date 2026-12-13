@@ -1,7 +1,8 @@
 // pre-commit: append the staged file names (never contents or author) to wiki/changes.md and stage it.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { writeAndStage } from './stage.mjs';
 
 const FILE = 'wiki/changes.md';
 const CAP = 40;
@@ -50,10 +51,7 @@ function main() {
   const entry = `## [${stamp}] ${branch.replace(/[\x00-\x1f\x7f]/g, '?')}\n${shown.join('\n')}\n`;
 
   mkdirSync(dirname(FILE), { recursive: true });
-  let cur = existsSync(FILE) ? readFileSync(FILE, 'utf8') : HEADER;
-  if (!cur.endsWith('\n')) cur += '\n';
-  writeFileSync(FILE, `${cur}\n${entry}`);
-  git('add', '--', FILE);
+  writeAndStage(FILE, (cur) => `${cur.endsWith('\n') ? cur : cur + '\n'}\n${entry}`, HEADER); // only the new entry is staged, never other unstaged edits of the file
 }
 
 try { main(); } catch (e) {

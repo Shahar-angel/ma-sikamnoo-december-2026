@@ -19,7 +19,7 @@ class Settings:
     request_timeout: float = 10.0
     max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
     ai_engine: str = "mock"
-    openai_model: str = "gpt-5-nano"  # OPENAI_MODEL: a model name, any
+    openai_model: str = "gpt-5-mini"  # OPENAI_MODEL: a model name, any
     openai_stt_model: str = "gpt-4o-mini-transcribe"  # OPENAI_STT_MODEL (short fields)
     openai_stt_model_long: str = "gpt-4o-transcribe"  # OPENAI_STT_MODEL_LONG (the opening and the visit notes)
     openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
@@ -30,6 +30,31 @@ class Settings:
     google_client_secret: str = field(default="", repr=False)
     google_redirect_uri: str = ""
     token_encryption_key: str = field(default="", repr=False)
+    # Public site details (served in /config.js, set per environment, never in the repo). ENV=production makes the blanks a startup error (serve.py).
+    env: str = "dev"
+    a11y_name: str = ""  # the operator's accessibility coordinator
+    a11y_email: str = ""
+    a11y_phone: str = ""
+    a11y_audit_date: str = ""
+    a11y_updated_date: str = ""
+    a11y_response_days: int = 14
+    operator_name: str = ""
+    operator_email: str = ""
+    retention_files_days: int = 0  # RETENTION_FILES_DAYS: 0 = the storage purge job does nothing (until the owner decides the period)
+
+    @property
+    def site(self) -> dict:
+        return {"a11y": {"name": self.a11y_name, "email": self.a11y_email, "phone": self.a11y_phone, "auditDate": self.a11y_audit_date,
+                         "updatedDate": self.a11y_updated_date, "responseDays": self.a11y_response_days},
+                "operator": {"name": self.operator_name, "email": self.operator_email}}
+
+    def production_gaps(self) -> list[str]:
+        """Names of the site details still blank. Only ENV=production asks for them (the placeholders stay until the commercial launch)."""
+        if self.env != "production":
+            return []
+        need = {"A11Y_COORDINATOR_NAME": self.a11y_name, "A11Y_COORDINATOR_EMAIL": self.a11y_email, "A11Y_COORDINATOR_PHONE": self.a11y_phone,
+                "A11Y_AUDIT_DATE": self.a11y_audit_date, "A11Y_UPDATED_DATE": self.a11y_updated_date, "OPERATOR_NAME": self.operator_name, "OPERATOR_EMAIL": self.operator_email}
+        return [k for k, v in need.items() if not v]
 
     @property
     def calendar_enabled(self) -> bool:
@@ -63,7 +88,7 @@ class Settings:
         if base and (pu.scheme not in ("http", "https") or not pu.hostname or pu.fragment or pu.query
                      or (pu.scheme == "http" and pu.hostname not in ("localhost", "127.0.0.1"))):
             raise RuntimeError("PORTAL_BASE_URL must be https (http only for localhost)")
-        openai_model = opt("OPENAI_MODEL", "gpt-5-nano")
+        openai_model = opt("OPENAI_MODEL", "gpt-5-mini")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", openai_model):
             raise RuntimeError("OPENAI_MODEL is not a valid model name")
         stt_model = opt("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")
@@ -89,7 +114,16 @@ class Settings:
                 Vault(g["TOKEN_ENCRYPTION_KEY"])
             except ValueError:
                 raise RuntimeError("TOKEN_ENCRYPTION_KEY must be Fernet keys, comma separated")
+        resp = int(opt("A11Y_RESPONSE_DAYS", "14"))
+        keep = int(opt("RETENTION_FILES_DAYS", "0"))
+        if not 1 <= resp <= 90 or not 0 <= keep <= 3650:
+            raise RuntimeError("A11Y_RESPONSE_DAYS must be 1..90 and RETENTION_FILES_DAYS 0..3650")
+        site = {k: env.get(k, "").strip()[:120] for k in ("A11Y_COORDINATOR_NAME", "A11Y_COORDINATOR_EMAIL", "A11Y_COORDINATOR_PHONE", "A11Y_AUDIT_DATE",
+                                                           "A11Y_UPDATED_DATE", "OPERATOR_NAME", "OPERATOR_EMAIL")}
         return cls(
+            env=opt("ENV", "dev").lower(), a11y_name=site["A11Y_COORDINATOR_NAME"], a11y_email=site["A11Y_COORDINATOR_EMAIL"], a11y_phone=site["A11Y_COORDINATOR_PHONE"],
+            a11y_audit_date=site["A11Y_AUDIT_DATE"], a11y_updated_date=site["A11Y_UPDATED_DATE"], a11y_response_days=resp,
+            operator_name=site["OPERATOR_NAME"], operator_email=site["OPERATOR_EMAIL"], retention_files_days=keep,
             google_client_id=g["GOOGLE_CLIENT_ID"], google_client_secret=g["GOOGLE_CLIENT_SECRET"],
             google_redirect_uri=g["GOOGLE_REDIRECT_URI"], token_encryption_key=g["TOKEN_ENCRYPTION_KEY"],
             supabase_url=url,

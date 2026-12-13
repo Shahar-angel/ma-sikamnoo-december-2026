@@ -16,6 +16,8 @@ const DENIED = "אין הרשאה למיקרופון. לחצו על סמל המ�
 const AUDIO = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }; // a phone in a noisy room: the browser cleans the voice first
 let serverOff = false; // the server said "not configured": the browser recognizer from now on
 let active = null; // the recording that is running: only one at a time
+const NOTICED = "ms.micNotice"; // the one-line notice is shown with the first recording of the tab (G-02)
+const noticed = () => { try { return sessionStorage.getItem(NOTICED) === "1"; } catch { return true; } };
 
 export const canServer = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
 // Is there any way to speak? When not, the caller hides the mic and the typed box stays.
@@ -26,7 +28,7 @@ const reduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduce
 // btn: the caller's button. onText(text): a trimmed, non-empty transcript, to be inserted as text only (never as HTML).
 // long: the opening or visit notes: up to 120 seconds and the stronger model on the server.
 export function attachMic(btn, onText, { long = false } = {}) {
-  let stop = null, busy = false, status = null, bars = null, tick = 0, shown = 0, hide = 0;
+  let stop = null, busy = false, status = null, bars = null, notice = null, tick = 0, shown = 0, hide = 0, showNotice = false;
   const label = btn.getAttribute("aria-label") || "הקלטה";
   const max = long ? LONG_MS : SHORT_MS;
 
@@ -38,8 +40,12 @@ export function attachMic(btn, onText, { long = false } = {}) {
     const spin = document.createElement("span"); spin.className = "mic-spin"; spin.setAttribute("aria-hidden", "true");
     const time = document.createElement("span"); time.className = "mic-time"; time.setAttribute("aria-hidden", "true");
     const msg = document.createElement("span"); msg.className = "mic-msg";
-    status = document.createElement("span"); status.className = "mic-state"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); status.hidden = true;
-    status.append(bars, spin, time, msg);
+    notice = document.createElement("span"); notice.className = "mic-notice"; notice.hidden = true;
+    const more = Object.assign(document.createElement("a"), { href: "/pages/privacy.html", target: "_blank", rel: "noopener", textContent: "פרטים" });
+    const sr = Object.assign(document.createElement("span"), { className: "sr-only", textContent: " (נפתח בחלון חדש)" });
+    notice.append("ההקלטה נשלחת לתמלול בשירות חיצוני. ", more, sr);
+    status = document.createElement("span"); status.className = "mic-state sr-only"; status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); // never hidden: a live region that is created hidden may not announce
+    status.append(bars, spin, time, msg, notice);
     (btn.closest(".field") || btn.parentNode).append(status);
     return status;
   }
@@ -47,10 +53,13 @@ export function attachMic(btn, onText, { long = false } = {}) {
   function show(state, text = "") {
     clearTimeout(hide);
     const s = ui();
-    s.hidden = state === "idle"; s.dataset.state = state;
+    s.classList.toggle("sr-only", state === "idle"); s.dataset.state = state; // only the text changes: the region stays in the page
     s.querySelector(".mic-msg").textContent = text;
+    if (state === "listening" && !showNotice && !noticed()) { showNotice = true; try { sessionStorage.setItem(NOTICED, "1"); } catch { /* shown once more at most */ } }
+    notice.hidden = !(showNotice && state === "listening");
+    if (state !== "listening") showNotice = false; // once per tab: the next recording of this button has no notice
     btn.classList.toggle("rec", state === "listening");
-    btn.toggleAttribute("disabled", state === "processing");
+    if (state === "processing") btn.setAttribute("aria-disabled", "true"); else btn.removeAttribute("aria-disabled"); // not "disabled": the focused button keeps its focus (busy guards the click)
     if (state === "listening") btn.setAttribute("aria-pressed", "true"); else btn.removeAttribute("aria-pressed"); // the name stays; aria-pressed says it is recording
     if (state === "processing") btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
     if (state === "captured") hide = setTimeout(() => show("idle"), 3500);
@@ -102,7 +111,7 @@ export function attachMic(btn, onText, { long = false } = {}) {
 
   async function viaServer() {
     show("processing", "מכינים את המיקרופון…");
-    btn.removeAttribute("disabled"); // a pending permission prompt is not "processing": the button stays pressable
+    btn.removeAttribute("aria-disabled"); // a pending permission prompt is not "processing": the button stays pressable
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia(AUDIO); }
     catch (e) { fail(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? DENIED : FAIL); return; }
@@ -138,6 +147,8 @@ export function attachMic(btn, onText, { long = false } = {}) {
     timer = setTimeout(() => { announce("הגעתם לזמן המקסימלי. ההקלטה נשלחת"); stop?.(); }, max);
   }
 
+  if (btn.parentNode) ui(); // the live region exists before the first message, so it is announced: now, or (a button not in the page yet) when the user reaches it
+  else for (const ev of ["focus", "pointerdown"]) btn.addEventListener(ev, ui, { once: true });
   btn.addEventListener("click", () => {
     if (stop) { stop(); return; }
     if (busy) return;

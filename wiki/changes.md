@@ -1063,3 +1063,96 @@
 - עודכן: ` frontend/js/profile.js `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-13 09:42] feature/grok-fixes-1
+- עודכן: ` .gitattributes `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/attachments.py `
+- עודכן: ` backend/app/services/ai_voice.py `
+- עודכן: ` backend/app/services/bill.py `
+- עודכן: ` backend/app/services/ics.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/app/services/supabase.py `
+- עודכן: ` backend/app/services/wrap.py `
+- עודכן: ` backend/requirements.txt `
+- עודכן: ` backend/tests/conftest.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_addition_parse.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_grok1.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_work.py `
+- עודכן: ` backend/tests/test_screens_r3.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/billview.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/stage.js `
+- עודכן: ` frontend/js/stageview.js `
+- ועוד 14
+
+## [2026-12-13 10:34] feature/grok-fixes-2
+- עודכן: ` .claude/hooks/memory-check.mjs `
+- עודכן: ` .claude/hooks/memory-check.test.mjs `
+- נוסף: ` .githooks/stage.mjs `
+- עודכן: ` .githooks/update-memory.mjs `
+- עודכן: ` .githooks/update-memory.test.mjs `
+- עודכן: ` .githooks/update-readme.mjs `
+- נוסף: ` .github/dependabot.yml `
+- נוסף: ` .github/workflows/ci.yml `
+- עודכן: ` Dockerfile `
+- עודכן: ` README.md `
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/calendar.py `
+- נוסף: ` backend/app/api/terms.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/core/config.py `
+- נוסף: ` backend/app/core/envfile.py `
+- נוסף: ` backend/app/core/logs.py `
+- עודכן: ` backend/app/core/ratelimit.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/portal.py `
+- נוסף: ` backend/app/services/purge.py `
+- נוסף: ` backend/app/services/quota.py `
+- עודכן: ` backend/app/services/supabase.py `
+- נוסף: ` backend/requirements-dev.in `
+- עודכן: ` backend/requirements-dev.txt `
+- נוסף: ` backend/requirements.in `
+- עודכן: ` backend/requirements.txt `
+- עודכן: ` backend/run_calendar.py `
+- עודכן: ` backend/run_live_tests.py `
+- עודכן: ` backend/run_local.py `
+- נוסף: ` backend/run_purge.py `
+- עודכן: ` backend/run_reminders.py `
+- עודכן: ` backend/serve.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_grok2.py `
+- ועוד 53
+
+## [2026-12-13 10:53] feature/grok-fixes-2
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` frontend/js/auth.js `
+- עודכן: ` frontend/js/terms.js `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

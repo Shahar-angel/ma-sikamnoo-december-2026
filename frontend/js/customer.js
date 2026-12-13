@@ -8,7 +8,7 @@ import { flowOf, latestEstimate } from "./stage.js";
 import { mountStage } from "./stageview.js";
 import { waUrl } from "./visit.js";
 import { diagOn, loadProfile, wrapText } from "./wrap.js";
-import { boot, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, liveRefresh, money, q, row } from "./ui.js";
+import { boot, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, liveRefresh, money, newWindow, q, row } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id") || "";
@@ -28,7 +28,7 @@ async function card(silent = false) {
   const chat = waUrl(c.phone, wrapText("רציתי לעדכן אותך.", c.full_name, prof));
   const head = el("div", { class: "cust-head" }, el("p", { class: "mut" }, c.address),
     el("div", { class: "row" }, el("a", { class: "btn secondary", id: "call", href: `tel:${c.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, c.phone),
-      chat ? el("a", { class: "btn secondary", id: "chat", href: chat, target: "_blank", rel: "noopener" }, "וואטסאפ") : null));
+      chat ? el("a", { class: "btn secondary", id: "chat", href: chat, target: "_blank", rel: "noopener" }, "וואטסאפ", newWindow()) : null));
   const prev = el("p", { class: "text-links" }, el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"));
   const w = s.current_work;
   if (!w) {

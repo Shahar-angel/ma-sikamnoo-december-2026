@@ -2,12 +2,15 @@
 import { goLogin, requireSession, signOut } from "./auth.js";
 import { $, el, focusHeading, stateBox } from "./dom.js";
 import { initMenu } from "./menu.js";
+import { VISIT_KIND, grp } from "./messages.js";
+import { termsGate } from "./terms.js";
 
 export function boot(name) {
   if (!requireSession(name)) return false;
   initMenu();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
+  termsGate((location.pathname.match(/(\w+)\.html$/) || [])[1]); // before first use: the terms and privacy notice (redirects when not yet accepted)
   return true;
 }
 
@@ -27,10 +30,12 @@ export async function guard(box, fn) {
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const bdi = (s) => el("bdi", {}, s);
+export const newWindow = () => el("span", { class: "sr-only" }, " (נפתח בחלון חדש)"); // for a link with target=_blank: said to a screen reader
 // A status chip: a shape and words, never colour alone. kind: act (the professional must act) | ok (the customer answered) | hold (waiting for the customer)
 const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
 export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
-export const money = (v) => bdi(`₪${v}`);
+export { grp };
+export const money = (v) => bdi(`₪${grp(v)}`);
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
 // ---- Israel time ----
@@ -56,7 +61,7 @@ export const q = (params) => new URLSearchParams(params).toString();
 
 export const WO_STATUS = { draft: "טיוטה", open: "פתוחה", awaiting_customer_approval: "ממתינה לאישור הלקוח", awaiting_action: "ממתינה לפעולה", in_progress: "בביצוע", completed: "הושלמה", closed: "נסגרה" };
 export const APPT_STATUS = { proposed: "ממתינה לאישור הלקוח", confirmed: "מאושרת", declined: "הלקוח דחה", change_requested: "הלקוח ביקש מועד אחר", cancelled: "בוטלה" };
-export const APPT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
+export const APPT_KIND = VISIT_KIND;
 
 // A wall-clock time in Israel (as typed into a datetime-local box, which the browser would read in ITS zone) -> a UTC ISO string. The offset is the one at noon of that day.
 export function ilInstant(y, m, d, h, mi) {

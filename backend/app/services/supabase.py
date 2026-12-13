@@ -33,7 +33,7 @@ def eq(value: UUID | Enum | int) -> str:
 def _utc(value: datetime) -> str:
     if value.tzinfo is None:
         raise TypeError("filter datetimes must be timezone-aware")
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # safe by construction: no comma, plus or space
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")  # zero-padded year on every OS (strftime("%Y") is not on glibc); safe by construction: no comma, plus or space
 
 
 def gte(value: datetime) -> str:
@@ -129,6 +129,14 @@ class Supabase:
         """Insert-only upload (x-upsert false); the path is built by the caller from ids and a uuid, never a file name."""
         await self._send("POST", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage upload", content=chunks,
                          headers={"Content-Type": content_type, "Content-Length": str(size), "x-upsert": "false"})
+
+    async def remove(self, path: str) -> None:
+        """Delete one stored object (service key only: the bucket has no delete policy for users). Already gone (404) is fine."""
+        try:
+            await self._send("DELETE", f"{self.base}/storage/v1/object/{BUCKET}/{path}", "storage delete")
+        except AppError as e:
+            if e.status != 404:
+                raise
 
     async def sign(self, path: str, seconds: int) -> str:
         out = await self._send("POST", f"{self.base}/storage/v1/object/sign/{BUCKET}/{path}", "storage sign", body={"expiresIn": seconds})

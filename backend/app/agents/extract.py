@@ -257,6 +257,10 @@ class LLMEngine:
         self._mock = MockEngine()
         self._client = client if client is not None else (self._make(api_key) if api_key else None)
 
+    async def _rules(self, task: str, data: dict) -> dict:
+        """The rule parser answers in place of the model, for ANY task: the envelope says so, and every card shows the notice."""
+        return {**await self._mock.run(task, data), "engine": "rules"}
+
     async def run(self, task: str, data: dict) -> dict:
         if task not in ("propose_work_order", "visit", "estimate", "lookup", "change", "reschedule", "completion"):
             return await self._mock.run(task, data)
@@ -286,7 +290,7 @@ class LLMEngine:
                 raw = json.loads(await self._call(ESTIMATE_SYSTEM + clock, prev + f"<text>\n{safe}\n</text>", ESTIMATE_SCHEMA, "estimate"))
                 res = build_estimate(raw, data["now"])
                 if res is None or not res[2]["items"]:
-                    return await self._mock.run(task, data)
+                    return await self._rules(task, data)
                 it = res[2]["items"]
                 return {"engine": self.name, "confidence": 0.9, "question": None, "data": {
                     "description": ", ".join(i["description"] for i in it)[:2000], "net_amount": None, "items": it,
@@ -296,7 +300,7 @@ class LLMEngine:
                 raw = json.loads(await self._call(( ESTIMATE_SYSTEM if est else LOOKUP_SYSTEM) + clock, (prev if est else "") + f"<text>\n{safe}\n</text>", ESTIMATE_SCHEMA if est else LOOKUP_SCHEMA, task))
                 res = build_estimate(raw, data["now"]) if est else build_lookup(raw, data["now"])
                 if res is None:  # nothing usable: the rules ask the one question
-                    return await self._mock.run(task, data)
+                    return await self._rules(task, data)
                 return {"engine": self.name, "confidence": res[0], "question": res[1], "data": res[2]}
             raw = json.loads(await self._call(SYSTEM + clock, "<opening>\n" + safe + "\n</opening>"))
             if task == "visit":  # same extraction, then only the name, the kind and the time are used (validated like the opening's)
@@ -312,7 +316,7 @@ class LLMEngine:
             return {"engine": self.name, "confidence": conf, "question": question, "data": out}
         except Exception as e:  # no key, timeout, refusal, cut-off, invalid JSON: the rule parser answers (type only: no text, no key, no message)
             log.warning("%s opening fell back to the rules: %s", self.name, type(e).__name__)
-            out = await self._mock.run(task, data)
+            out = await self._rules(task, data)
             if out["data"] and task == "propose_work_order":
                 out["data"]["ai_fallback"] = True
                 out["data"]["engine"] = "rules"

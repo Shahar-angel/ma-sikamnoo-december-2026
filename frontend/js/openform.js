@@ -62,7 +62,8 @@ export function openForm(d) {
   addBtn.addEventListener("click", () => { addItem(); rows[rows.length - 1].desc.focus(); });
 
   const said = d.add_vat_source === "original", exempt = vatMode() === "exempt"; // words in the text beat the profile's default
-  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...((said ? d.add_vat : !exempt && d.add_vat) ? { checked: true } : {}) });
+  const start = said ? d.add_vat : !exempt && d.add_vat;
+  const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...(start ? { checked: true } : {}) });
   const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
     ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
@@ -100,7 +101,7 @@ export function openForm(d) {
     if (!v) return null;
     const when = v.kind ? { starts_at: v.starts_at, local: fmtDT(v.starts_at) } : null;
     return {
-      prefill: { title: title.i.value.trim(), description: d.description.value || "", address: addr.i.value.trim(), customer_name: name.i.value.trim(), customer_phone: phone.i.value.trim(), internal_note: note.value.trim(), items, add_vat: vat.checked },
+      prefill: { title: title.i.value.trim(), description: d.description.value || "", address: addr.i.value.trim(), customer_name: name.i.value.trim(), customer_phone: phone.i.value.trim(), internal_note: note.value.trim(), items, add_vat: vat.checked, add_vat_source: vat.checked === start ? d.add_vat_source : "original" }, // the source is kept to the next screen; a changed box is the professional's own word
       diagnosis: v.kind === "diagnosis" ? { kind: "diagnosis", ...when, net_amount: pay.net, add_vat: !!pay.net && pay.vat } : null,
       work: v.kind === "work" ? { kind: "work", ...when } : null,
     };

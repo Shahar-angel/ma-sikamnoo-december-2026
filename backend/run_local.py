@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import Settings
 from app.main import create_app
-from run_live_tests import DEV_REF, load
+from app.core.envfile import DEV_REF, load
 
 HOST, PORT = "127.0.0.1", 8080
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -27,7 +27,7 @@ REQUIRED = ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY")
 
 
 def config_js(settings: Settings, supabase_url: str | None = None) -> str:
-    cfg = {"apiBase": "/api/v1", "supabaseUrl": supabase_url or settings.supabase_url, "supabasePublishableKey": settings.publishable_key}
+    cfg = {"apiBase": "/api/v1", "supabaseUrl": supabase_url or settings.supabase_url, "supabasePublishableKey": settings.publishable_key, "site": settings.site}
     return "window.MS_CONFIG=" + json.dumps(cfg) + ";\n"
 
 
@@ -61,6 +61,8 @@ def mount_frontend(app: FastAPI, settings: Settings, frontend: Path = FRONTEND, 
         res = await call_next(request)
         res.headers["X-Content-Type-Options"] = "nosniff"
         res.headers["X-Frame-Options"] = "DENY"
+        res.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"  # ignored over plain http (localhost)
+        res.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=(), payment=()"
         if request.url.path.startswith("/api/"):  # the API's own guard sets cache and referrer headers
             res.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
         else:

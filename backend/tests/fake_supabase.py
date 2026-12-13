@@ -18,13 +18,13 @@ MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "au
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
        "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs",
-       "calendar_connections", "calendar_oauth_states", "calendar_jobs"}
+       "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances"}
 CAL_FNS = {"create_calendar_state", "consume_calendar_state", "save_calendar_connection", "get_calendar_connection", "set_calendar_state",
            "disconnect_calendar", "claim_calendar_jobs", "finish_calendar_job"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs"}}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
-           "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
+           "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set(), "terms_acceptances": {"select"}}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
@@ -130,6 +130,7 @@ class FakeSupabase:
     def __init__(self, public_key, kid):
         self.public_key, self.kid = public_key, kid
         self.tables = {t: [] for t in ALL}
+        self.usage = {}  # usage_hit counters: scope -> hits today
         self.auth_emails = {}  # owner id -> auth.users e-mail (read by claim_reminders)
         self.auth_unconfirmed = set()  # owner ids whose e-mail is not confirmed (email_confirmed_at is null)
         self.objects = {}  # storage path -> (bytes, content type)
@@ -289,6 +290,10 @@ class FakeSupabase:
             self.signed.append((name, body["expiresIn"], role))
             return self.ok(200, {"signedURL": f"/object/sign/work-files/{name}?token=SIGNTOKEN"})
         name = rest.removeprefix("work-files/")
+        if req.method == "DELETE" and role == "service":  # the purge job
+            if self.objects.pop(name, None) is None:
+                raise Err(404, "")
+            return self.ok(200, {"message": "Successfully deleted"})
         if role != "user" or not re.fullmatch(f"{UID}/{UID}/{UID}(\\.[a-z0-9]{{1,5}})?", name):
             raise Err(403, "")
         owner, wo = name.split("/")[:2]
@@ -308,6 +313,13 @@ class FakeSupabase:
     def rpc(self, fn, role, body, sub=None):
         if role == "user" and fn == "search_customers":
             return self.ok(200, self.search_customers(sub, body["p_q"]))
+        if role == "user" and fn == "accept_terms":
+            if not any(r["owner_id"] == sub and r["version"] == body["p_version"] for r in self.tables["terms_acceptances"]):
+                self.tables["terms_acceptances"].append({"owner_id": sub, "version": body["p_version"], "accepted_at": now()})
+            return self.ok(200, True)
+        if role == "service" and fn == "usage_hit":
+            self.usage[body["p_scope"]] = self.usage.get(body["p_scope"], 0) + 1
+            return self.ok(200, self.usage[body["p_scope"]] <= body["p_limit"])
         if role == "service" and fn == "claim_reminders":
             return self.ok(200, self.claim_reminders(body["p_limit"]))
         if role == "service" and fn == "finish_reminder":
@@ -542,7 +554,7 @@ class FakeSupabase:
         row.update({"source_reference": None, "visibility": "customer", "created_by": None, "corrects_event_id": None, **row})
         if row["event_type"] not in EVENT_TYPES or row["source_type"] not in SOURCES or not row["description"].strip():
             raise Err(400, "23514")
-        if row["visibility"] not in ("customer", "internal") or (row["visibility"] == "internal" and row["event_type"] != "system"):
+        if row["visibility"] not in ("customer", "internal") or (row["visibility"] == "internal" and row["event_type"] not in ("system", "file")):
             raise Err(400, "23514")
         if (row["event_type"] == "correction") != (row["corrects_event_id"] is not None):
             raise Err(400, "23514")

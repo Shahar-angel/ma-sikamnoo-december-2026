@@ -103,7 +103,7 @@ def test_confirm_marks_task_and_returns_prefill_creating_nothing(client, fake):
     assert r.status_code == 200 and r.json()["status"] == "confirmed"
     assert r.json()["prefill"] == {"title": TEXT[:len(r.json()["prefill"]["title"])], "description": TEXT, "address": "הרצל 5 תל אביב",
                                    "customer_name": "דנה לוי", "customer_phone": "050-1234567",
-                                       "items": [{"kind": "labor", "description": "עבודה", "amount": "500.00"}, {"kind": "part", "description": "חלקים", "amount": "250.50"}], "add_vat": True}
+                                       "items": [{"kind": "labor", "description": "עבודה", "amount": "500.00"}, {"kind": "part", "description": "חלקים", "amount": "250.50"}], "add_vat": True, "add_vat_source": "ai_inference"}
     writes = {e[1] for e in fake.log[n:] if e[0] != "GET"}
     assert writes == {"ai_tasks"} and not fake.tables["work_orders"]
     err(post(client, f"/ai/tasks/{t['id']}/confirm"), 409, "invalid_state")

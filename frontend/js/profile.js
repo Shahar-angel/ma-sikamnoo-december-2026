@@ -3,6 +3,7 @@ import { goLogin, requireSession, signOut } from "./auth.js";
 import { focusIfNavigated } from "./ui.js";
 import { initMenu } from "./menu.js";
 import { api } from "./api.js";
+import { termsGate } from "./terms.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
 import { micIcon, NOTE, profileFlow, talk } from "./agent.js";
 import { micFor } from "./openform.js";
@@ -33,6 +34,7 @@ function validate(v) {
 }
 
 if (requireSession("profile")) {
+  termsGate("profile");
   initMenu();
   focusIfNavigated();
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });

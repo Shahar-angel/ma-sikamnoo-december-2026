@@ -203,3 +203,16 @@ test('script failure (changes.md is a directory) aborts with a message', () => {
   assert.match(r.stderr, /update-memory: failed/);
   cleanup(repo);
 });
+
+test('G-15: unrelated unstaged edits of changes.md are not carried into the commit', () => {
+  const repo = mkRepo();
+  write(repo, 'a.txt', '1'); ok(repo, 'add', 'a.txt'); ok(repo, 'commit', '-q', '-m', 'one');
+  const before = committed(repo);
+  write(repo, 'wiki/changes.md', before + '\nMY UNSTAGED NOTE\n'); // an edit the person has not staged
+  write(repo, 'b.txt', '2'); ok(repo, 'add', 'b.txt');
+  ok(repo, 'commit', '-q', '-m', 'two');
+  assert.ok(!committed(repo).includes('MY UNSTAGED NOTE'), 'the note stayed out of the commit');
+  assert.match(committed(repo), /b\.txt/);
+  assert.ok(changes(repo).includes('MY UNSTAGED NOTE') && changes(repo).includes('b.txt'), 'and stays in the working copy');
+  cleanup(repo);
+});

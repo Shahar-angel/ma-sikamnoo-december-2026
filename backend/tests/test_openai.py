@@ -62,7 +62,7 @@ def test_request_settings_follow_the_spec():
     sys_ = c.get("system") or c.get("instructions")
     assert sys_.index("Never invent") < sys_.index("2026-12-05 12:30")
     fmt = c["text"]["format"]
-    assert c["model"] == "gpt-5-nano" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
+    assert c["model"] == "gpt-5-mini" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
     g = Fake(GOOD)
     run(g, model="gpt-4.1-nano")
     assert "reasoning" not in g.calls[0]  # a non-reasoning model takes no effort
@@ -70,7 +70,7 @@ def test_request_settings_follow_the_spec():
 
 def test_no_key_uses_the_rules_and_flags_it():
     r = asyncio.run(OpenAIEngine(api_key="").run("propose_work_order", {"text": TEXT, "now": NOW}))
-    assert r["engine"] == "mock" and ProposeData.model_validate(r["data"]).ai_fallback is True
+    assert r["engine"] == "rules" and ProposeData.model_validate(r["data"]).ai_fallback is True
 
 
 @pytest.mark.parametrize("fake", [
@@ -78,7 +78,7 @@ def test_no_key_uses_the_rules_and_flags_it():
     Fake("{not json"), Fake("[]"), Fake(""), ], ids=["timeout", "api-error", "refusal", "max_tokens", "invalid-json", "not-an-object", "empty"])
 def test_every_failure_falls_back_to_the_rules(fake):
     r = run(fake)
-    assert r["engine"] == "mock" and ProposeData.model_validate(r["data"]).ai_fallback is True and r["data"]["title"]["value"]
+    assert r["engine"] == "rules" and ProposeData.model_validate(r["data"]).ai_fallback is True and r["data"]["title"]["value"]
 
 
 def test_past_date_is_not_kept_and_asks():
@@ -148,7 +148,7 @@ def test_engine_selection_and_settings(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "p")
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    assert Settings.from_env().openai_model == "gpt-5-nano"
+    assert Settings.from_env().openai_model == "gpt-5-mini"
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1-nano")
     assert Settings.from_env().openai_model == "gpt-4.1-nano"
     monkeypatch.setenv("OPENAI_MODEL", "x y")
@@ -162,7 +162,7 @@ def test_voice_visit_uses_the_model_and_falls_back_to_the_rules():
     r = run(Fake(raw), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")
     d = VisitData.model_validate(r["data"])
     assert r["engine"] == "openai" and (d.query, d.kind, d.starts_at) == ("אלדד", "diagnosis", "2026-12-08T08:00:00Z")
-    assert run(Fake(boom=httpx.ReadTimeout("t")), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")["engine"] == "mock"
+    assert run(Fake(boom=httpx.ReadTimeout("t")), "קבע אבחון לאלדד ביום שלישי בעשר", task="visit")["engine"] == "rules"
 
 
 OPEN = 'אבי שטרית\nנזילה בתקרה\nרעף 100 ש"ח\nחומר 200\nעבודה 300\nטלפון 054-12309876\nהסיגליות 11 רחובות\nללא בדיקת אבחון\nקבענו תיקון יום שלישי 12.12.2026, שעה 16:30'

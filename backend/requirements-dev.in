@@ -1,0 +1,4 @@
+# Test tools on top of the app dependencies. requirements-dev.txt is generated (with hashes):
+#   pip-compile --generate-hashes --strip-extras -o requirements-dev.txt requirements-dev.in
+-r requirements.in
+pytest==9.2.0

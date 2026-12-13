@@ -84,6 +84,8 @@ if (process.env.E2E_TRACE) { const T0 = Date.now(); const lg = (...a) => console
   globalThis.lg = lg; }
 const go = (path) => page.goto(base + path, { waitUntil: 'networkidle0' });
 const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
+// G-20: a binding answer on the customer's page (approve an estimate, an addition or a permission; decline a visit) asks once more inside the page
+const answerYes = async (sel) => { await page.click(sel); await page.waitForSelector('[id^=cf-][id$=-yes]'); await page.click('[id^=cf-][id$=-yes]'); };
 const waitText = (sel, sub, ms = 8000) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub);
 const type = async (sel, v) => { await page.$eval(sel, (n) => { n.value = ''; }); if (v) await page.type(sel, v); };
 const nav = (fn) => Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), fn()]);
@@ -113,13 +115,17 @@ await step('login: empty submit shows linked errors, focus on the first, alert t
   has(await text('#email-err'), 'כתובת האימייל אינה תקינה', 'bad email');
 });
 
-await step('signup: short password, then success lands on the profile (first login)', async () => {
-  await go('/pages/signup.html'); await shot('signup');
-  await page.type('#email', EMAIL); await page.type('#password', '123'); await page.click('#submit');
-  has(await text('#password-err'), 'לפחות 8 תווים', 'short password'); eq((await active()).id, 'password', 'focus');
-  await type('#password', PASS);
-  await nav(() => page.click('#submit'));
-  eq(path(), '/pages/profile.html', 'path');
+await step('invite-only: no signup page; login says so; an invited account logs in, accepts the terms once, and lands on the profile (first login)', async () => {
+  eq((await fetch(base + '/pages/signup.html')).status, 404, 'no signup page');
+  await go('/pages/login.html'); eq(await text('#invite-only'), 'ההרשמה בהזמנה בלבד', 'notice'); eq(await page.$$eval('a[href*=signup]', (n) => n.length), 0, 'no signup link'); await shot('login');
+  await ctl('adduser', EMAIL + '|' + PASS + '|1|0'); // the owner invited this person (Supabase dashboard); the terms are not accepted yet
+  await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
+  await page.waitForFunction(() => location.pathname === '/pages/terms.html', { timeout: 8000 }); // the gate: nothing opens before the terms are accepted
+  eq(await text('#h1'), 'לפני שמתחילים', 'terms h1'); eq(await ctl('count', 'terms_acceptances'), '0', 'nothing recorded yet'); await shot('terms');
+  has(await page.$eval('a[href="/pages/privacy.html"]', (n) => n.textContent), 'מדיניות פרטיות', 'privacy link');
+  await nav(() => page.click('#accept'));
+  eq(await ctl('count', 'terms_acceptances'), '1', 'acceptance recorded');
+  await page.waitForFunction(() => location.pathname === '/pages/profile.html', { timeout: 8000 }); // no profile yet: home sends it to the profile form
 });
 
 await step('profile first login: welcome, validation, HTML kept as text, saves and goes home', async () => {
@@ -158,7 +164,7 @@ await step('no-scroll at 375x700 and no sideways scroll at 320 (home, profile)',
 });
 
 await step('no-scroll at 375x700 on the login pages', async () => {
-  for (const p of ['/pages/login.html', '/pages/signup.html', '/pages/forgot.html']) {
+  for (const p of ['/pages/login.html', '/pages/forgot.html']) {
     await go(p); const o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error(`${p} overflow ${JSON.stringify(o)}`);
   }
 });
@@ -210,7 +216,7 @@ await step('login by keyboard only (Tab order, typing, Enter) then home', async 
   await go('/pages/login.html');
   const order = [];
   for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|הרשמה|שכחתי סיסמה|הצהרת נגישות', 'tab order');
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
   await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
@@ -277,18 +283,11 @@ await step('sign out with an expired access token: refresh first, then logout, t
   has(calls[last], 'POST logout', 'last call'); has(calls[last - 1], 'refresh_token', 'refresh just before logout');
 });
 
-await step('signup with e-mail confirmation: message, login blocked until confirmed', async () => {
-  await ctl('autoconfirm', 0);
-  await go('/pages/signup.html'); await type('#email', 'new@example.co'); await type('#password', PASS); await page.click('#submit');
-  await waitText('#status', 'שלחנו אליכם הודעה');
+await step('an invited account whose e-mail is not confirmed cannot log in', async () => {
+  await ctl('adduser', 'new@example.co|' + PASS + '|0|1');
   await go('/pages/login.html'); await type('#email', 'new@example.co'); await type('#password', PASS); await page.click('#submit');
   await waitText('#email-err, #alert', 'האימייל עדיין לא אושר');
-  await ctl('confirm', 1); await ctl('autoconfirm', 1);
-});
-
-await step('signup with an existing e-mail: message on the e-mail field', async () => {
-  await go('/pages/signup.html'); await type('#email', EMAIL); await type('#password', PASS); await page.click('#submit');
-  await waitText('#email-err', 'כבר קיים חשבון'); eq((await active()).id, 'email', 'focus');
+  await ctl('confirm', 1);
 });
 
 await step('forgot password: same message for a known and an unknown address', async () => {
@@ -409,6 +408,7 @@ await step('search: 26 customers paged by 10 with "עוד", by name / phone / ad
 
 // the engine's own totals, for comparison with what the page shows
 const histApi = (id, qs = '') => apiGet(`/customers/${id}/history?limit=50${qs}`);
+const grp = (v) => String(v).replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ',')); // the same he-IL grouping the screens use
 const totalsOnPage = () => page.$$eval('#content .card .rrow', (rows) => rows.map((r) => r.lastElementChild.textContent.trim()));
 const israelYear = () => page.evaluate(async () => (await import('/js/ui.js')).ilDate().y);
 
@@ -417,7 +417,7 @@ await step('history is hidden until asked; all jobs and totals equal the engine\
   if ((await text('#content')).includes('החלפת ברז')) throw new Error('history shown on the card');
   await page.click('a[href*="view=history"]'); await page.waitForSelector('.chips'); await waitText('#h1', 'פעמים קודמות אצל דנה כהן');
   const h = await histApi(S.dana); eq(h.totals.jobs, 4, 'api jobs'); eq(h.totals.agreed_total_sum, '2343.00', 'api sum (413 + 1180 + 500 + 250)');
-  const t = await totalsOnPage(); eq(t[0], '4', 'page jobs'); eq(t[1], '₪2343.00', 'page sum'); eq(t[2], '₪0.00', 'visit fees');
+  const t = await totalsOnPage(); eq(t[0], '4', 'page jobs'); eq(t[1], '₪2,343.00', 'page sum'); eq(t[2], '₪0.00', 'visit fees');
   eq(await page.$$eval('#content ul.list li', (n) => n.length), 4, 'list'); await shot('history');
 });
 
@@ -427,7 +427,7 @@ await step('history periods: השנה / החודש / שנה שעברה / טוו�
     if (!(await page.$eval('details.disc', (n) => n.open))) await page.$eval('details.disc > summary', (n) => n.click());
     await clickText('.chip', key); await page.waitForFunction((k) => document.querySelector('.chip[aria-pressed=true]').textContent === k, {}, key); await sleep(500);
     const api = await histApi(S.dana, qs); const t = await totalsOnPage(); await page.waitForFunction((n) => document.querySelector('#content .rrow').lastElementChild.textContent.trim() === String(n), {}, api.totals.jobs);
-    eq((await totalsOnPage())[1], '₪' + api.totals.agreed_total_sum, key + ' sum'); return api;
+    eq((await totalsOnPage())[1], '₪' + grp(api.totals.agreed_total_sum), key + ' sum'); return api;
   };
   const year = await T('השנה', `&from=${encodeURIComponent(`${y}-01-01T00:00:00+02:00`)}&to=${encodeURIComponent(`${y + 1}-01-01T00:00:00+02:00`)}`);
   if (year.totals.jobs < 2) throw new Error('this year should have at least the Jan job and the open one');
@@ -464,7 +464,7 @@ await step('"כמה גביתי מדנה השנה?": two Danas -> choose -> histo
   const u = new URL(page.url()); const from = u.searchParams.get('from'), to = u.searchParams.get('to'); if (!from || !to) throw new Error('period not in the address');
   const api = await histApi(S.dana, `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
   await page.waitForFunction((n) => document.querySelector('#content .rrow')?.lastElementChild.textContent.trim() === String(n), {}, api.totals.jobs);
-  eq((await totalsOnPage())[1], '₪' + api.totals.agreed_total_sum, 'sum'); eq(await text('.chip[aria-pressed=true]'), 'טווח', 'range chip');
+  eq((await totalsOnPage())[1], '₪' + grp(api.totals.agreed_total_sum), 'sum'); eq(await text('.chip[aria-pressed=true]'), 'טווח', 'range chip');
 });
 
 await step('"תראה לי את ההיסטוריה של דנה כהן": one match, no choice, goes to the history', async () => {
@@ -534,6 +534,9 @@ await step('opening a NEW customer with a free visit; the draft is typed, the ph
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await nav(() => page.click('#yes'));
   await page.click('#who99'); await page.waitForSelector('#new-fields:not([hidden])'); eq(await page.$eval('#c-name', (n) => n.value), 'יעל ברק', 'prefilled');
   await type('#c-phone', '053-555-1212'); await type('#c-addr', 'הגפן 7, חיפה'); await page.click('#go1'); await page.waitForSelector('#go2');
+  // G-25: back from step 2 keeps what was typed and the chosen option
+  await page.goBack(); await page.waitForSelector('#go1'); eq(await page.$eval('#c-phone', (n) => n.value), '053-555-1212', 'back keeps the phone'); eq(await page.$eval('#c-addr', (n) => n.value), 'הגפן 7, חיפה', 'back keeps the address'); eq(await page.$eval('#who99', (n) => n.checked), true, 'back keeps the choice');
+  await page.click('#go1'); await page.waitForSelector('#go2');
   has(await text('#content'), 'בלי תשלום', 'free'); await page.click('#go2'); await waitText('#h1', 'העבודה נפתחה');
   eq(await count('customers'), c0 + 1, 'new customer'); eq(await count('appointments'), a0 + 1, 'free visit saved');
   const wo = new URL(await page.$eval('a.btn.primary', (n) => n.href)).searchParams.get('id'); const ap = (await apiGet(`/work-orders/${wo}/appointments`)).items[0];
@@ -607,7 +610,8 @@ await step('cancel asks first: "no" keeps it, "yes" cancels; 409 reloads; remind
   await shot('cancel-sheet'); eq((await active()).text, 'לא, להשאיר', 'safe choice focused'); await page.keyboard.press('Enter'); await page.waitForFunction(() => !document.querySelector('dialog'));
   eq(await page.$$eval('#content ul.list li', (n) => n.length), n0, 'kept');
   await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'הורדת קובץ יומן');
-  const ics = await page.waitForResponse((r) => r.url().endsWith(`/appointments/${id}/calendar.ics`)); eq(ics.status(), 200, 'ics'); has(ics.headers()['content-type'], 'text/calendar', 'type'); has(await ics.text(), 'BEGIN:VCALENDAR', 'file');
+  const ics = await page.waitForResponse((r) => r.url().endsWith(`/appointments/${id}/calendar.ics`)); eq(ics.status(), 200, 'ics'); has(ics.headers()['content-type'], 'text/calendar', 'type');
+  { const direct = await fetch(ics.url(), { headers: { authorization: ics.request().headers().authorization, accept: 'text/calendar' } }); eq(direct.status, 200, 'ics direct'); has(await direct.text(), 'BEGIN:VCALENDAR', 'file'); } // the body is fetched here: a browser download (a blob link) is not readable on every OS
   await waitText('dialog .sheet-live-status', 'הקובץ הורד');
   await clickText('dialog button', 'תזכורות'); await page.waitForFunction(() => document.querySelector('dialog h2')?.textContent === 'תזכורות'); await waitText('dialog', 'יום לפני:'); eq(/[A-Za-z]{3,}/.test(await text('dialog')), false, 'no English words on the reminders screen'); await shot('reminders'); eq(await page.$$eval('dialog button', (n) => n.some((b) => b.textContent.includes('העתקת'))), false, 'no copy-text button: a message is a wa.me link'); const rw = await page.$('#remind-wa'); if (rw) has(await page.$eval('#remind-wa', (n) => n.href), 'https://wa.me/', 'the reminder opens WhatsApp');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
@@ -661,7 +665,7 @@ await step('voice: the shared recorder (press, press, "מתמללים"), text on
     const before = await name();
     // 1. press, speak, press: "מקליטים", then the server's text goes in as TEXT (HTML stays characters), nothing else changes
     rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: '<b>דן</b> כהן' } });
-    await page.click(mic('שם הלקוח')); await waitText('.mic-state', 'מקשיב'); has(await page.$eval('.mic-state', (n) => n.getAttribute('role')), 'status', 'the state is a live region'); eq(await page.$eval(mic('שם הלקוח'), (b) => b.classList.contains('rec')), true, 'the button is red (rec) while listening');
+    await page.click(mic('שם הלקוח')); await waitText('.mic-state', 'מקשיב'); has(await page.$eval('.mic-state', (n) => n.getAttribute('role')), 'status', 'the state is a live region'); eq(await page.$eval('.mic-state', (n) => n.hidden), false, 'the live region is never hidden'); eq(await page.$eval(mic('שם הלקוח'), (b) => b.disabled), false, 'the focused mic is never disabled'); eq(await page.$eval(mic('שם הלקוח'), (b) => b.classList.contains('rec')), true, 'the button is red (rec) while listening');
     eq(await page.$eval(mic('שם הלקוח'), (b) => b.getAttribute('aria-pressed')), 'true', 'pressed while recording');
     await page.click(mic('שם הלקוח'));
     await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 });
@@ -702,6 +706,20 @@ await step('voice: the shared recorder (press, press, "מתמללים"), text on
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
+await step('the first recording of a tab shows a one-line notice about the outside service, with a link to the privacy page; later ones do not', async () => {
+  await page.evaluate(() => { localStorage.setItem('__rec', '1'); sessionStorage.removeItem('ms.micNotice'); });
+  try {
+    await go('/pages/customers.html'); await page.waitForSelector('#q');
+    const mic = 'button[aria-label="הקלטה מחדש: חיפוש לקוח"]';
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'משה' } });
+    await page.click(mic); await waitText('.mic-notice', 'נשלחת לתמלול בשירות חיצוני');
+    eq(await page.$eval('.mic-notice', (n) => n.hidden), false, 'visible while recording'); eq(await page.$eval('.mic-notice a', (n) => n.getAttribute('href')), '/pages/privacy.html', 'link');
+    await page.click(mic); await waitText('.mic-state', 'נקלט'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'gone after');
+    rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'דנה' } });
+    await page.click(mic); await waitText('.mic-state', 'מקשיב'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'not shown the second time'); await page.click(mic); await waitText('.mic-state', 'נקלט');
+  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
+});
+
 await step('microphones on the customers search box and on every profile text field (the same states); e-mail words become an address', async () => {
   await page.evaluate(() => localStorage.setItem('__rec', '1'));
   try {
@@ -718,8 +736,8 @@ await step('microphones on the customers search box and on every profile text fi
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
-await step('login and signup stay typed: no microphone, no voice button', async () => {
-  for (const p of ['/pages/login.html', '/pages/signup.html', '/pages/forgot.html']) { await go(p); eq(await page.$$eval('.mic, #mic, #voice, #say', (n) => n.length), 0, p); }
+await step('login stays typed: no microphone, no voice button', async () => {
+  for (const p of ['/pages/login.html', '/pages/forgot.html']) { await go(p); eq(await page.$$eval('.mic, #mic, #voice, #say', (n) => n.length), 0, p); }
 });
 
 await step('e-mail link: an expired link shows a clear error, the address is cleaned', async () => {
@@ -736,7 +754,7 @@ await step('e-mail link: confirmation (#access_token… and ?code=…) says "ה�
 });
 
 await step('e-mail link: recovery -> "בחרו סיסמה חדשה", validation, new password works, old does not, token never stored', async () => {
-  await page.evaluate(async () => { await fetch(window.MS_CONFIG.supabaseUrl + '/auth/v1/signup', { method: 'POST', headers: { apikey: window.MS_CONFIG.supabasePublishableKey, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'reset@example.co', password: 'old-password-1' }) }); });
+  await ctl('adduser', 'reset@example.co|old-password-1|1|1');
   const tok = await ctl('mint', 'reset@example.co');
   await goFresh(`/pages/login.html#access_token=${tok}&refresh_token=r&type=recovery&token_type=bearer&expires_in=3600`);
   await page.waitForSelector('#reset:not([hidden])'); eq(await text('#h1'), 'בחרו סיסמה חדשה', 'h1'); eq((await active()).id, 'newpw', 'focus'); eq(new URL(page.url()).hash, '', 'hash removed');
@@ -1048,7 +1066,7 @@ await step('portal page: business, time, address, type and status; "מאשר" / 
   await go('/pages/appointments.html'); await waitText('#content', 'הלקוח ביקש מועד אחר');
   const ap = (await apiGet(`/work-orders/${R3.wo}/appointments`)).items[0]; eq(ap.status, 'change_requested', 'the database state');
   await apiPost(`/work-orders/${R3.wo}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 17) + '00Z' });
-  await goFresh('/pages/portal.html#' + R3.token); await page.waitForSelector('[id^=ok-]'); await page.click('[id^=no-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + R3.token); await page.waitForSelector('[id^=ok-]'); await answerYes('[id^=no-]'); await waitText('#status', 'התשובה נשלחה');
 });
 
 await step('portal page: a new link revokes the old one, an expired or malformed link says so', async () => {
@@ -1067,9 +1085,23 @@ await step('portal: the estimate (items, VAT, total, overrun) with approve bound
   await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('.portal-estimate');
   const t = await text('#content'); for (const w of ['הצעת מחיר', '₪100.00', '₪200.00', 'מע"מ 18', '₪354.00', 'ייתכן שינוי עד ₪100.00 בלי אישור נוסף', 'יש לי שאלה']) has(t, w, w);
   if (t.includes('סודית')) throw new Error('internal note leaked'); eq(await page.$$eval('a[href^="tel:"]', (n) => n.length) > 0, true, 'phone link'); await shot('portal-estimate');
+  { // G-07 G-20 G-35 G-36 G-01 on the customer's page: approve and decline are one component; the answer is asked once more; the question has its own row; money never breaks
+    const r = await page.$$eval('[id^=dec-ok-],[id^=dec-no-]', (b) => b.map((x) => { const c = getComputedStyle(x), q = x.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height), c.backgroundColor, c.color, c.fontWeight, c.fontSize]; }));
+    eq(JSON.stringify(r[0]), JSON.stringify(r[1]), 'approve and decline: one size, colour and weight');
+    const ask = await page.$eval('.portal-estimate a.btn', (a) => ({ sr: a.textContent.includes('נפתח בחלון חדש'), top: a.getBoundingClientRect().top, okBottom: document.querySelector('[id^=dec-ok-]').getBoundingClientRect().bottom }));
+    eq(ask.sr && ask.top >= ask.okBottom - 1, true, 'the question link says "new window" and has its own row');
+    has(await text('#link-expiry'), 'הקישור בתוקף עד', 'the link expiry is on the page');
+    await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 });
+    eq(await page.$$eval('.rrow bdi', (n) => n.every((b) => b.getClientRects().length === 1)), true, '320px: no amount or date breaks across lines');
+    eq(await page.$$eval('.portal-estimate button, .portal-estimate a.btn', (n) => n.every((b) => b.scrollWidth <= b.clientWidth + 1)), true, '320px: no button text is cut'); await page.setViewport(PHONE);
+    await page.click('[id^=dec-ok-]'); await page.waitForSelector('[id^=cf-][id$=-yes]');
+    has(await text('[id^=cf-]:not(button)'), 'לאשר הצעה על ₪354.00?', 'the question names the amount'); eq((await active()).id.endsWith('-yes'), true, 'focus is on the yes button');
+    await page.click('[id^=cf-][id$=-back]'); await page.waitForSelector('[id^=dec-ok-]'); eq((await active()).id.startsWith('dec-ok-'), true, 'back returns focus to the button that was pressed');
+    eq(await page.$eval('[id^=dec-ok-]', (b) => b.closest('.actions').hidden), false, 'the answer buttons are back');
+  }
   rules.re.push({ re: /^POST \/api\/v1\/portal\/decisions$/, res: { status: 409, body: { error: { code: 'view_changed', message: 'x' } } } });
-  await page.click('[id^=dec-ok-]'); await waitText('#alert', 'עודכן בינתיים'); await page.waitForSelector('[id^=dec-ok-]');
-  await page.click('[id^=dec-ok-]'); await waitText('#content', 'סה״כ לעבודה'); await waitText('#content', 'החשבון');
+  await answerYes('[id^=dec-ok-]'); await waitText('#alert', 'עודכן בינתיים'); await page.waitForSelector('[id^=dec-ok-]');
+  await answerYes('[id^=dec-ok-]'); await waitText('#content', 'סה״כ לעבודה'); await waitText('#content', 'החשבון'); eq((await active()).tag, 'H1', 'after an answer the focus is on the heading (the pressed button is gone)');
   eq((await apiGet(`/work-orders/${R3.wo}/agreements`)).items[0].status, 'approved', 'the database state');
 });
 
@@ -1164,7 +1196,7 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   // the customer: the estimate, the overrun, the shown note only, the accessibility contact
   await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#content'), 'ייתכן שינוי עד ₪100.00', 'overrun'); has(await text('#content'), 'החלפתי אטם', 'shown note'); eq((await text('#content')).includes('דלף'), false, 'internal note hidden');
   has(await text('#a11y-h'), 'נגישות', 'a11y card'); has(await text('.portal-a11y'), 'a11y@example.test', 'contact from the profile');
-  await page.click('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
   // 4. an addition inside the overrun: applied, shown as an update; one above: waits for the customer
   await go(`/pages/job.html?id=${R4.wo}`); await clickNext('#next-change'); await page.waitForSelector('dialog[open] #ch-say'); await type('#ch-say', 'הצינור היה סדוק, עוד חמישים'); await page.click('#ch-calc'); await page.waitForSelector('#ch-save');
   has(await text('#ch-where'), 'בתוך החריגה', 'inside'); await page.click('#ch-save'); await waitText('dialog', '✓ התוספת נוספה'); await closeSheet();
@@ -1173,11 +1205,27 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   // 5. finishing is refused while the customer is asked, then works after the answer; the summary and the bill reach the portal
   await clickNext('#next-finish'); await page.waitForSelector('dialog[open] #fi-say'); await type('#fi-say', 'סיימתי. החלפתי סיפון וצינור, בדקתי, אין נזילה'); await page.click('#fi-calc'); await page.waitForSelector('#fi-save');
   eq(await page.$eval('#fi-sum', (n) => n.value), 'החלפתי סיפון וצינור\nבדקתי, אין נזילה', 'two lines'); await page.click('#fi-save'); await waitText('dialog .sheet-live-alert', 'בקשות הממתינות'); await closeSheet();
-  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('.portal-updates'), '₪59.00', 'the inside-overrun addition as an update'); await page.click('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('.portal-updates'), '₪59.00', 'the inside-overrun addition as an update'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
   await go(`/pages/job.html?id=${R4.wo}`); await clickNext('#next-finish'); await page.waitForSelector('dialog[open] #fi-say'); await type('#fi-say', 'סיימתי. החלפתי סיפון וצינור, בדקתי, אין נזילה'); await page.click('#fi-calc'); await page.waitForSelector('#fi-save');
   await page.click('#fi-save'); await waitText('dialog', '✓ העבודה הושלמה'); has(await text('dialog'), '₪590.00', 'the final bill'); R4.tok = await tokOf(); await closeSheet();
   await waitText('#content', 'הושלמה'); eq(await page.$('#next-finish'), null, 'no next steps once done'); has(await text('#content'), 'סיכום העבודה', 'summary part');
   await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('.portal-bill'); has(await text('.portal-bill'), '₪590.00', 'bill total'); has(await text('.portal-bill'), 'בדקתי, אין נזילה', 'summary on the portal');
+});
+
+await step('portal: an update waiting for "ראיתי" is not "all up to date"; the question and "מועד אחר" disclosures say expanded; white focus ring on the green hero; WhatsApp links say "new window"; details keep the control border', async () => {
+  const view = { work_order: { title: 'נזילה', address: 'הגפן 5' }, customer: { full_name: 'דנה' }, expires_at: '2027-01-01T00:00:00Z', agreed_total: '0.00', professional: { business_name: 'עסק בדוי', full_name: 'דני', phone: '050-1112222' },
+    appointments: [], agreements: [], permissions: [], changes: [], events: [], attachments: [], overrun: null, feedback: null, can_feedback: false,
+    updates: [{ id: '00000000-0000-4000-8000-0000000000a1', description: 'ברז', amount: '59.00', created_at: '2026-12-13T08:00:00Z', seen: false, question: null }],
+    bill: { lines: [], changes: [], vat: null, vat_total: '0.00', vat_by_rate: [], pending_total: '0.00', total: '0.00', grand_total: '0.00', visit_fee: null, summary_text: null, partial: false } };
+  rules.re.push({ re: /^GET \/api\/v1\/portal$/, res: { status: 200, body: view } });
+  await goFresh('/pages/portal.html#' + 'A'.repeat(43)); await page.waitForSelector('[id^=qopen-]');
+  eq(await text('#h1'), 'עדכון קטן בעבודה שלך', 'an unseen update: not "all up to date"');
+  eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded') + '|' + (document.getElementById(b.getAttribute('aria-controls')) ? 'controls' : 'none')), 'false|controls', 'the question button: collapsed, names its form');
+  await page.click('[id^=qopen-]'); eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded')), 'true', 'expanded after the click');
+  await page.focus('.portal-hero a'); eq(await page.$eval('.portal-hero a', (a) => getComputedStyle(a).outlineColor), 'rgb(255, 255, 255)', 'the focus ring on the green hero is white');
+  await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#prev-stages');
+  eq(await page.$eval('#prev-stages', (d) => getComputedStyle(d).borderTopColor), 'rgb(117, 111, 92)', 'a disclosure keeps the control border colour');
+  if (await page.$('#chat')) has(await text('#chat'), 'נפתח בחלון חדש', 'the WhatsApp link says it opens a new window');
 });
 
 // ---------- flow focus: the stage line, "חדש מהלקוחות", the feedback, and the whole path as one customer ----------
@@ -1260,11 +1308,11 @@ await step('the whole path as one customer: new from free text, diagnosis visit 
   has(await stageOn(P.customer), 'אבחון', 'stage: diagnosis'); has(await text('#content'), 'הלקוח אישר', 'card: approved');
   has(await text('#content'), 'ביקור אבחון', 'card: the diagnosis visit'); has(await text('#content'), 'עלות הביקור', 'card: the diagnosis fee line'); eq(await page.$('#vb-work'), null, 'no work visit block before a work visit exists');
   // 5. after the diagnosis visit ONE next step: the estimate screen (nothing else of other stages), sent by WhatsApp with ONE link
-  has(await text('#content'), 'הביקור הסתיים: שליחת הצעת מחיר', 'the one next step'); eq(await page.$('#treat-now'), null, 'no "treat now" any more'); await clickNext('#next-estimate'); await page.waitForSelector('#es-say'); await type('#es-say', 'אבחנתי. הסיפון סדוק. חלק מאה, עבודה מאתיים, ואם תהיה חריגה קטנה עד מאה. עכשיו');
+  eq(await page.$eval('#next-estimate', n => n.textContent.trim()), 'שליחת הצעת מחיר', 'the one next step'); eq(await page.$('#treat-now'), null, 'no "treat now" any more'); await clickNext('#next-estimate'); await page.waitForSelector('#es-say'); await type('#es-say', 'אבחנתי. הסיפון סדוק. חלק מאה, עבודה מאתיים, ואם תהיה חריגה קטנה עד מאה. עכשיו');
   await page.click('#es-calc'); await page.waitForSelector('#es-save'); await page.click('#es-save'); await page.waitForFunction(() => !document.querySelector('#es-save'));
   const wEst = waText(await opened()); has(wEst, 'שלחנו לך הצעת מחיר', 'wa: estimate'); has(wEst, 'סך הכול ₪354', 'wa: the estimate total'); has(wEst, '₪100', 'wa: the part'); eq(wEst.includes('אבחון'), false, 'wa: no diagnosis in the estimate message'); urlAlone(wEst); P.tok = await tokOf();
   // 6. the customer approves the estimate
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#h1'), 'הצעת המחיר שלך מוכנה', 'the estimate headline'); eq((await text('#content')).includes('ביקור אבחון'), false, 'an approved diagnosis visit is not shown again'); await page.click('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#h1'), 'הצעת המחיר שלך מוכנה', 'the estimate headline'); eq((await text('#content')).includes('ביקור אבחון'), false, 'an approved diagnosis visit is not shown again'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
   has(await stageOn(P.customer), 'עבודה', 'stage: work'); has(await text('#content'), 'הלקוח אישר את הצעת המחיר', 'card: the green approval of the estimate');
   // 7. the work visit: the SAME scheduling action, now named for the work; the message says "קבענו ביקור לעבודה" (never a diagnosis)
   eq(await page.$eval('#set-visit', (n) => n.textContent.trim()), 'קביעת מועד לעבודה', 'the button after the estimate'); await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date'); eq(await page.$('dialog #sv-fee-set'), null, 'a work visit has no fee choice');
@@ -1288,7 +1336,7 @@ await step('the whole path as one customer: new from free text, diagnosis visit 
   // the customer's page: ONE bill (no second calculation block), the addition's own lines marked pending
   await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('.portal-bill'); eq(await page.$$eval('.portal-bill ul.receipt', (n) => n.length), 1, 'one bill list'); eq(await page.$('.portal-estimate'), null, 'no separate estimate block once approved'); eq(await page.$$eval('.portal-change ul.receipt', (n) => n.length), 0, 'the addition card has no calculation of its own');
   const pb = await text('.portal-bill'); for (const x of ['ממתין לאישור', 'ברז', 'תוספת', 'מזה ממתין לאישור הלקוח', 'סך הכול אם יאושר', '₪708.00']) has(pb, x, 'portal bill: ' + x);
-  await page.waitForSelector('[id^=dec-ok-]'); await page.click('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה'); has(await text('.portal-bill'), 'אישרת', 'portal: approved'); has(await text('.portal-bill'), 'סה״כ לעבודה', 'portal: one total'); eq((await text('.portal-bill')).includes('ממתין לאישור'), false, 'nothing pending any more');
+  await page.waitForSelector('[id^=dec-ok-]'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה'); has(await text('.portal-bill'), 'אישרת', 'portal: approved'); has(await text('.portal-bill'), 'סה״כ לעבודה', 'portal: one total'); eq((await text('.portal-bill')).includes('ממתין לאישור'), false, 'nothing pending any more');
   // after the answer the professional's card, stage and home follow
   await go(`/pages/customer.html?id=${P.customer}`); await waitText('#content', 'סכום מאושר'); const c9 = await text('#now-h + p + ul'); has(c9, '₪708.00', 'card: the total moved to 708'); has(await text('#content'), 'הלקוח אישר את התוספת', 'card: the green approval of the addition'); eq(c9.includes('סך הכול אם יאושר'), false, 'card: nothing pending'); has(c9, 'אושר', 'card: the addition is approved');
   has(await stageOn(P.customer), 'עבודה', 'stage: still work');
@@ -1329,7 +1377,7 @@ await step('final fixes: after a diagnosis visit the estimate opens PREFILLED fr
   await page.click('#es-send'); await page.waitForFunction(() => !document.querySelector('#es-send'));
   const t = waText(await opened()); has(t, 'שלחנו לך הצעת מחיר', 'wa: estimate'); urlAlone(t); FX.tok = await tokOf();
   eq((await apiGet(`/work-orders/${FX.wo}/agreements`)).items.filter((a) => a.status === 'pending').length, 1, 'sent once as it was: no new copy');
-  await goFresh('/pages/portal.html#' + FX.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#content'), '₪118.00', 'the diagnosis fee is on the customer page'); await page.click('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + FX.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#content'), '₪118.00', 'the diagnosis fee is on the customer page'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
   await go(`/pages/job.html?id=${FX.wo}`); await waitText('#content', 'הלקוח אישר את הצעת המחיר'); eq(await page.$eval('.ok-banner', (n) => getComputedStyle(n).color), 'rgb(27, 107, 47)', 'green');
 });
 
@@ -1380,6 +1428,17 @@ await step('final fixes: mobile scroll at 320 and 390 with long lists and a long
 // ---------- axe on every page and state, at 1280 / 200% / 320 ----------
 const results = [];
 const A = async (target, state) => { results.push(...await check(page, base + target, state && { name: state[0], code: state[1] })); await page.setViewport(PHONE); };
+await step('e-mail link: an invitation (type=invite) asks for a password, then the account logs in with it', async () => {
+  await ctl('adduser', 'invited@example.co|temp-password-1|1|1');
+  const tok = await ctl('mint', 'invited@example.co');
+  await goFresh(`/pages/login.html#access_token=${tok}&refresh_token=r&type=invite&token_type=bearer&expires_in=3600`);
+  await page.waitForSelector('#reset:not([hidden])'); eq(await text('#h1'), 'ברוכים הבאים: בחרו סיסמה', 'h1'); eq(new URL(page.url()).hash, '', 'hash removed'); eq((await store()).includes(tok.slice(-30)), false, 'token not stored');
+  eq(await page.$eval('#invite-only', (n) => n.hidden), true, 'the invite-only line is out of the way');
+  await type('#newpw', 'my-first-password-1'); await type('#newpw2', 'my-first-password-1'); await page.click('#reset-go'); await waitText('#status', 'הסיסמה עודכנה');
+  await type('#email', 'invited@example.co'); await type('#password', 'my-first-password-1'); await page.click('#submit');
+  await page.waitForFunction(() => location.pathname !== '/pages/login.html', { timeout: 8000 });
+});
+
 const clickAll = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const fill = (sel, v) => `{const n=document.querySelector(${JSON.stringify(sel)});n.value=${JSON.stringify(v)};}`;
 
@@ -1388,8 +1447,7 @@ await step('axe: public pages and their states', async () => {
   await A('/pages/login.html');
   await A('/pages/login.html', ['empty-submit errors', clickAll('#submit')]);
   await A('/pages/login.html', ['wrong password', fill('#email', EMAIL) + fill('#password', 'bad-bad-bad') + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
-  await A('/pages/signup.html');
-  await A('/pages/signup.html', ['errors', fill('#email', 'x') + clickAll('#submit')]);
+  await A('/pages/privacy.html');
   await A('/pages/forgot.html');
   await A('/pages/forgot.html', ['sent', fill('#email', EMAIL) + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
   await A('/pages/accessibility.html');
@@ -1473,8 +1531,9 @@ await step('axe: signed-in pages and states', async () => {
   await A('/pages/home.html'); await A('/pages/profile.html');
   rules.abortApi = false;
   // first login (no profile yet)
-  await page.evaluate(() => sessionStorage.clear()); await go('/pages/signup.html');
+  await page.evaluate(() => sessionStorage.clear()); await ctl('adduser', 'fresh@example.co|' + PASS + '|1|0'); await go('/pages/login.html');
   await type('#email', 'fresh@example.co'); await type('#password', PASS); await nav(() => page.click('#submit'));
+  await A('/pages/terms.html'); await nav(() => page.click('#accept'));
   await A('/pages/profile.html');
 });
 

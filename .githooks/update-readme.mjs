@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeAndStage } from './stage.mjs';
 
 const FILE = 'README.md';
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -95,12 +96,11 @@ function main() {
     if (existsSync(resolve(top, git('rev-parse', '--git-path', d).trim()))) return;
   }
   if (!existsSync(FILE)) return;
-  const raw = readFileSync(FILE, 'utf8');
-  const crlf = raw.includes('\r\n');
-  const next = build(raw.replace(/\r\n/g, '\n'));
-  if (next === raw.replace(/\r\n/g, '\n')) return;
-  writeFileSync(FILE, crlf ? next.replace(/\n/g, '\r\n') : next);
-  git('add', '--', FILE);
+  writeAndStage(FILE, (raw) => { // the working copy and the staged copy are each regenerated: unstaged edits elsewhere in the file stay unstaged
+    const crlf = raw.includes('\r\n');
+    const next = build(raw.replace(/\r\n/g, '\n'));
+    return next === raw.replace(/\r\n/g, '\n') ? raw : crlf ? next.replace(/\n/g, '\r\n') : next;
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

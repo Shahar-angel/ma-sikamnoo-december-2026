@@ -2,6 +2,12 @@
 An empty part is left out and the sentence never breaks: no name = no "כאן" sentence at all; no business = "כאן דני."."""
 
 
+async def profile_flags(sb) -> dict:
+    """The saved profile's two switches that the SERVER enforces (RLS: the caller's own row); no profile yet = the defaults."""
+    rows = await sb.select("profiles", {"select": "vat_mode,diagnosis_enabled"})
+    return {"vat_mode": "add", "diagnosis_enabled": True, **(rows[0] if rows else {})}
+
+
 def opening(customer: str, full_name: str | None, business: str | None) -> str:
     from app.services.reminders import clean  # here, not at the top: reminders imports this module
     name, biz = clean(full_name), clean(business)

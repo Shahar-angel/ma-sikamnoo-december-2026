@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: npm
+    directory: /supabase/tests
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: npm
+    directory: /tools/a11y
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    target-branch: dev

@@ -3,6 +3,7 @@ Rule for all of them: what is not understood for certain comes back as None (the
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 # ---- tokens ----
 TOK = re.compile(r"[0-9]+(?:[.,:][0-9]+)*|[֐-׿]+(?:[\"״'׳][֐-׿]+)*|₪|[^\s\w]")
@@ -20,7 +21,8 @@ for _v, _ws in enumerate(["אחד אחת", "שניים שתיים שתים שנ�
 W.update({w: ("ten", 10) for w in "עשר עשרה עשרת".split()})
 W.update({w: ("t", v) for v, w in zip(range(20, 100, 10), "עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים".split())})
 W.update({"מאה": ("h", 100), "מאתיים": ("h", 200), "מאות": ("hm", 0), "אלף": ("k", 0), "אלפיים": ("k2", 0), "אלפים": ("km", 0)})
-DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שניים": 2, "שלוש": 3, "ארבע": 4, "חמש": 5, "שש": 6, "שבע": 7, "שמונה": 8, "תשע": 9}
+DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שתים": 2, "שניים": 2, "שנים": 2, "שלוש": 3, "שלושה": 3, "ארבע": 4, "ארבעה": 4, "חמש": 5, "חמישה": 5,
+               "שש": 6, "שישה": 6, "שבע": 7, "שבעה": 7, "שמונה": 8, "תשע": 9, "תשעה": 9}
 
 
 def norm(tok: str) -> str:
@@ -88,6 +90,11 @@ def amounts(toks: list[str]) -> list[dict]:
     return out
 
 
+def last_amount(toks: list[str]) -> Decimal | None:
+    """The LAST understood amount: after a self-correction ("מאה, לא רגע, מאה וחמישים") the value said last stands."""
+    return next((a["value"] for a in reversed(amounts(toks)) if a["value"] is not None), None)
+
+
 def vat(toks: list[str]) -> str | None:
     """"add" (ועוד/פלוס/בתוספת מע"מ), "none" (בלי/ללא/פטור), "included" (כולל מע"מ), or None when VAT is not mentioned."""
     for i, t in enumerate(toks):
@@ -114,33 +121,25 @@ def phone_from_speech(toks: list[str]) -> str | None:
                 j += 1
             if re.fullmatch(r"0[0-9]{8,9}", run):
                 cut = 3 if run.startswith("05") or len(run) == 10 else 2
-                best = best or f"{run[:cut]}-{run[cut:]}"
+                best = f"{run[:cut]}-{run[cut:]}"  # the LAST complete number wins ("0501234567 לא רגע 0521234567"; wiki/decisions 2026-12-06)
             i = j
         else:
             i += 1
     return best
 
 
-# ---- Israel time (same rule as services/reminders.py local_text, kept here because the agents import nothing from the app) ----
-def il_offset(utc: datetime) -> int:
-    d = utc.astimezone(timezone.utc)
-    last_sunday = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
-    start = datetime.combine(last_sunday(3) - timedelta(days=2), time(0, 0), timezone.utc)
-    end = datetime.combine(last_sunday(10), time(0, 0), timezone.utc) - timedelta(hours=1)
-    return 3 if start <= d < end else 2
+# ---- Israel time: the one place that knows the zone (tzdata is in requirements: Windows and slim images have no system zone files) ----
+IL = ZoneInfo("Asia/Jerusalem")
 
 
 def to_local(utc: datetime) -> datetime:
-    return (utc.astimezone(timezone.utc) + timedelta(hours=il_offset(utc))).replace(tzinfo=None)
+    return utc.astimezone(IL).replace(tzinfo=None)
 
 
 def from_local(local: datetime) -> datetime | None:
-    """Israel wall time -> UTC; None for a time that does not exist (the hour that is skipped when the clocks go forward)."""
-    for off in (3, 2):
-        utc = (local - timedelta(hours=off)).replace(tzinfo=timezone.utc)
-        if il_offset(utc) == off:
-            return utc
-    return None
+    """Israel wall time -> UTC; None for a time that does not exist (the hour that is skipped when the clocks go forward). The repeated hour in autumn is the first (summer) one."""
+    utc = local.replace(tzinfo=IL, fold=0).astimezone(timezone.utc)
+    return utc if to_local(utc) == local else None
 
 
 # ---- times ----

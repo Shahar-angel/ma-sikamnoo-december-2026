@@ -104,7 +104,7 @@ def test_model_period_and_bad_output_fall_back_to_the_rules():
     d = asyncio.run(OpenAIEngine(client=Fake({"intent": "period_sum", "customer_query": "אמנון", "period_text": "בלה"})).run("lookup", {"text": "כמה גביתי מאמנון", "now": NOW}))
     assert d["data"] == {} and "תקופה" in d["question"]  # the period is parsed by the rules: a made-up phrase is a question
     r = asyncio.run(OpenAIEngine(client=Fake("not json")).run("lookup", {"text": "מה קורה אצל אמנון לחמי", "now": NOW}))
-    assert r["engine"] == "mock" and r["data"]["query"] == "אמנון לחמי"
+    assert r["engine"] == "rules" and r["data"]["query"] == "אמנון לחמי"
 
 
 def test_fake_model_estimate_is_validated_and_messy_input_falls_back():
@@ -118,7 +118,7 @@ def test_fake_model_estimate_is_validated_and_messy_input_falls_back():
     unknown = asyncio.run(OpenAIEngine(client=Fake({**raw, "items": [{"kind": "part", "description": "חלק", "amount": None}]})).run("estimate", {"text": "חלק לא ידוע, עכשיו", "now": NOW}))
     assert [i["amount"] for i in unknown["data"]["items"]] == [None]
     bad = asyncio.run(OpenAIEngine(client=Fake({**raw, "items": [{"kind": "part", "description": "חלק", "amount": "הרבה"}]})).run("estimate", {"text": "חלק מאה, עכשיו", "now": NOW}))
-    assert bad["engine"] == "mock"  # an amount the server cannot read: the rules answer instead
+    assert bad["engine"] == "rules"  # an amount the server cannot read: the rules answer instead
 
 
 # the search: tolerant of word order, prefixes and filler; the choice list for several; a clear "not found"

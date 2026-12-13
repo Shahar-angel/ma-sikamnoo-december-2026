@@ -38,7 +38,7 @@ def fold(line: str) -> str:
 
 
 def _z(d: datetime) -> str:
-    return d.strftime("%Y%m%dT%H%M%SZ")
+    return f"{d.year:04d}{d:%m%dT%H%M%S}Z"  # not %Y: glibc does not zero-pad years below 1000
 
 
 def render(a: dict, summary: str, location: str | None) -> str:

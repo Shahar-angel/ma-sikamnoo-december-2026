@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import get_engine
-from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, news, notifications, portal, profile, reminders, work_orders
+from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, news, notifications, portal, profile, reminders, terms, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
@@ -44,12 +44,14 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),
                                   Vault(settings.token_encryption_key)) if settings.calendar_enabled else None  # a bad key stops the start
     app.state.jwks = Jwks(http, f"{settings.auth_url}/.well-known/jwks.json")
-    app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.limiter = RateLimiter(settings.rate_limit_per_minute)  # per IP
+    app.state.user_limiter = RateLimiter(settings.rate_limit_per_minute)  # per user, separate from the IP table (G-11)
     app.state.ai_limiters = (RateLimiter(10), RateLimiter(200, 86400.0))  # per user: per minute, per day (the AI routes that take free text)
     app.state.field_text_limiters = (RateLimiter(60), RateLimiter(1000, 86400.0))  # the per-field mic route: no model, so looser than ai_limiters
     app.state.stt_limiters = (RateLimiter(stt.USER_DAILY, 86400.0), RateLimiter(stt.GLOBAL_DAILY, 86400.0))  # per user, and one global key (see transcribe_audio)
     app.state.stt_slots = asyncio.Semaphore(stt.CONCURRENT)
-    app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP and per token hash
+    app.state.portal_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per IP
+    app.state.token_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per token hash
     install_error_handlers(app)
     app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers
     app.add_middleware(
@@ -63,7 +65,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
     for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
-              bindings.router, appointments.router, reminders.router, calendar_api.router, news.router, portal.router, notifications.router, app_settings.router, ai.router):
+              bindings.router, appointments.router, reminders.router, calendar_api.router, news.router, portal.router, notifications.router, app_settings.router, terms.router, ai.router):
         v1.include_router(r)
     app.include_router(v1)
     return app

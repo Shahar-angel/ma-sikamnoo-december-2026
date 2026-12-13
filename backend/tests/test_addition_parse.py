@@ -45,4 +45,4 @@ def test_model_two_items_and_fallback_to_rules_when_it_gives_none():
     r = asyncio.run(OpenAIEngine(client=Fake(raw)).run("change", {"text": "ברז 200 עבודה 100", "now": NOW}))
     assert r["engine"] == "openai" and [(i["kind"], i["amount"]) for i in r["data"]["items"]] == [("part", "200.00"), ("labor", "100.00")]
     r = asyncio.run(OpenAIEngine(client=Fake({**raw, "items": []})).run("change", {"text": "ברז 200 עבודה 100", "now": NOW}))
-    assert r["engine"] == "mock" and len(r["data"]["items"]) == 2
+    assert r["engine"] == "rules" and len(r["data"]["items"]) == 2

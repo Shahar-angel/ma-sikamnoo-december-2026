@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-625-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-668-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -116,8 +116,8 @@ flowchart TB
     API["Backend: FastAPI"] -->|"JWT של המשתמש"| DB[("Supabase Postgres<br/>RLS בכל הטבלאות")]
     API -->|"secret key, רק אחרי אימות בעלות או טוקן"| DB
     API --> ST[("אחסון פרטי<br/>קבצים")]
-    API --> AI["מנוע AI<br/>מדומה כרגע, Claude בהמשך"]
-    AI -.->|"בעתיד"| EL["ElevenLabs: תמלול"]
+    API --> AI["מנוע AI<br/>OpenAI, עם כללי קוד כגיבוי"]
+    API --> EL["OpenAI: תמלול דיבור"]
     API --> MSG["SMS ואימייל<br/>TextMe ו-Resend, מדומים"]
     API --> GC["Google Calendar<br/>יומן שהאפליקציה יצרה"]
     W["משימות מתוזמנות<br/>run_reminders, run_calendar"] --> DB
@@ -155,9 +155,9 @@ flowchart LR
 | שירות | תפקיד |
 |---|---|
 | Supabase | התחברות, נתונים, קבצים וכללי אבטחה (RLS) |
-| Railway (מתוכנן) | הרצת קוד השרת והמסכים, משימות מתוזמנות, משתני סביבה וסודות |
+| Railway | הרצת קוד השרת והמסכים, משימות מתוזמנות, משתני סביבה וסודות |
 
-**איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## נגישות
 
@@ -231,7 +231,7 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### התקדמות לפי שלבים
 
 <!-- AUTO:progress -->
-**סה"כ: 61 מתוך 81 משימות (75%)** `▓▓▓▓▓▓▓▓▓░░░`
+**סה"כ: 70 מתוך 82 משימות (85%)** `▓▓▓▓▓▓▓▓▓▓░░`
 
 | שלב | משימות | התקדמות |
 |---|---|---|
@@ -240,15 +240,15 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
 | P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
-| P5 – פרונטאנד | 8/16 | `▓▓▓▓▓▓░░░░░░` 50% |
-| P6 – AI ואינטגרציה | 1/6 | `▓▓░░░░░░░░░░` 17% |
+| P5 – פרונטאנד | 14/16 | `▓▓▓▓▓▓▓▓▓▓▓░` 88% |
+| P6 – AI ואינטגרציה | 4/7 | `▓▓▓▓▓▓▓░░░░░` 57% |
 | P7 – Railway וקבלה | 1/5 | `▓▓░░░░░░░░░░` 20% |
 
 ```mermaid
 pie showData
     title משימות בכל השלבים
-    "בוצעו" : 61
-    "פתוחות" : 20
+    "בוצעו" : 70
+    "פתוחות" : 12
 ```
 <!-- /AUTO:progress -->
 
@@ -257,26 +257,26 @@ pie showData
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 15 |
-| טבלאות במסד | 23 |
-| נקודות קצה ב-API | 78 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 529 |
-| בדיקות מסד נתונים | 96 |
+| קבצי migration | 19 |
+| טבלאות במסד | 25 |
+| נקודות קצה ב-API | 80 |
+| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 566 |
+| בדיקות מסד נתונים | 102 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-13` סקירת אבטחה עצמאית לסבבי Grok 1+2, ואימות
+- `2026-12-13` תיקוני Grok סבב 2
+- `2026-12-13` תיקוני Grok סבב 1 (\`feature/grok-fixes-1\`)
 - `2026-12-12` מיקרופון בחיפוש לקוח ובכל שדות הפרופיל
 - `2026-12-12` ביקורי אבחון כמתג, 4/5 שלבים, שלב אחד בכל פעם (\`feature/stage-flow\`)
 - `2026-12-12` הקול האמיתי ל-\`main\` באישור הבעלים
-- `2026-12-10` איפוס DEV לבקשת הבעלים
-- `2026-12-10` פריסת הקול האמיתי ל-Railway dev
-- `2026-12-10` קול אמיתי: תמלול בשרת והקלטה אחת לכל המיקרופונים
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-12
+2026-12-13
 <!-- /AUTO:updated -->
 
 ## ענפים

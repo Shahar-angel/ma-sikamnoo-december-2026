@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.api.deps import db, get_work_order
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
+from app.services.quota import daily_quota
 from app.models.ai import AiStatus, AiTask
 from app.agents import hebrew as H, opening as O
 from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ItemsVoiceIn, ProposeIn, TaskOut, VoiceIn
@@ -19,9 +20,14 @@ router = APIRouter(tags=["ai"])
 log = logging.getLogger("app")
 
 
+AI_USER_DAILY, AI_GLOBAL_DAILY = 200, 2000  # model calls per user, and for everyone, per day (Postgres counters, see daily_quota)
+
+
 async def ai_limit(request: Request, user: AuthUser = Depends(current_user)) -> None:
     for lim in request.app.state.ai_limiters:
         lim.hit(f"ai:{user.id}")
+    await daily_quota(request, f"ai:{user.id}", AI_USER_DAILY)
+    await daily_quota(request, "ai:all", AI_GLOBAL_DAILY)
 
 async def field_text_limit(request: Request, user: AuthUser = Depends(current_user)) -> None:
     for lim in request.app.state.field_text_limiters:
@@ -56,7 +62,7 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     if body.kind == "phone":
         return {"value": H.phone_from_speech(toks) or body.text}
     if body.kind == "amount":
-        v = next((a["value"] for a in H.amounts(toks) if a["value"] is not None), None)
+        v = H.last_amount(toks)
         return {"value": f"{v.normalize():f}" if v is not None else body.text}
     if body.kind == "email":  # "דנה שטרודל גימייל נקודה קום" -> dana@gmail.com; anything else is kept as said
         return {"value": spoken_email(body.text)}
@@ -83,14 +89,16 @@ async def transcribe_audio(request: Request, file: UploadFile, long: bool = Fals
         raise AppError(415, "unsupported_file_type", "סוג ההקלטה אינו נתמך. אפשר להקליד")
     if len(data) < stt.MIN_AUDIO:
         return {"text": ""}
+    slots = request.app.state.stt_slots
+    if slots.locked():  # a refused call costs nothing: the quota is charged only when a slot is free
+        raise AppError(503, "stt_busy", "התמלול עמוס כרגע. נסו שוב בעוד רגע, או הקלידו")
     per_user, everyone = request.app.state.stt_limiters
     per_user.hit(f"stt:{user.id}")
     everyone.hit("stt:all")
-    slots = request.app.state.stt_slots
-    if slots.locked():
-        raise AppError(503, "stt_busy", "התמלול עמוס כרגע. נסו שוב בעוד רגע, או הקלידו")
     t0 = time.monotonic()
-    async with slots:
+    async with slots:  # charged only while holding a slot: a call that waited or was refused costs no quota
+        await daily_quota(request, f"stt:{user.id}", stt.USER_DAILY)
+        await daily_quota(request, "stt:all", stt.GLOBAL_DAILY)
         try:
             text = await engine.transcribe(data, found[0], long=long)
         except Exception as e:  # noqa: BLE001 - the class name only: the provider's message can echo request data

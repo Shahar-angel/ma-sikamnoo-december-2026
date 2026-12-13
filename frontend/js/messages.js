@@ -2,10 +2,12 @@
 // A builder takes what is NEW for that event and returns (prof) => { body, label }; sendWa adds the greeting, the professional's phone and, last,
 // the label line and the portal link ALONE on its own line (WhatsApp makes a bare https line tappable; no text, punctuation or marks touch it).
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
-const VISIT = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" };
+export const VISIT_KIND = { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" }; // the one wording of the two visits, used by every screen and message
+const VISIT = VISIT_KIND;
 const dtf = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export const when = (iso) => dtf.format(new Date(iso)).replace(",", " ב-").replace(/\s+/g, " ");
-const sh = (v) => `₪${String(v).replace(/\.00$/, "")}`;
+export const grp = (v) => String(v).replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ",")); // 12360.00 -> 12,360.00 (he-IL grouping, no float)
+const sh = (v) => `₪${grp(String(v).replace(/\.00$/, ""))}`;
 const lineOf = (i) => `• ${KIND[i.kind] || i.kind}: ${i.description} ${i.amount === null || i.amount === undefined ? "(עוד לא ידוע)" : sh(i.amount)}`;
 const itemLines = (items) => (items || []).map(lineOf);
 const vatLine = (rate, amount) => (amount && Number(amount) ? `מע"מ ${String(rate).replace(/\.00$/, "")}%: ${sh(amount)}` : null);
@@ -29,7 +31,7 @@ export const msgOpened = ({ title, said, address, visit, items = [], total, appr
   body: text("נפתחה עבודה: " + title + (address ? `, ${address}` : "") + ".", said && said !== title ? `מה סוכם: ${said}` : null,
     visit ? `${VISIT[visit.kind] || "ביקור"} נקבע ל-${when(visit.starts_at)}.` : null, feeLine(visit),
     items.length ? [approved ? "הצעת המחיר המאושרת:" : "הצעת מחיר:", ...itemLines(items), total ? `סך הכול ${sh(total)}` : null] : null),
-  label: LABEL.visit });
+  label: visit ? LABEL.visit : LABEL.approve }); // the link label follows what the customer is asked to do: no visit, an estimate only: approve it
 
 // a visit was set: diagnosis or work, date, time and address
 export const msgVisit = ({ kind, starts_at, address, fee_total, add_vat }) => () => ({

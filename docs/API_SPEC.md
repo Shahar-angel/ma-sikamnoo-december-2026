@@ -15,8 +15,8 @@
 | GET / PATCH | `/customers/{id}` | |
 | GET / POST | `/work-orders` | סינון לפי סטטוס |
 | GET / PATCH | `/work-orders/{id}` | פרטים, סטטוס |
-| GET / POST | `/work-orders/{id}/events` | ציר זמן כרונולוגי, `limit`/`offset`. בעל מקצוע לא יוצר `approval` או `customer_approved`; `internal` רק ל-`system`; `correction` דורש `corrects_event_id` מאותה עבודה |
-| POST | `/work-orders/{id}/attachments` | multipart: `file`, `event_id` (אופציונלי; בלי `event_id` נוצר קודם אירוע `file` גלוי ללקוח, כדי שהלקוח יראה את הקובץ). עד 25MB (413 תוך כדי קליטה), הסוג לפי תוכן הקובץ בלבד (415), שם הקובץ נשמר כמטא-דאטה מנוקה ולא בנתיב |
+| GET / POST | `/work-orders/{id}/events` | ציר זמן כרונולוגי, `limit`/`offset`. בעל מקצוע לא יוצר `approval` או `customer_approved`; `internal` רק ל-`system` ול-`file`; `correction` דורש `corrects_event_id` מאותה עבודה |
+| POST | `/work-orders/{id}/attachments` | multipart: `file`, `event_id` (אופציונלי; בלי `event_id` נוצר אירוע `file` **פנימי** (הלקוח לא רואה את הקובץ); `show_to_customer=true` יוצר אותו גלוי ללקוח). עד 25MB (413 תוך כדי קליטה), הסוג לפי תוכן הקובץ בלבד (415), שם הקובץ נשמר כמטא-דאטה מנוקה ולא בנתיב |
 | GET | `/work-orders/{id}/attachments` | רשימת קבצים (`id, event_id, file_name, file_type, created_at`), `limit`/`offset` |
 | GET | `/attachments/{id}/url` | `{url, expires_in}`, 120 שניות |
 | GET / POST | `/work-orders/{id}/agreements` | גרסה חדשה |
@@ -40,7 +40,7 @@
 
 | שיטה | נתיב | |
 |---|---|---|
-| POST | `/ai/transcribe-audio` | העלאה אחת (`multipart`, שדה `file`): webm, ogg, mp4/m4a או wav, עד 2MB (כדקה). סוג נקבע לפי התוכן והכותרת. ← `{text}` מתמלול OpenAI (`OPENAI_STT_MODEL`, ברירת מחדל `gpt-4o-mini-transcribe`, `language=he`, פרומפט עם מילות תחום). טקסט ריק = שקט, הדפדפן לא כותב אותו לשדה. מגבלת קצב כמו שאר ה-AI (`ai_limit`). בלי מפתח או `AI_ENGINE` שאינו openai: 503 `stt_unavailable`, והדפדפן חוזר לזיהוי שלו או להקלדה. 413 גדול מדי, 415 סוג לא נתמך, 502 `stt_failed`. ההקלטה והטקסט לא נשמרים ולא נרשמים ביומן, רק גודל וזמן |
+| POST | `/ai/transcribe-audio` | העלאה אחת (`multipart`, שדה `file`): webm, ogg, mp4/m4a או wav, עד 4MB (עד 120 שניות). סוג נקבע לפי התוכן והכותרת. ← `{text}` מתמלול OpenAI (`OPENAI_STT_MODEL`, ברירת מחדל `gpt-4o-mini-transcribe`, `language=he`, פרומפט עם מילות תחום). טקסט ריק = שקט, הדפדפן לא כותב אותו לשדה. מגבלת קצב כמו שאר ה-AI (`ai_limit`). בלי מפתח או `AI_ENGINE` שאינו openai: 503 `stt_unavailable`, והדפדפן חוזר לזיהוי שלו או להקלדה. 413 גדול מדי, 415 סוג לא נתמך, 502 `stt_failed`. ההקלטה והטקסט לא נשמרים ולא נרשמים ביומן, רק גודל וזמן |
 | POST | `/ai/propose-work-order` | `{text}` ← הצעה (הקלטה: קודם `transcribe`) |
 | POST | `/work-orders/{id}/ai/analyze` | חילוץ, חוסרים, סתירות, עבודה נוספת |
 | POST | `/work-orders/{id}/ai/check-permission` | `{change_id, permission_id?}` ← הצעה `within_scope`/`outside_scope`/`unclear`; לא מחיל כלום |
@@ -94,6 +94,8 @@
 - `GET /appointments?from=&to=&include_cancelled=` ("הפגישות שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח.
 - `POST /appointments/{id}/reschedule` `{version, starts_at}`, `/cancel` `{version}`. התשובה כוללת `needs_customer_approval`. שגיאות: 409 `stale_version`, `status_changed`, `invalid_state`, `no_change`; 422 `invalid_time`.
 - `GET /appointments/{id}/calendar.ics`, `GET /portal/appointments/{id}/calendar.ics`: UID קבוע, SEQUENCE לפי גרסה, תזכורות יום ו-3 שעות לפני, בלי סכומים.
+- `POST /work-orders/{id}/appointments`: 422 `diagnosis_disabled` כשביקורי אבחון כבויים בפרופיל (השרת אוכף, לא רק המסך). `GET /appointments`: `from`/`to` בשנים 2000 עד 2100 בלבד (422 אחרת).
+- `GET /portal`: גם `expires_at` (עד מתי הקישור בתוקף) ו-`bill.vat_by_rate[]` (שורת מע"מ לכל שיעור).
 - `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
 - `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
 
@@ -143,8 +145,8 @@
 
 ## פתיחה עם מודל שפה, אישור ביקור ודף הבית (סבב 3, 5.12.2026)
 
-- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-nano`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
-- `POST /ai/transcribe-audio` (multipart, שדה `file`; webm/ogg/mp4/m4a/wav, עד 2MB) ← `{text}`. תמלול OpenAI (`gpt-4o-mini-transcribe`, עברית). דורש התחברות, באותה מגבלת קצב כמו שאר ה-AI. 503 `stt_unavailable` כשאין מפתח, 413, 415, 502 `stt_failed`. לא שומר ולא רושם את ההקלטה או הטקסט.
+- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-mini`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
+- `POST /ai/transcribe-audio` (multipart, שדה `file`; webm/ogg/mp4/m4a/wav, עד 4MB, 120 שניות) ← `{text}`. תמלול OpenAI (`gpt-4o-mini-transcribe`, עברית). דורש התחברות, באותה מגבלת קצב כמו שאר ה-AI. 503 `stt_unavailable` כשאין מפתח, 413, 415, 502 `stt_failed`. לא שומר ולא רושם את ההקלטה או הטקסט.
 - `POST /ai/propose-visit` `{text}` ← משימה `visit` (`task_type` חופשי: בלי מיגרציה): `data {query, kind: diagnosis|work, starts_at, local, candidates[], question}`. `confirm` (עם `customer_id` כשיש כמה) מחזיר `prefill {customer_id, kind, starts_at}` לנתיב `POST /work-orders/{id}/appointments` של העבודה הנוכחית. לא יוצר כלום.
 - `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
 - `GET /customers/{id}/summary`: `next_appointment` כולל גם `id`. `GET /appointments`: כל פריט כולל `customer_id`.
@@ -156,3 +158,10 @@
 - `POST /ai/transcribe-audio?long=true`: מודל ארוך (`OPENAI_STT_MODEL_LONG`, ברירת מחדל `gpt-4o-transcribe`) להקלטות עד 120 שניות; גודל מקסימלי 4MB; מגבלה 60 ליום למשתמש ו-2000 ליום כללית, ו-4 תמלולים במקביל (503 `stt_busy` כשמלא). טקסט עד 4000 תווים.
 - `ProposeIn`/`VoiceIn`: טקסט עד 3000 תווים.
 - `GET /portal`: לכל פגישת אבחון יש `fee` (net, vat_rate, total) גם לפני אישור הלקוח.
+
+## סבב Grok 2 (13.12.2026)
+
+- `GET /terms` ← `{version, accepted, accepted_at}`; `POST /terms` `{version}` (רק הגרסה הנוכחית, אחרת 409 `stale_version`) ← אותה צורה. הרישום במסד, בשעון המסד, פעם לגרסה.
+- `GET /portal`: `customer` מכיל `full_name` ו-`address` בלבד (בלי טלפון); `expires_at` נחתך ל-14 יום אחרי סיום העבודה.
+- מכסות יומיות: 429 `rate_limited` עם `Retry-After` כשנגמרה המכסה היומית (קריאות מודל: 200 למשתמש, 2000 לכולם; תמלול: 60 ו-2000).
+- משימות AI שפונות למודל (OpenAI): `propose_work_order`, `visit`, `estimate`, `lookup`, `change`, `reschedule`, `completion`. לכל אחת נשלח רק הטקסט החופשי (ובהערכה ובתוספת גם התשובות הקודמות) והזמן הנוכחי; ראו [DEPLOYMENT.md](DEPLOYMENT.md).

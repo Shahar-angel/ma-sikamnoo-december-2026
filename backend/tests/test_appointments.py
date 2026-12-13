@@ -142,6 +142,9 @@ def test_filters_are_safe_by_construction():
     from app.services.supabase import any_ids, gte, lt
     assert gte(datetime(2026, 12, 1, 10, tzinfo=timezone(timedelta(hours=2)))) == "gte.2026-12-01T08:00:00.000000Z"
     assert lt(datetime(2026, 12, 1, tzinfo=timezone.utc)).startswith("lt.2026-12-01T00:00:00")
+    assert gte(datetime(1, 1, 1, tzinfo=timezone.utc)) == "gte.0001-01-01T00:00:00.000000Z"  # G-18: the year is padded on glibc too
+    from app.services.ics import _z
+    assert _z(datetime(1, 1, 1, tzinfo=timezone.utc)) == "00010101T000000Z"
     for bad in ("2026-12-01", datetime(2026, 12, 1)):
         with pytest.raises((TypeError, AttributeError)):
             gte(bad)
@@ -495,7 +498,7 @@ def test_extreme_times_are_422_never_500(client, fake, w):
     for x in EXTREME:
         for q in ({"from": x}, {"from": "2030-01-01T00:00:00Z", "to": x}, {"from": x, "to": x}):
             r = client.get(f"{_API}/appointments", params=q, headers=hdr())
-            assert r.status_code in (200, 422) and (r.status_code == 422 or x.startswith("0001-01-01T00:00:00Z")), (q, r.status_code)
+            assert r.status_code == 422, (q, r.status_code)  # years outside 2000-2100 are refused (glibc strftime also does not pad year 1)
         for r in (post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": x}),
                   post(client, f"/appointments/{ap['id']}/reschedule", {"version": 1, "starts_at": x}),
                   client.post(f"{_API}/portal/appointments/{ap['id']}/response", headers=ptok(tok),
