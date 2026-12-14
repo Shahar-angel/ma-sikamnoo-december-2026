@@ -84,7 +84,7 @@ export const demoShots = (dir = 'docs/images') => (existsSync(dir) ? readdirSync
   return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b);
 });
 export function demoSection({ date, version, shots }) {
-  const imgs = shots.map((f) => `<img src="docs/images/${f}" width="180" alt="${esc(SHOT_ORDER[f.slice(5, -4)] || f.slice(5, -4))}">`);
+  const imgs = shots.map((f) => `<img src="docs/images/${f}" width="180" alt="${esc(SHOT_ORDER[f.slice(5, -4)] || f.slice(5, -4)).replace(/"/g, '&quot;')}">`);
   return [`עודכן לאחרונה: ${date} · גרסת האפליקציה בדמו: \`${version}\``, ...(imgs.length ? ['', '<p align="center">', ...imgs, '</p>'] : [])].join('\n');
 }
 // version = a short hash of what the demo is made of (the staged/committed frontend/ and demo/ files); date = today when those are being committed now, else the last commit that touched them

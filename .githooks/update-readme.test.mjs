@@ -140,6 +140,7 @@ test('fails closed with a clear message when the hook script crashes', () => {
 test('unit: demoSection, demoShots', () => {
   assert.equal(demoSection({ date: '2026-12-14', version: 'abc1234', shots: [] }), 'עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `abc1234`');
   assert.match(demoSection({ date: 'd', version: 'v', shots: ['demo-home.png'] }), /<img src="docs\/images\/demo-home\.png" width="180" alt="הבית[^"]*">/);
+  assert.doesNotMatch(demoSection({ date: 'd', version: 'v', shots: ['demo-ai-card.png'] }), /alt="[^"]*"[^">]*"/, 'a quote in a caption must not break the alt attribute');
   assert.deepEqual(demoShots('/no/such/dir'), []);
 });
 

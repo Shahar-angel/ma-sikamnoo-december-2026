@@ -27,7 +27,7 @@
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
 <img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום וחדש מהלקוחות">
-<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס "הסוכן הבין"">
+<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;הסוכן הבין&quot;">
 <img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
 <img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">
 <img src="docs/images/demo-final-bill.png" width="180" alt="החשבון הסופי אצל הלקוח">
