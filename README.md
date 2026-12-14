@@ -17,6 +17,36 @@
 
 <div dir="rtl">
 
+## ▶️ [לחצו כאן לנסות את הדמו](https://shahar-angel.github.io/ma-sikamnoo-december-2026/)
+
+**Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
+
+<!-- AUTO:demo -->
+עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `a4cc41e`
+
+<p align="center">
+<img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
+<img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום וחדש מהלקוחות">
+<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;הסוכן הבין&quot;">
+<img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
+<img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">
+<img src="docs/images/demo-final-bill.png" width="180" alt="החשבון הסופי אצל הלקוח">
+</p>
+<!-- /AUTO:demo -->
+
+**מה ההבדל בין הדמו למערכת האמיתית?**
+
+- **המסכים הם הקוד האמיתי.** הדמו מריץ את הפרונטאנד של הריפו כמו שהוא. רק השרת מוחלף בדמיה בתוך הדפדפן (`demo/`), ולכן שום דבר לא נשלח ולא נשמר בשרת.
+- **נתונים בדויים בלבד** (שמות, טלפונים, כתובות), והמצב נשאר בלשונית עד שסוגרים אותה או לוחצים "להתחיל מחדש".
+- **בינה מלאכותית:** תשובות קבועות, בלי מודל חי, בלי תמלול ובלי עלות. במקום הקלטה מוצג "בדמו – הקלידו", וההקלדה עובדת תמיד.
+- **וואטסאפ לא נפתח:** מוצגת ההודעה שהייתה נשלחת ללקוח, עם הקישור האישי שלו.
+- **מסלול מצומצם:** פתיחת עבודה, הצעת מחיר, אישור הלקוח וסיום עם חשבון סופי. כל השאר מציג "בדמו לא זמין".
+- **במערכת האמיתית:** חשבון לכל בעל מקצוע ב-Supabase Auth, מסד נתונים עם הרשאות לפי שורה, בקאנד FastAPI, תמלול קולי ובינה מלאכותית, ושליחה אמיתית בוואטסאפ.
+
+</div>
+
+<div dir="rtl">
+
 ## למי ולמה
 
 **הכאב:** בעל מקצוע עצמאי (אינסטלטור, חשמלאי, מיזוג, שיפוצים) מסכם מחיר בטלפון, בעבודה צץ משהו נוסף, ובסוף כל צד זוכר אחרת מה סוכם ומתי. כך נולדים ויכוחים על מחיר, על תוספות ועל מועדים.
@@ -85,6 +115,18 @@ flowchart LR
     W -- "בעל המקצוע מבטל" --> CA["בוטלה"]
 ```
 
+### שלבי העבודה ומתג ביקורי האבחון
+
+בפרופיל יש הגדרה **ביקורי אבחון** (ברירת מחדל: פעיל). היא קובעת כמה שלבים יש וכל מה שהאפליקציה מציעה: הטופס, ההודעות, דף הלקוח והחשבון. המסך מראה רק את השלב הנוכחי עם פעולה ראשית אחת; מה שהיה מקופל תחת "שלבים קודמים".
+
+```mermaid
+flowchart LR
+    S{ביקורי אבחון פעילים?} -- כן --> D1[פנייה] --> D2[אבחון] --> D3[הצעה] --> D4[עבודה] --> D5[סיום]
+    S -- לא --> P1[פנייה] --> P3[הצעה] --> P4[עבודה] --> P5[סיום]
+```
+
+קביעת מועד היא פעולה אחת, והשם וההודעה נגזרים מהשלב: לפני ההצעה "קביעת ביקור אבחון", אחריה "קביעת מועד לעבודה" וההודעה "קבענו ביקור לעבודה".
+
 ## מסכים (הדמיה)
 
 > **חשוב:** התמונות הן הדמיה של **המנוע** (הבקאנד והמסד, עם סוכן קולי מדומה), על מסכים **זמניים** ונתונים בדיוניים בלבד. הפרונטאנד האמיתי עוד לא נבנה (שלב 5). ההדמיה עצמה נמצאת מחוץ לריפו.
@@ -104,8 +146,8 @@ flowchart TB
     API["Backend: FastAPI"] -->|"JWT של המשתמש"| DB[("Supabase Postgres<br/>RLS בכל הטבלאות")]
     API -->|"secret key, רק אחרי אימות בעלות או טוקן"| DB
     API --> ST[("אחסון פרטי<br/>קבצים")]
-    API --> AI["מנוע AI<br/>מדומה כרגע, Claude בהמשך"]
-    AI -.->|"בעתיד"| EL["ElevenLabs: תמלול"]
+    API --> AI["מנוע AI<br/>OpenAI, עם כללי קוד כגיבוי"]
+    API --> EL["OpenAI: תמלול דיבור"]
     API --> MSG["SMS ואימייל<br/>TextMe ו-Resend, מדומים"]
     API --> GC["Google Calendar<br/>יומן שהאפליקציה יצרה"]
     W["משימות מתוזמנות<br/>run_reminders, run_calendar"] --> DB
@@ -143,9 +185,9 @@ flowchart LR
 | שירות | תפקיד |
 |---|---|
 | Supabase | התחברות, נתונים, קבצים וכללי אבטחה (RLS) |
-| Railway (מתוכנן) | הרצת קוד השרת והמסכים, משימות מתוזמנות, משתני סביבה וסודות |
+| Railway | הרצת קוד השרת והמסכים, משימות מתוזמנות, משתני סביבה וסודות |
 
-**איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+**איפה כל סוד חי (שמות בלבד, בלי ערכים).** `SUPABASE_SECRET_KEY`, `OPENAI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` ומפתחות TextMe ו-Resend: **רק בבקאנד**, לעולם לא בדפדפן. `SUPABASE_URL` ו-`SUPABASE_PUBLISHABLE_KEY` אינם סודיים ונמצאים בשני השירותים. ערכים נפרדים לכל סביבה. פירוט ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## נגישות
 
@@ -176,6 +218,7 @@ flowchart LR
 | [frontend](frontend/SPEC.md) | אפיון ושלד (המסכים בשלב 5) |
 | [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
 | [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
+| `demo` | הדמו החי ל-GitHub Pages: בנייה (`build.mjs`), דמיית API בדפדפן (`mock.js`), דף פתיחה ובדיקה (`test.mjs`) |
 | [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה, נגישות |
 | `.githooks`, `.claude` | hooks לעדכון wiki ו-README, וחסימת קריאת קובצי סודות |
 
@@ -202,6 +245,9 @@ node --test .claude/hooks/*.test.mjs .githooks/*.test.mjs
 # אפליקציה מקומית (API + דפים באותו מקור, 127.0.0.1:8080, DEV בלבד): .venv/Scripts/python run_local.py <local-settings-file>
 # E2E בדפדפן ובדיקת נגישות לכל דף ומצב, בלי רשת (דורש tools/a11y מותקן, PYTHON = python של ה-venv):
 cd frontend/tests && npm test
+
+# דמו חי (אחרי npm ci ב-tools/a11y): בנייה ל-_site ובדיקה, כולל תמונות ה-README
+cd demo && npm run demo:build && npm run demo:test
 
 # נגישות: בדיקות הכלי, ובדיקת דף
 cd tools/a11y && npm ci && npm test && npm run a11y -- ../../docs/status.html
@@ -255,16 +301,16 @@ pie showData
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-14` README עם הדמו לתיק עבודות גם ב-main
 - `2026-12-12` הקול האמיתי ל-\`main\` באישור הבעלים
 - `2026-12-10` איפוס DEV לבקשת הבעלים
 - `2026-12-10` פריסת הקול האמיתי ל-Railway dev
 - `2026-12-10` קול אמיתי: תמלול בשרת והקלטה אחת לכל המיקרופונים
 - `2026-12-10` לוגו חדש, לחיצה עליו מובילה לבית, תיקון כפתור התפריט בפרופיל
-- `2026-12-10` פריסת התיקונים הסופיים ל-Railway dev, סקירת אבטחה ואיפוס
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-12
+2026-12-14
 <!-- /AUTO:updated -->
 
 ## ענפים
