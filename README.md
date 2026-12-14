@@ -4,14 +4,14 @@
 
 ### מה סוכם, מה השתנה, מה אושר ומה בוצע – בלי ויכוחים
 
-![status](https://img.shields.io/badge/status-engine%20ready%20%7C%20screens%20in%20progress-orange)
+![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
 ![tests](https://img.shields.io/badge/test%20functions-609-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
 ![a11y](https://img.shields.io/badge/accessibility-WCAG%202.1%20AA%20target-1d2730)
-![ai](https://img.shields.io/badge/AI-mock%20for%20now-lightgrey)
+![ai](https://img.shields.io/badge/AI-OpenAI%20(speech%20%2B%20text)-412991)
 
 </div>
 
@@ -127,16 +127,6 @@ flowchart LR
 
 קביעת מועד היא פעולה אחת, והשם וההודעה נגזרים מהשלב: לפני ההצעה "קביעת ביקור אבחון", אחריה "קביעת מועד לעבודה" וההודעה "קבענו ביקור לעבודה".
 
-## מסכים (הדמיה)
-
-> **חשוב:** התמונות הן הדמיה של **המנוע** (הבקאנד והמסד, עם סוכן קולי מדומה), על מסכים **זמניים** ונתונים בדיוניים בלבד. הפרונטאנד האמיתי עוד לא נבנה (שלב 5). ההדמיה עצמה נמצאת מחוץ לריפו.
-
-| | |
-|---|---|
-| ![יוסי מדבר והסוכן מציע](docs/images/1-yossi-agent.png)<br/>**א.** יוסי מדבר. "הסוכן הבין, עוד לא אושר": הצעה שהוא מאשר או מתקן. | ![דנה מאשרת הערכה](docs/images/2-dana-estimate.png)<br/>**ב.** דנה מאשרת הערכה של 354 ש"ח, כולל חריגה קטנה, פעם אחת. |
-| ![עדכון חריגה לדנה](docs/images/3-dana-overrun-update.png)<br/>**ג.** חריגה קטנה של 59 ש"ח: עדכון בלבד, אין צורך לאשר והעבודה לא נעצרת. | ![החשבון המפורט](docs/images/4-final-bill.png)<br/>**ד.** חשבון מפורט: 354, 59 ו-177 מגיעים ל-590. הביקור (118) בנפרד. |
-| ![הבית של יוסי](docs/images/5-yossi-home.png)<br/>**ה.** הבית של יוסי: מיקרופון ו"היום שלך". | ![כרטיס לקוח](docs/images/6-customer-card.png)<br/>**ו.** כרטיס לקוח אחרי חיפוש. |
-
 ## ארכיטקטורה
 
 ```mermaid
@@ -175,12 +165,12 @@ flowchart LR
     RP -.-> SM
 ```
 
-בכל פרויקט Supabase: Auth, Postgres עם RLS ו-bucket פרטי לקבצים. שני הפרויקטים במסלול החינמי (פרנקפורט). קו מלא קיים ומוכח, קו מקווקו **מתוכנן**. ב-Railway בכל סביבה שני שירותים (backend ב-FastAPI ו-frontend סטטי) ושתי משימות מתוזמנות (`run_reminders`, `run_calendar`).
+בכל פרויקט Supabase: Auth, Postgres עם RLS ו-bucket פרטי לקבצים. שני הפרויקטים במסלול החינמי (פרנקפורט). קו מלא קיים ומוכח, קו מקווקו **מתוכנן**. ב-Railway שירות אחד מגיש את ה-API ואת המסכים (`backend/serve.py`), ושני שירותים מתוזמנים מריצים תזכורות וסנכרון יומן.
 
 | | מצב היום |
 |---|---|
 | **Supabase** | שני הפרויקטים קיימים. מיזוג לענף מחיל migrations אוטומטית (הוכח). |
-| **Railway** | **עוד לא הוקם.** זה שלב 7 ודורש אישור מפורש. בכוונה אין בריפו קובצי תצורה של Railway. |
+| **Railway** | סביבת ניסוי פעילה: שירות האפליקציה ושני שירותים מתוזמנים (תזכורות כל רבע שעה, יומן כל 10 דקות). סביבת production תוקם בהשקה. |
 
 | שירות | תפקיד |
 |---|---|
@@ -215,7 +205,7 @@ flowchart LR
 |---|---|
 | [backend](backend/SPEC.md) | FastAPI, בדיקות, משימות מתוזמנות |
 | [supabase](supabase) | migrations, seed בדיוני, בדיקות מסד נתונים |
-| [frontend](frontend/SPEC.md) | אפיון ושלד (המסכים בשלב 5) |
+| [frontend](frontend/SPEC.md) | אפיון המסכים |
 | [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
 | [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
 | `demo` | הדמו החי ל-GitHub Pages: בנייה (`build.mjs`), דמיית API בדפדפן (`mock.js`), דף פתיחה ובדיקה (`test.mjs`) |
@@ -256,35 +246,11 @@ git config core.hooksPath .githooks
 
 <div dir="rtl">
 
-פרטי הגדרות ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). הבדיקה החיה מול Supabase DEV (`backend/run_live_tests.py`) אופציונלית ונדלגת כברירת מחדל. ההדמיה שבתמונות היא כלי מקומי מחוץ לריפו, שמשתמש בבקאנד של הריפו.
+פרטי הגדרות ב-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). הבדיקה החיה מול Supabase DEV (`backend/run_live_tests.py`) אופציונלית ונדלגת כברירת מחדל.
 
 ## מצב הפרויקט
 
 _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/update-readme.mjs` בכל commit. אין לערוך אותם ידנית._
-
-### התקדמות לפי שלבים
-
-<!-- AUTO:progress -->
-**סה"כ: 61 מתוך 81 משימות (75%)** `▓▓▓▓▓▓▓▓▓░░░`
-
-| שלב | משימות | התקדמות |
-|---|---|---|
-| P1 – מוצר ו-UX | 8/8 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
-| P2 – Git ומבנה | 2/2 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
-| P3 – Supabase | 6/6 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
-| P4 – בקאנד | 10/10 | `▓▓▓▓▓▓▓▓▓▓▓▓` 100% |
-| P4b – עדכון 30.11.2026 | 25/28 | `▓▓▓▓▓▓▓▓▓▓▓░` 89% |
-| P5 – פרונטאנד | 8/16 | `▓▓▓▓▓▓░░░░░░` 50% |
-| P6 – AI ואינטגרציה | 1/6 | `▓▓░░░░░░░░░░` 17% |
-| P7 – Railway וקבלה | 1/5 | `▓▓░░░░░░░░░░` 20% |
-
-```mermaid
-pie showData
-    title משימות בכל השלבים
-    "בוצעו" : 61
-    "פתוחות" : 20
-```
-<!-- /AUTO:progress -->
 
 ### במספרים
 
@@ -301,12 +267,12 @@ pie showData
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-14` README נקי לתיק עבודות גם ב-main
 - `2026-12-14` README עם הדמו לתיק עבודות גם ב-main
 - `2026-12-12` הקול האמיתי ל-\`main\` באישור הבעלים
 - `2026-12-10` איפוס DEV לבקשת הבעלים
 - `2026-12-10` פריסת הקול האמיתי ל-Railway dev
 - `2026-12-10` קול אמיתי: תמלול בשרת והקלטה אחת לכל המיקרופונים
-- `2026-12-10` לוגו חדש, לחיצה עליו מובילה לבית, תיקון כפתור התפריט בפרופיל
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

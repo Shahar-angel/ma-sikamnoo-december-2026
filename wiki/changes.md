@@ -1019,3 +1019,13 @@
 - נוסף: ` docs/images/demo-landing.png `
 - נוסף: ` docs/images/demo-portal-estimate.png `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-14 23:45] readme-refresh-main
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` .githooks/update-readme.test.mjs `
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-14 23:45] readme-refresh-main
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
