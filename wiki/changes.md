@@ -1166,3 +1166,35 @@
 
 ## [2026-12-13 12:03] dev
 - עודכן: ` wiki/log.md `
+
+## [2026-12-14 22:35] feature/demo
+- נוסף: ` .githooks/demo-shots.mjs `
+- נוסף: ` .githooks/demo-shots.test.mjs `
+- עודכן: ` .githooks/pre-commit `
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` .githooks/update-readme.test.mjs `
+- נוסף: ` .github/workflows/demo.yml `
+- עודכן: ` .gitignore `
+- עודכן: ` README.md `
+- נוסף: ` demo/build.mjs `
+- נוסף: ` demo/demo.css `
+- נוסף: ` demo/index.html `
+- נוסף: ` demo/landing.js `
+- נוסף: ` demo/mock.js `
+- נוסף: ` demo/package.json `
+- נוסף: ` demo/test.mjs `
+- עודכן: ` docs/DEPLOYMENT.md `
+- נוסף: ` docs/images/demo-ai-card.png `
+- נוסף: ` docs/images/demo-customer-card.png `
+- נוסף: ` docs/images/demo-final-bill.png `
+- נוסף: ` docs/images/demo-home.png `
+- נוסף: ` docs/images/demo-landing.png `
+- נוסף: ` docs/images/demo-portal-estimate.png `
+- עודכן: ` docs/status.html `
+- נוסף: ` wiki/demo.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-14 22:37] feature/demo
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` .githooks/update-readme.test.mjs `

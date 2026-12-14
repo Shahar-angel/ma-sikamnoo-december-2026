@@ -118,3 +118,14 @@
 ### P4b – מתוכנן
 
 משימה מתוזמנת לתזכורות (כל כמה דקות, מופע אחד), `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `TOKEN_ENCRYPTION_KEY` (סודי), ומפתחות TextMe ו-Resend (סודיים). TextMe: חבילה מראש, `external_id` לכל הודעה, מצב בדיקה ב-API. Resend: דורש דומיין מאומת. מסך ההסכמה של Google עשוי לדרוש אימות לפני שימוש ציבורי; ייבדק לפני המימוש.
+
+
+## דמו חי (GitHub Pages)
+
+תיק עבודות: הפרונטאנד האמיתי עם דמיה של ה-API בתוך הדפדפן (`demo/`), בכתובת `https://shahar-angel.github.io/ma-sikamnoo-december-2026/`. בלי שרת, בלי מפתחות, בלי סודות, והנתונים בדויים.
+
+- בנייה ובדיקה מקומית: `cd tools/a11y && npm ci`, ואז `cd demo && npm run demo:build && npm run demo:test` (הפלט ב-`_site/`, ו-`demo/build.mjs` מקבל `--base=` לתת-הנתיב של Pages). הבדיקה עוברת את הזרימה, בודקת שאין שגיאות קונסול או בקשות שנכשלו, מריצה axe, ושומרת את תמונות ה-README ב-`docs/images/demo-*.png`.
+- `.github/workflows/demo.yml` רץ ב-push ל-`dev` ול-`main` ובהפעלה ידנית: בונה, מריץ את הבדיקה, ורק אם עברה מפרסם. דמו שבור לא עולה.
+- הגדרה חד-פעמית (GitHub, ידנית): Settings > Pages > Build and deployment > Source = GitHub Actions; Settings > Environments > github-pages > Deployment branches: לאפשר גם את `dev` (ו-`main`).
+- ה-hook `pre-commit` בונה מחדש ובודק את הדמו כשקובץ ב-`frontend/` או ב-`demo/` נכנס ל-commit, ומעדכן את התמונות ואת הקטע `AUTO:demo` ב-README. בלי Chrome הוא מדלג בהודעה ואינו מכשיל את ה-commit.
+- מה ב-`frontend/` משתנה בבנייה: רק קידומת תת-הנתיב על נתיבים מוחלטים (`/pages/...`). שום לוגיקה לא נוגעים בה.

@@ -1,0 +1,9 @@
+{
+  "name": "ma-sikamnoo-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo:build": "node build.mjs ../_site --base=/ma-sikamnoo-december-2026",
+    "demo:test": "node test.mjs ../_site"
+  }
+}

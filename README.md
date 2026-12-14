@@ -17,6 +17,36 @@
 
 <div dir="rtl">
 
+## ▶️ [לחצו כאן לנסות את הדמו](https://shahar-angel.github.io/ma-sikamnoo-december-2026/)
+
+**Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
+
+<!-- AUTO:demo -->
+עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `a4cc41e`
+
+<p align="center">
+<img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
+<img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום וחדש מהלקוחות">
+<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;הסוכן הבין&quot;">
+<img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
+<img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">
+<img src="docs/images/demo-final-bill.png" width="180" alt="החשבון הסופי אצל הלקוח">
+</p>
+<!-- /AUTO:demo -->
+
+**מה ההבדל בין הדמו למערכת האמיתית?**
+
+- **המסכים הם הקוד האמיתי.** הדמו מריץ את הפרונטאנד של הריפו כמו שהוא. רק השרת מוחלף בדמיה בתוך הדפדפן (`demo/`), ולכן שום דבר לא נשלח ולא נשמר בשרת.
+- **נתונים בדויים בלבד** (שמות, טלפונים, כתובות), והמצב נשאר בלשונית עד שסוגרים אותה או לוחצים "להתחיל מחדש".
+- **בינה מלאכותית:** תשובות קבועות, בלי מודל חי, בלי תמלול ובלי עלות. במקום הקלטה מוצג "בדמו – הקלידו", וההקלדה עובדת תמיד.
+- **וואטסאפ לא נפתח:** מוצגת ההודעה שהייתה נשלחת ללקוח, עם הקישור האישי שלו.
+- **מסלול מצומצם:** פתיחת עבודה, הצעת מחיר, אישור הלקוח וסיום עם חשבון סופי. כל השאר מציג "בדמו לא זמין".
+- **במערכת האמיתית:** חשבון לכל בעל מקצוע ב-Supabase Auth, מסד נתונים עם הרשאות לפי שורה, בקאנד FastAPI, תמלול קולי ובינה מלאכותית, ושליחה אמיתית בוואטסאפ.
+
+</div>
+
+<div dir="rtl">
+
 ## למי ולמה
 
 **הכאב:** בעל מקצוע עצמאי (אינסטלטור, חשמלאי, מיזוג, שיפוצים) מסכם מחיר בטלפון, בעבודה צץ משהו נוסף, ובסוף כל צד זוכר אחרת מה סוכם ומתי. כך נולדים ויכוחים על מחיר, על תוספות ועל מועדים.
@@ -188,6 +218,7 @@ flowchart LR
 | [frontend](frontend/SPEC.md) | אפיון ושלד (המסכים בשלב 5) |
 | [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
 | [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
+| `demo` | הדמו החי ל-GitHub Pages: בנייה (`build.mjs`), דמיית API בדפדפן (`mock.js`), דף פתיחה ובדיקה (`test.mjs`) |
 | [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה, נגישות |
 | `.githooks`, `.claude` | hooks לעדכון wiki ו-README, וחסימת קריאת קובצי סודות |
 
@@ -214,6 +245,9 @@ node --test .claude/hooks/*.test.mjs .githooks/*.test.mjs
 # אפליקציה מקומית (API + דפים באותו מקור, 127.0.0.1:8080, DEV בלבד): .venv/Scripts/python run_local.py <local-settings-file>
 # E2E בדפדפן ובדיקת נגישות לכל דף ומצב, בלי רשת (דורש tools/a11y מותקן, PYTHON = python של ה-venv):
 cd frontend/tests && npm test
+
+# דמו חי (אחרי npm ci ב-tools/a11y): בנייה ל-_site ובדיקה, כולל תמונות ה-README
+cd demo && npm run demo:build && npm run demo:test
 
 # נגישות: בדיקות הכלי, ובדיקת דף
 cd tools/a11y && npm ci && npm test && npm run a11y -- ../../docs/status.html
@@ -267,16 +301,16 @@ pie showData
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-14` דמו לתיק עבודות
 - `2026-12-13` מיגרציות 13.12 הוחלו על DEV, פריסה ל-Railway dev ושירותי cron
 - `2026-12-13` מדריך: אישור התנאים לכל מי שנכנס, ומצב הסגירה של סבבי Grok
 - `2026-12-13` סקירת אבטחה עצמאית לסבבי Grok 1+2, ואימות
 - `2026-12-13` תיקוני Grok סבב 2
 - `2026-12-13` תיקוני Grok סבב 1 (\`feature/grok-fixes-1\`)
-- `2026-12-12` מיקרופון בחיפוש לקוח ובכל שדות הפרופיל
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-13
+2026-12-14
 <!-- /AUTO:updated -->
 
 ## ענפים
