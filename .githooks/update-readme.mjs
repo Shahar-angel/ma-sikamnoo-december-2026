@@ -63,7 +63,7 @@ export function numbers() {
     ['קבצי migration', mig.length],
     ['טבלאות במסד', count(mig, /create table (if not exists )?public\./gi)],
     ['נקודות קצה ב-API', count(api, /^\s*@router\./gm)],
-    ['בדיקות בקאנד (pytest, בלי הבדיקות החיות)', count(pyt, /^\s*(async )?def test_/gm)],
+    ['פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות)', count(pyt, /^\s*(async )?def test_/gm)],
     ['בדיקות מסד נתונים', count(['supabase/tests/db.test.mjs'], /^\s*test\(/gm)],
   ];
   return ['| מדד | כמות |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${v} |`)].join('\n');
