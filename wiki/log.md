@@ -471,3 +471,8 @@ Sonnet ביצע:
 - מוזג `feature/demo` ל-dev (c397848), כולל תיקון טקסט חלופי לתמונות ב-README (`update-readme.mjs`, בדיקותיו). dev נדחף ל-GitHub.
 - GitHub Pages הופעל (build_type=workflow), וסביבת `github-pages` מאפשרת פריסה מ-dev ומ-main. כתובת: https://shahar-angel.github.io/ma-sikamnoo-december-2026/
 - פתוח: תוצאות ה-workflows הראשונים ב-GitHub, סקירת אבטחה של הדמו, גיבוי PROD לפני מיזוג ל-main (הבעלים מריץ).
+
+## [2026-12-14] build | תיקוני אבטחה ל-workflow של הדמו, והפריסה הראשונה
+- `.github/workflows/demo.yml`: `cancel-in-progress: false`, ושם הריפו עובר דרך `env` (סקירת אבטחה, [[security]]).
+- הפריסה הראשונה מ-dev עברה (בדיקת הדמו ופריסה ל-Pages); הדפים באתר מחזירים 200. `ci.yml` רץ רק על pull_request, ולכן המיזוג ל-main ייעשה ב-PR.
+- פתוח: גיבוי PROD (הבעלים), ואז PR מ-dev ל-main.
