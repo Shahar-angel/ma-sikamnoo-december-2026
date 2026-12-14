@@ -1201,3 +1201,7 @@
 
 ## [2026-12-14 22:38] dev
 - עודכן: ` wiki/log.md `
+
+## [2026-12-14 22:39] dev
+- עודכן: ` .github/workflows/demo.yml `
+- עודכן: ` wiki/security.md `

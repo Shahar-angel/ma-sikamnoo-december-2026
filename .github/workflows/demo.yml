@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false  # never cut a deploy in half; the last push still wins
 
 jobs:
   build:
@@ -23,7 +23,9 @@ jobs:
       - run: npm ci
         working-directory: tools/a11y
       - name: build the demo (sub-path = the repository name, as Pages serves it)
-        run: node demo/build.mjs _site --base=/${{ github.event.repository.name }}
+        run: node demo/build.mjs _site "--base=/$REPO"
+        env:
+          REPO: ${{ github.event.repository.name }}
       - name: test the demo (Chrome is on the runner)
         run: google-chrome --version && node demo/test.mjs _site
         env:
