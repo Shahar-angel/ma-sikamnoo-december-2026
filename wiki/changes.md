@@ -1009,3 +1009,13 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-14 23:14] readme-demo-main
+- עודכן: ` README.md `
+- נוסף: ` docs/images/demo-ai-card.png `
+- נוסף: ` docs/images/demo-customer-card.png `
+- נוסף: ` docs/images/demo-final-bill.png `
+- נוסף: ` docs/images/demo-home.png `
+- נוסף: ` docs/images/demo-landing.png `
+- נוסף: ` docs/images/demo-portal-estimate.png `
+- עודכן: ` wiki/log.md `
