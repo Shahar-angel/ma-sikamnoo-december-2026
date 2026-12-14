@@ -1,0 +1,47 @@
+# The live demo (demo/): the real frontend + an in-browser fake of the API, published on GitHub Pages.
+# The deploy job runs only when the demo test passes (console errors, failed requests, the 7-step flow, axe on the main screens), so a broken demo never ships.
+# No secrets: the demo has no keys and no server. Pages must be set to "GitHub Actions" (Settings > Pages) and `dev` allowed in the github-pages environment.
+name: demo
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: tools/a11y/package-lock.json }
+      - run: npm ci
+        working-directory: tools/a11y
+      - name: build the demo (sub-path = the repository name, as Pages serves it)
+        run: node demo/build.mjs _site --base=/${{ github.event.repository.name }}
+      - name: test the demo (Chrome is on the runner)
+        run: google-chrome --version && node demo/test.mjs _site
+        env:
+          A11Y_CHROME: /usr/bin/google-chrome
+          DEMO_SHOTS_DIR: ${{ runner.temp }}/demo-shots
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
