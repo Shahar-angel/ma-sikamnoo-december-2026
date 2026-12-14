@@ -57,7 +57,7 @@ test('commit regenerates all sections; outside text and markers untouched', () =
   assert.match(section(c, 'numbers'), /קבצי migration \| 1 \|/);
   assert.match(section(c, 'numbers'), /טבלאות במסד \| 2 \|/);
   assert.match(section(c, 'numbers'), /API \| 2 \|/);
-  assert.match(section(c, 'numbers'), /pytest[^|]*\| 2 \|/);
+  assert.match(section(c, 'numbers'), /פונקציות בדיקה בבקאנד[^|]*\| 2 \|/);
   assert.match(section(c, 'numbers'), /בדיקות מסד נתונים \| 2 \|/);
   assert.match(section(c, 'badge'), /test%20functions-4-/);
   assert.match(section(c, 'recent'), /^- `2026-12-02` two\n- `2026-12-01` one$/);

@@ -1214,3 +1214,6 @@
 - עודכן: ` .githooks/update-readme.mjs `
 - עודכן: ` README.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-14 23:45] feature/readme-refresh
+- עודכן: ` .githooks/update-readme.test.mjs `
