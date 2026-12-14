@@ -1198,3 +1198,6 @@
 ## [2026-12-14 22:37] feature/demo
 - עודכן: ` .githooks/update-readme.mjs `
 - עודכן: ` .githooks/update-readme.test.mjs `
+
+## [2026-12-14 22:38] dev
+- עודכן: ` wiki/log.md `
