@@ -1220,3 +1220,6 @@
 
 ## [2026-12-14 23:46] dev
 - עודכן: ` wiki/log.md `
+
+## [2026-12-15 13:55] feature/reviewer-access
+- עודכן: ` wiki/log.md `
