@@ -27,7 +27,8 @@ const reduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduce
 
 // btn: the caller's button. onText(text): a trimmed, non-empty transcript, to be inserted as text only (never as HTML).
 // long: the opening or visit notes: up to 120 seconds and the stronger model on the server.
-export function attachMic(btn, onText, { long = false } = {}) {
+// lang: "he" (default) or "en" (an e-mail address: the server transcribes in English and the browser recognizer is told so).
+export function attachMic(btn, onText, { long = false, lang = "he" } = {}) {
   let stop = null, busy = false, status = null, bars = null, notice = null, tick = 0, shown = 0, hide = 0, showNotice = false;
   const label = btn.getAttribute("aria-label") || "הקלטה";
   const max = long ? LONG_MS : SHORT_MS;
@@ -93,13 +94,13 @@ export function attachMic(btn, onText, { long = false } = {}) {
   function stopMeter() { clearInterval(tick); if (meter) { meter(); meter = null; } }
 
   const deliver = async (text) => {
-    try { await onText(text); show("captured", `נקלט: ${text.length > 40 ? text.slice(0, 40) + "…" : text}`); }
+    try { if ((await onText(text)) === false) show("idle"); else show("captured", `נקלט: ${text.length > 40 ? text.slice(0, 40) + "…" : text}`); } // onText returns false when it refused the text and said why itself
     catch { show("idle"); announce(FAIL, { error: true }); }
   };
 
   function viaBrowser() {
     let rec;
-    try { rec = new SR(); rec.lang = "he-IL"; rec.interimResults = false; rec.maxAlternatives = 1; } catch { fail(FAIL); return; }
+    try { rec = new SR(); rec.lang = lang === "en" ? "en-US" : "he-IL"; rec.interimResults = false; rec.maxAlternatives = 1; } catch { fail(FAIL); return; }
     show("listening", "מקשיב. דברו. לחצו לסיום");
     rec.onresult = (ev) => { const v = String(ev.results?.[0]?.[0]?.transcript || "").trim(); if (v) deliver(v); else show("idle"); };
     rec.onerror = () => fail(FAIL);
@@ -129,7 +130,7 @@ export function attachMic(btn, onText, { long = false } = {}) {
       busy = true; show("processing", "מעבד…");
       try {
         const fd = new FormData(); fd.append("file", blob, "rec");
-        const r = await api(`/ai/transcribe-audio${long ? "?long=true" : ""}`, { method: "POST", body: fd, timeout: long ? 90000 : 30000 });
+        const r = await api(`/ai/transcribe-audio${long ? "?long=true" : ""}${lang === "en" ? (long ? "&" : "?") + "lang=en" : ""}`, { method: "POST", body: fd, timeout: long ? 90000 : 30000 });
         const text = String((r && r.text) || "").trim();
         if (!text) fail("לא שמענו מילים. אפשר לנסות שוב או להקליד"); // an empty answer never overwrites a field
         else await deliver(text);

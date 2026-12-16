@@ -28,8 +28,31 @@ def Block(max_len: int):
 
 
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9][0-9 ()\-]{5,29}$")]
+def _ascii(v: str) -> str:
+    if not v.isascii():  # an e-mail is Latin letters only: never a Hebrew word that a recognizer put in
+        raise ValueError("ascii")
+    return v
+
+
 Email = Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, pattern=r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$"),
                   AfterValidator(_check(_LINE_BAD))]
+EmailEn = Annotated[Email, AfterValidator(_ascii)]  # the profile's own addresses: Latin only (a customer's address stays as typed)
+
+_URL = re.compile(r"^https?://[^\s<>\"/?#:@]+\.[^\s<>\"/?#:@]+(:[0-9]{1,5})?([/?#][^\s<>\"]*)?$")  # the same rule as the profiles check constraint
+
+
+def _url(v):
+    if not isinstance(v, str):
+        raise ValueError("url")
+    v = v.strip()
+    if v and "://" not in v:
+        v = "https://" + v  # "example.co.il" is accepted as typed
+    if len(v) > 200 or not _URL.match(v):  # http and https only: no javascript:, data:, mailto:
+        raise ValueError("url")
+    return v
+
+
+Url = Annotated[str, BeforeValidator(_url)]
 
 
 class In(BaseModel):

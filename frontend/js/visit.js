@@ -36,10 +36,11 @@ function speechButton(label, onText) {
 }
 
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
-export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null } = {}) {
+// labels: { diagnosis, work } replaces the words of the radios (the opening: "מעבר ישיר לעבודה", or "קביעת מועד לעבודה" when there is no diagnosis visit at all).
+export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null, labels = {} } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
   const diag = diagOn();
-  const opts = [...(diag || kind === "diagnosis" || only === "diagnosis" ? [["diagnosis", VISIT_KIND.diagnosis]] : []), ["work", VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
+  const opts = [...(diag || kind === "diagnosis" || only === "diagnosis" ? [["diagnosis", labels.diagnosis || VISIT_KIND.diagnosis]] : []), ["work", labels.work || VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
   if (only) opts.splice(0, opts.length, ...opts.filter(([v]) => v === only)); // one kind only (the stage decides): a single radio, already chosen, shown as plain text
   const cur = only || (kind === "diagnosis" && !diag ? "work" : kind) || (none ? "none" : diag ? "diagnosis" : "work");
   const fs = el("fieldset", { class: "choices" }, el("legend", {}, "ביקור"),

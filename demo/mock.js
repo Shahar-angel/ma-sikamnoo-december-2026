@@ -172,7 +172,7 @@
   R("PUT", "/profile", (_m, b) => {
     if (!b || !String(b.full_name || "").trim()) return body422;
     Object.assign(db.profile, { full_name: b.full_name, business_name: b.business_name ?? null, phone: b.phone ?? null, a11y_contact_name: b.a11y_contact_name ?? null, a11y_contact_phone: b.a11y_contact_phone ?? null,
-      a11y_contact_email: b.a11y_contact_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, updated_at: isoMs(Date.now()) });
+      a11y_contact_email: b.a11y_contact_email ?? null, website: "website" in b ? b.website : db.profile.website ?? null, owner_email: "owner_email" in b ? b.owner_email : db.profile.owner_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, updated_at: isoMs(Date.now()) });
     return ok(profOut());
   });
   R("GET", "/terms", () => ok({ version: "2026-12-13", accepted: true, accepted_at: iso(Date.now() - 60 * DAY) }));
@@ -330,6 +330,14 @@
   R("POST", "/ai/field-text", (_m, b) => {
     const text = String(b?.text || "");
     if (b?.kind === "datetime") { const w = whenOf(text); return ok({ value: null, date: w ? w.date : null, time: w ? w.time : null }); }
+    if (b?.kind === "email") { const v = text.toLowerCase().replace(/\s+at\s+/g, "@").replace(/\s+dot\s+/g, ".").replace(/\s+/g, ""); return ok({ value: /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(v) ? v : "", date: null, time: null }); }
+    if (b?.kind === "profile" || b?.kind === "person") { // the demo's stand-in for the profile rules: the digits are the phone, the first words are the name
+      const ph = (text.match(/0\d{1,2}-?\d{7}/) || [""])[0], parts = text.replace(ph, "").split(/[,.]/).map((x) => x.replace(/^(קוראים לי|שמי)\s+/, "").trim()).filter(Boolean), f = {};
+      if (parts[0]) f[b.kind === "person" ? "name" : "full_name"] = parts[0];
+      if (b.kind === "profile" && parts[1]) f.business_name = parts[1];
+      if (ph) f.phone = ph.length === 10 ? `${ph.slice(0, 3)}-${ph.slice(3)}` : ph;
+      return ok({ value: text, date: null, time: null, fields: f });
+    }
     return ok({ value: b?.kind === "amount" ? (text.match(/\d+(?:\.\d+)?/) || [text])[0] : text, date: null, time: null });
   });
   R("POST", `/work-orders/${ID}/ai/completion`, (m, b) => {
@@ -351,16 +359,16 @@
     const x = portalCtx(h); if (!x) return NOT_FOUND;
     const { w, c, t } = x, p = db.profile, open = w.status !== "completed" && w.status !== "closed", fb = db.events.find((e) => e.work_order_id === w.id && e.source_reference === "feedback");
     const appts = db.appts.filter((a) => a.work_order_id === w.id).sort((a, b) => ts(a.starts_at) - ts(b.starts_at)).map((a) => {
-      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "other_time", "decline"], change_requested: [] })[a.status] || [] : [];
+      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "other_time", "decline"] })[a.status] || [] : []; // one answer per version: an answered visit is information only
       return { id: a.id, kind: a.kind, starts_at: a.starts_at, duration_minutes: a.duration_minutes, location: a.location, note: a.note, fee: a.fee_total ? { net_amount: a.net_amount, vat_rate: a.vat_rate, total: a.fee_total } : null, version: a.version, status: a.status,
         requested_starts_at: a.requested_starts_at, response_note: a.response_note, awaiting_response: actions.length > 0, actions, ...(actions.length ? { view_hash: apptView(a) } : {}) };
     });
-    const ags = db.ags.filter((a) => a.work_order_id === w.id && ["pending", "approved", "rejected"].includes(a.status)).sort((a, b) => ts(b.created_at) - ts(a.created_at)).map((a) => { const o = agOut(a), pending = a.status === "pending";
+    const ags = db.ags.filter((a) => a.work_order_id === w.id && ["pending", "approved", "rejected"].includes(a.status)).sort((a, b) => ts(a.created_at) - ts(b.created_at)).map((a, i, all) => { const o = agOut(a), pending = a.status === "pending", revised = all.slice(0, i).some((y) => y.status === "rejected");
       return { id: o.id, terms: o.terms, total_amount: o.total_amount, currency: o.currency, version: o.version, items: o.items, net_amount: o.net_amount, add_vat: o.add_vat, subtotal: o.subtotal, vat_rate: o.vat_rate, vat_amount: o.vat_amount, is_estimate: o.is_estimate,
-        has_unknown: o.has_unknown, overrun_cap: o.overrun_cap, status: o.status, awaiting_decision: pending, ...(pending ? { view_hash: view(a) } : {}) }; });
+        has_unknown: o.has_unknown, overrun_cap: o.overrun_cap, status: o.status, revised, awaiting_decision: pending, ...(pending ? { view_hash: view(a) } : {}) }; });
     const events = db.events.filter((e) => e.work_order_id === w.id && e.visibility === "customer").sort((a, b) => ts(a.created_at) - ts(b.created_at)).map((e) => ({ event_type: e.event_type, description: e.description, created_at: e.created_at, author: e.created_by ? "professional" : "system" }));
-    return ok({ work_order: { title: w.title, address: w.address }, customer: { full_name: c.full_name, address: c.address }, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
-      professional: { business_name: p.business_name, full_name: p.full_name, phone: p.phone, a11y_contact_name: p.a11y_contact_name, a11y_contact_phone: p.a11y_contact_phone, a11y_contact_email: p.a11y_contact_email },
+    return ok({ work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
+      professional: { business_name: p.business_name, full_name: p.full_name, phone: p.phone, website: p.website ?? null, a11y_contact_name: p.a11y_contact_name, a11y_contact_phone: p.a11y_contact_phone, a11y_contact_email: p.a11y_contact_email },
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
   });

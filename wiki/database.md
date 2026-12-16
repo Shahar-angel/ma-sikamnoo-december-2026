@@ -18,3 +18,6 @@
 
 ## 13.12.2026 (לא הוחל)
 - `usage_counters` ו-`usage_hit`; `terms_acceptances` ו-`accept_terms`; `anonymise_customer` (מנקה פרטי לקוח, לא נוגע באישורים וסכומים) ועמודת `attachments.purged_at`.
+
+## 16.12.2026 (לא הוחל)
+- `profiles.website` (http/https עם דומיין, עד 200 תווים) ו-`profiles.owner_email` (אנגלית בלבד, עד 254), nullable עם check; הרשאת insert/update ברמת עמודה למשתמש מחובר. RLS ללא שינוי. קובץ: `20261216090000_profile_website_email.sql` (LF בלבד).

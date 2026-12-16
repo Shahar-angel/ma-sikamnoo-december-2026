@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-668-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-681-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -22,7 +22,7 @@
 **Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `a4cc41e`
+עודכן לאחרונה: 2026-12-16 · גרסת האפליקציה בדמו: `16bfba7`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -206,7 +206,7 @@ flowchart LR
 | [backend](backend/SPEC.md) | FastAPI, בדיקות, משימות מתוזמנות |
 | [supabase](supabase) | migrations, seed בדיוני, בדיקות מסד נתונים |
 | [frontend](frontend/SPEC.md) | אפיון המסכים |
-| [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
+| [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [LLM](docs/LLM_REQUIREMENTS.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
 | [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
 | `demo` | הדמו החי ל-GitHub Pages: בנייה (`build.mjs`), דמיית API בדפדפן (`mock.js`), דף פתיחה ובדיקה (`test.mjs`) |
 | [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה, נגישות |
@@ -257,26 +257,26 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 19 |
+| קבצי migration | 20 |
 | טבלאות במסד | 25 |
 | נקודות קצה ב-API | 80 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 566 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 579 |
 | בדיקות מסד נתונים | 102 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-16` סבב סיום לבעל המוצר (ענף feature/owner-final)
 - `2026-12-15` בדיקת RLS וגישה לסוקר חיצוני
 - `2026-12-14` בדיקת ה-hook עודכנה לתווית המספרים החדשה
 - `2026-12-14` README נקי לתיק עבודות
 - `2026-12-14` תיקוני אבטחה ל-workflow של הדמו, והפריסה הראשונה
 - `2026-12-14` הדמו מוזג ל-dev ופורסם ב-GitHub Pages
-- `2026-12-14` דמו לתיק עבודות
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-15
+2026-12-16
 <!-- /AUTO:updated -->
 
 ## ענפים

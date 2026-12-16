@@ -23,7 +23,7 @@ export const resetStage = () => { mounted = false; forced = false; };
 function draw() {
   const c = cur;
   if (!c) return;
-  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate })] : [stageLine(c.flow), ...panel(c), previous(c)];
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), ...panel(c), previous(c)];
   c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
@@ -31,6 +31,7 @@ function leaveEstimate() {
   const c = cur;
   if (forced) { addEventListener("popstate", () => c.again(), { once: true }); history.back(); } else c.again();
 }
+const hasRejected = (c) => (c.agreements || []).some((a) => a.status === "rejected"); // an estimate after a rejected one is "מעודכנת"
 const openEstimate = () => step(() => { forced = true; draw(); });
 function backLink() {
   const b = el("button", { type: "button", class: "link", id: "est-back" }, "חזרה");
@@ -90,7 +91,7 @@ function panel(c) {
       actions(again ? schedule(c, "diagnosis") : null, btn("next-estimate", "שליחת הצעת מחיר", again ? "secondary" : "primary", openEstimate), resendVisit(c)))];
   }
   if (f.key === "estimate") {
-    return [el("section", { class: "stage-panel", "aria-label": "שליחת הצעת מחיר" }, estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: c.again }))];
+    return [el("section", { class: "stage-panel", "aria-label": "שליחת הצעת מחיר" }, estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: c.again, revised: hasRejected(c) }))];
   }
   if (f.key === "work") {
     const started = c.w.status === "in_progress", workAppt = live(c.appts).some((a) => a.kind === "work");

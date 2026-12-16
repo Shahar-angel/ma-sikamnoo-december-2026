@@ -38,9 +38,9 @@ export const msgVisit = ({ kind, starts_at, address, fee_total, add_vat }) => ()
   body: text(`קבענו ${VISIT[kind] || "ביקור"} ב-${when(starts_at)}${address ? `, ${address}` : ""}.`, feeLine({ kind, fee_total, add_vat })), label: LABEL.visit });
 
 // an estimate went out for approval: the items and the total
-// visit: a treatment visit set together with the estimate; now: the professional treats it in the same visit
-export const msgEstimate = ({ items, vat_rate, vat_amount, total, total_amount, has_unknown, visit = null, now = false }) => () => ({
-  body: text("שלחנו לך הצעת מחיר:", ...itemLines(items), vatLine(vat_rate, vat_amount), `סך הכול ${sh(total ?? total_amount)}`, has_unknown ? "(חלק מהסכומים עוד לא ידועים)" : null,
+// visit: a treatment visit set together with the estimate; now: the professional treats it in the same visit; revised: the customer rejected an earlier estimate
+export const msgEstimate = ({ items, vat_rate, vat_amount, total, total_amount, has_unknown, visit = null, now = false, revised = false }) => () => ({
+  body: text(revised ? "שלחנו לך הצעת מחיר מעודכנת:" : "שלחנו לך הצעת מחיר:", ...itemLines(items), vatLine(vat_rate, vat_amount), `סך הכול ${sh(total ?? total_amount)}`, has_unknown ? "(חלק מהסכומים עוד לא ידועים)" : null,
     visit ? `${VISIT.work} נקבע ל-${when(visit.starts_at)}.` : null, now ? "אנחנו מטפלים בזה כבר עכשיו, בכפוף לאישור ההצעה." : null), label: LABEL.approve });
 
 // the work started: a short summary of the approved estimate, and whether anything changed since
