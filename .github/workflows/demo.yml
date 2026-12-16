@@ -31,7 +31,7 @@ jobs:
         env:
           A11Y_CHROME: /usr/bin/google-chrome
           DEMO_SHOTS_DIR: ${{ runner.temp }}/demo-shots
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with: { path: _site }
 
   deploy:
