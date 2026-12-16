@@ -1,6 +1,6 @@
 # Direct dependencies (pinned). requirements.txt is generated from this file with hashes:
 #   pip-compile --generate-hashes --strip-extras -o requirements.txt requirements.in   (Python 3.14, the version the image and the tests use)
-fastapi==0.165.0
+fastapi==0.168.0
 uvicorn==0.55.0
 httpx==0.29.0
 PyJWT[crypto]==2.15.1
