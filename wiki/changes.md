@@ -1290,3 +1290,6 @@
 
 ## [2026-12-16 18:47] feature/final-release
 - עודכן: ` wiki/log.md `
+
+## [2026-12-16 18:47] feature/final-release
+- עודכן: ` docs/status.html `
