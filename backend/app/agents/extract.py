@@ -42,7 +42,7 @@ Fields:
 - vat: plus_vat when the text says the prices are plus VAT ("ועוד מע\"מ"); included when the prices include VAT; no_vat when it says without VAT / exempt; not_said otherwise.
 - visit_kind: the kind of visit that was asked for, EVEN WHEN NO DATE OR TIME WAS SAID ("יש לקבוע פגישת אבחון" = diagnosis, visit_local_datetime null). diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון). "פגישה" / "לקבוע פגישה" / "פגישה אצל הלקוח" / "לבוא לראות" / "ביקור" said alone means a diagnosis visit. work only when a repair or work was agreed (ביקור עבודה, "קבענו תיקון", "לבצע את העבודה", "אבוא מחר בעשר" together with a price). null when no visit is mentioned. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
 - items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor. "סך הכל" / "בסך הכל" / "סה\"כ" is a total of the items already said: NEVER an item.
-- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null (visit_kind stays as said).
+- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, מחרתיים, ביום שלישי / בשלישי / "יום ג'" = the next Tuesday, "עוד יומיים", "8 בדצמבר", "ב-20 לחודש" or "בעשרים לחודש" = the coming 20th) using the current date below. The day number of a date is NEVER the hour ("ב-20 בדצמבר בעשר" = 20 December at 10:00). An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null (visit_kind stays as said).
 - diagnosis_fee: ONLY a price said for the diagnosis visit itself ("אבחון 150", "ביקור אבחון עולה 200", "על האבחון 100"), as a string. A price said for a part, a job or any line of items is NEVER the diagnosis fee, even when a diagnosis visit is asked for ("עבודה 100 שקל, נדרש ביקור אבחון": diagnosis_fee null). No price said for the visit: null.
 
 Accuracy over coverage: if you are not confident about a value, return null for it (items: an empty list; visit: visit_local_datetime null) and list its field name in "unsure" (customer_name, customer_phone, address, title, items, visit, diagnosis_fee). Better empty than wrong; otherwise "unsure" is an empty list.
@@ -131,6 +131,15 @@ def when(v, now: datetime) -> tuple[datetime | None, str | None]:
 
 def iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:00Z")
+
+
+def fill_when(raw, text: str, now: datetime):
+    """The model left the moment empty although the text names a date AND an hour: the rules read it (the same helper as the visit field's microphone)."""
+    if isinstance(raw, dict) and not raw.get("visit_local_datetime") and "visit" not in (raw.get("unsure") if isinstance(raw.get("unsure"), list) else []):
+        d, t = O.when_parts(text, now)
+        if d and t:
+            return {**raw, "visit_local_datetime": f"{d}T{t}"}
+    return raw
 
 
 def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]:
@@ -302,7 +311,7 @@ class LLMEngine:
                 if res is None:  # nothing usable: the rules ask the one question
                     return await self._rules(task, data)
                 return {"engine": self.name, "confidence": res[0], "question": res[1], "data": res[2]}
-            raw = json.loads(await self._call(SYSTEM + clock, "<opening>\n" + safe + "\n</opening>"))
+            raw = fill_when(json.loads(await self._call(SYSTEM + clock, "<opening>\n" + safe + "\n</opening>")), data["text"], data["now"])
             if task == "visit":  # same extraction, then only the name, the kind and the time are used (validated like the opening's)
                 name, kind = _s(raw.get("customer_name"), 60), raw.get("visit_kind") if raw.get("visit_kind") in ("diagnosis", "work") else "work"
                 if not name:

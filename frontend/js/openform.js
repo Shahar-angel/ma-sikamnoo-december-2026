@@ -67,7 +67,9 @@ export function openForm(d) {
   const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
     ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
-  const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o" });
+  // Diagnosis visits OFF: no choice at all, only "קביעת מועד לעבודה". ON: exactly two, "ביקור אבחון" or "מעבר ישיר לעבודה". (No "בלי ביקור": an empty date is allowed, with the warning.)
+  const diag = diagOn();
+  const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o", none: false, only: diag ? null : "work", labels: { work: diag ? "מעבר ישיר לעבודה" : "קביעת מועד לעבודה" } });
   const fee = feeFields({ net: d.diagnosis?.net_amount || "", vat: d.diagnosis ? !!d.diagnosis.add_vat : null, id: "f-fee" }); // free until "בתשלום" is chosen: a price never appears by itself
   const feeNode = fee.node;
   const syncFee = () => { feeNode.hidden = visit.kind !== "diagnosis"; };

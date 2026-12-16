@@ -1223,3 +1223,51 @@
 
 ## [2026-12-15 13:55] feature/reviewer-access
 - עודכן: ` wiki/log.md `
+
+## [2026-12-16 17:23] feature/owner-final
+- עודכן: ` README.md `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/schemas/ai.py `
+- עודכן: ` backend/app/schemas/base.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/stt.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_owner_final.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- עודכן: ` backend/tests/test_screens_r3.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- נוסף: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/profile.js `
+- נוסף: ` frontend/js/profilefields.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/js/voice.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/owner-final.test.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` supabase/migrations/20261216090000_profile_website_email.sql `
+- ועוד 6
+
+## [2026-12-16 17:27] feature/owner-final
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

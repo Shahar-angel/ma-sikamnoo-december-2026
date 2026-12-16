@@ -232,7 +232,7 @@ class ItemsVoiceIn(In):  # an estimate or an addition said or typed; `previous` 
 
 
 class FieldTextIn(In):  # one re-recorded field: words become digits (phone, amount) with the same helpers the agent uses
-    kind: Literal["phone", "amount", "text", "datetime", "email"]
+    kind: Literal["phone", "amount", "text", "datetime", "email", "profile", "person"]  # profile / person: a whole group said in one breath (name, business, phone)
     text: Block(300)
 
 
@@ -240,6 +240,7 @@ class FieldTextOut(BaseModel):
     value: str
     date: str | None = None  # datetime kind only: local YYYY-MM-DD / HH:MM, None for a part not understood
     time: str | None = None
+    fields: dict[str, str] | None = None  # profile / person kinds: only the parts that were said
 
 
 class ConfirmIn(In):

@@ -23,6 +23,9 @@ async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), s
     for k in ("vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"):
         if data[k] is None:  # not sent: leave as is
             del data[k]
+    for k in ("website", "owner_email"):
+        if k not in body.model_fields_set:  # not sent: leave as is; a sent null clears it
+            del data[k]
     rows = await sb.update("profiles", {"id": eq(user.id)}, data)  # no upsert: PATCH first, then INSERT
     # a concurrent first PUT loses the insert race with 409, which is safe to retry
     return rows[0] if rows else await sb.insert("profiles", {"id": str(user.id), **data})

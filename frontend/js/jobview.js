@@ -1,7 +1,7 @@
 // The parts of one job, shared by the job file and the customer card: what was agreed at opening, the bill, the visits, the updates to the customer, the story in order.
 // Every amount comes from the server (agreement / bill routes); this file never adds. Each part is a closed disclosure (details/summary: keyboard and screen-reader friendly).
-import { api } from "./api.js";
-import { el } from "./dom.js";
+import { api, download } from "./api.js";
+import { announce, el } from "./dom.js";
 import { rescheduleSheet } from "./jobactions.js";
 import { billList, hasBill } from "./billview.js";
 import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag } from "./ui.js";
@@ -73,9 +73,18 @@ export function visitBlocks(w, appts, events, { cust = null, again = null } = {}
         kind === "diagnosis" ? row("עלות הביקור", a.fee_total ? el("span", {}, money(a.fee_total), a.add_vat ? " כולל מע\"מ, בנפרד ממחיר העבודה" : ", בנפרד ממחיר העבודה") : "בלי תשלום") : null),
       a.note ? el("p", {}, "הערות: ", a.note) : null,
       ...notes.map((e) => el("p", { class: "said" }, `הערה מהביקור${e.visibility === "internal" ? " (פנימית)" : ""}: ${e.description}`)),
-      canMove(a) ? moveBtn(w, a, cust, again) : null);
+      canMove(a) ? moveBtn(w, a, cust, again) : null, ["proposed", "confirmed", "change_requested"].includes(a.status) ? calendarBtn(a) : null);
   };
   return { diag: diag ? block("diagnosis", diag) : null, work: work ? block("work", work) : null, diagAppt: diag, workAppt: work };
+}
+
+// "הוספה ליומן": the standard .ics file (Google, Apple, Outlook) made by the server: UTC time, escaped text, no amounts and no links
+function calendarBtn(a) {
+  const b = el("button", { type: "button", class: "btn secondary noprint", id: `ics-${a.id}` }, "הוספה ליומן");
+  b.addEventListener("click", async () => {
+    try { await download(`/appointments/${a.id}/calendar.ics`, "appointment.ics", "text/calendar"); announce("✓ הקובץ הורד. פתחו אותו כדי להוסיף ליומן"); } catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
+  });
+  return b;
 }
 
 function moveBtn(w, a, cust, again) {

@@ -219,7 +219,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     change(client, c, "cancel")
     tok = link(client, w)
     v = view(client, tok)
-    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
+    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
     ia, ib, ic = v["appointments"]
     assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline", "other_time"]
     assert ia["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"} and ib["fee"] is None
@@ -244,13 +244,15 @@ def test_confirm_decline_other_time_and_their_rules(client, fake, w):
     err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 1, "view_hash": it["view_hash"], "response": "confirm"},
                     headers=ptok(tok)), 409, "stale_version")  # replay of the same page
     after = item(client, tok, ap["id"])
-    assert after["actions"] == ["decline", "other_time"] and after["version"] == 2
-    err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": after["view_hash"], "response": "confirm"},
-                    headers=ptok(tok)), 409, "invalid_state")  # confirmed cannot be confirmed again
-    # a customer can ask for another time at any moment until the start, also after confirming
-    out = respond(client, tok, after, "other_time", requested_starts_at=z(at(8)), note="לא מסתדר")
+    assert after["actions"] == [] and not after["awaiting_response"] and "view_hash" not in after and after["version"] == 2  # answered: information only
+    for response, extra in (("confirm", {}), ("decline", {}), ("other_time", {"requested_starts_at": z(at(8))})):  # a second answer to the same version is refused, even with a made-up hash
+        err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": "0" * 64, "response": response, **extra}, headers=ptok(tok)), 409, "invalid_state")
+    # another time, on a visit that has not been answered yet
+    ot = mk_ap(client, w, starts_at=z(at(7)))
+    out = respond(client, tok, item(client, tok, ot["id"]), "other_time", requested_starts_at=z(at(8)), note="לא מסתדר")
+    row = next(r for r in fake.tables["appointments"] if r["id"] == ot["id"])
     assert out["status"] == "change_requested" and row["requested_starts_at"] == z(at(8)).replace("Z", "+00:00")
-    assert item(client, tok, ap["id"])["actions"] == [] and item(client, tok, ap["id"])["requested_starts_at"].endswith("Z")
+    assert item(client, tok, ot["id"])["actions"] == [] and item(client, tok, ot["id"])["requested_starts_at"].endswith("Z")
     # decline
     d = mk_ap(client, w, starts_at=z(at(9)))
     assert respond(client, tok, item(client, tok, d["id"]), "decline")["status"] == "declined"

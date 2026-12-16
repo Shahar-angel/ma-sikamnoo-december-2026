@@ -74,7 +74,8 @@ export function noteForm({ w, appt, kindName, saved }) {
 export const lineRows = (a) => [...(a.items || []).map((i) => row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null || i.amount === undefined ? "עוד לא ידוע" : money(i.amount))),
   ...(a.add_vat ? [row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
 
-export function estimatePanel({ w, cust, est, saved }) {
+// revised: an earlier estimate was rejected, so the one that goes out is "הצעת מחיר מעודכנת" (in the message and on the customer's page)
+export function estimatePanel({ w, cust, est, saved, revised = false }) {
   const root = el("div", { class: "stage-panel estimate-screen", role: "group", "aria-labelledby": "est-h" }, el("h2", { id: "est-h" }, "שליחת הצעת מחיר"));
   const store = draft(`est:${w.id}`);
   const out = el("div", { class: "form" });
@@ -87,7 +88,7 @@ export function estimatePanel({ w, cust, est, saved }) {
   // one send: the agreement is submitted (when it is still a draft), the customer gets the WhatsApp message with the portal link
   async function sendOut(ag, wa) {
     let link = null, failed = null;
-    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate(ag) }); } catch (e) { failed = e.message; } }
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgEstimate({ ...ag, revised }) }); } catch (e) { failed = e.message; } }
     store.clear();
     announce(failed ? `✓ ההצעה נשלחה. הקישור ללקוח לא נוצר: ${failed}` : "✓ ההצעה נשלחה ללקוח לאישור");
     saved();
@@ -111,7 +112,7 @@ export function estimatePanel({ w, cust, est, saved }) {
 
   // the estimate is out: wait for the customer; send again, or change it (it is withdrawn, then a new one is sent)
   function waiting(a) {
-    const again = resendButton({ id: "resend-estimate", text: "שליחה חוזרת בוואטסאפ", w, cust, body: msgEstimate(a) });
+    const again = resendButton({ id: "resend-estimate", text: "שליחה חוזרת בוואטסאפ", w, cust, body: msgEstimate({ ...a, revised }) });
     const change = el("button", { type: "button", class: "btn secondary block", id: "es-change" }, "שינוי ההצעה");
     press(change, async () => { await post(`/agreements/${a.id}/withdraw`, {}); editor(fromEst(a), "ההצעה הקודמת בוטלה אצל הלקוח. אחרי העריכה תישלח הצעה חדשה."); });
     done([stateTag("hold", "נשלחה ללקוח, ממתינה לתשובה"), el("ul", { class: "receipt" }, ...lineRows(a)), again, change]);

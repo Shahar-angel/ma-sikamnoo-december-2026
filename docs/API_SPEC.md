@@ -165,3 +165,12 @@
 - `GET /portal`: `customer` מכיל `full_name` ו-`address` בלבד (בלי טלפון); `expires_at` נחתך ל-14 יום אחרי סיום העבודה.
 - מכסות יומיות: 429 `rate_limited` עם `Retry-After` כשנגמרה המכסה היומית (קריאות מודל: 200 למשתמש, 2000 לכולם; תמלול: 60 ו-2000).
 - משימות AI שפונות למודל (OpenAI): `propose_work_order`, `visit`, `estimate`, `lookup`, `change`, `reschedule`, `completion`. לכל אחת נשלח רק הטקסט החופשי (ובהערכה ובתוספת גם התשובות הקודמות) והזמן הנוכחי; ראו [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## עדכון 16.12.2026 (סבב סיום)
+
+- `PUT /profile` ו-`GET /profile`: שדות חדשים `website` (כתובת http או https בלבד, עד 200 תווים, "example.co.il" מתקבל ומקבל `https://`; `javascript:` ודומיו נדחים ב-422) ו-`owner_email` (אנגלית בלבד). בשניהם: מפתח שלא נשלח = ללא שינוי, `null` שנשלח = מחיקה. גם `a11y_contact_email` ו-`owner_email` נדחים ב-422 אם יש בהם תו שאינו ASCII.
+- `POST /ai/field-text`: `kind: email` מקבל אנגלית בלבד ("shahar at gmail dot com" ← `shahar@gmail.com`), וכל דבר אחר ← `value: ""` (השדה לא מתמלא). `kind: profile` (שם, שם עסק, טלפון) ו-`kind: person` (שם וטלפון) מחזירים `fields` עם החלקים שנאמרו בלבד. ללא מודל וללא שמירה.
+- `POST /ai/transcribe-audio?lang=en`: תמלול באנגלית לשדה האימייל (ברירת מחדל `he`).
+- `kind: datetime` ב-`/ai/field-text` (ובפתיחה): התאריך מזוהה גם כ"ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים"; מספר היום בתאריך אינו נקרא יותר כשעה.
+- `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`, `other_time`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור, דחייה או מועד אחר) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
+
