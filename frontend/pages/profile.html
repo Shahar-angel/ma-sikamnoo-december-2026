@@ -19,25 +19,35 @@
 <p id="alert" class="msg error" role="alert"></p>
 <p id="status" class="msg" role="status"></p>
 <div id="content"></div>
-<button type="button" class="btn secondary block mic-btn" id="voice" hidden>לספר בקול</button>
-<div id="talk"></div>
 <form method="post" class="form" id="form" novalidate hidden>
+<fieldset class="choices" id="grp-biz"><legend>פרטי בעל העסק</legend>
+<p class="hint" id="biz-hint">אפשר להקליט את כל הפרטים בבת אחת: שם, שם העסק וטלפון. אחר כך אפשר לתקן בהקלדה, או להקליט שוב, ולשמור.</p>
+<div class="field" id="biz-mic-field"></div>
 <div class="field"><label for="full_name">שם מלא</label><input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="120" required aria-required="true"><span class="error" id="full_name-err"></span></div>
 <div class="field"><label for="business_name">שם העסק</label><span class="hint" id="business_name-hint">לא חובה</span><input id="business_name" name="business_name" type="text" autocomplete="organization" maxlength="120" aria-describedby="business_name-hint"><span class="error" id="business_name-err"></span></div>
 <div class="field"><label for="phone">טלפון</label><span class="hint" id="phone-hint">לא חובה. למשל 050-1234567</span><input id="phone" name="phone" type="tel" dir="ltr" autocomplete="tel" inputmode="tel" aria-describedby="phone-hint"><span class="error" id="phone-err"></span></div>
+<div class="field" id="owner_email-field"><label for="owner_email">אימייל שלכם</label><span class="hint" id="owner_email-hint">לא חובה. באנגלית בלבד, למשל name@gmail.com. להקלטה אומרים: name at gmail dot com</span><input id="owner_email" name="owner_email" type="email" dir="ltr" autocomplete="email" maxlength="254" aria-describedby="owner_email-hint"><span class="error" id="owner_email-err"></span></div>
+<div class="field"><label for="website">אתר האינטרנט של העסק</label><span class="hint" id="website-hint">לא חובה. הקלדה בלבד, למשל example.co.il</span><input id="website" name="website" type="text" dir="ltr" autocomplete="url" inputmode="url" maxlength="200" aria-describedby="website-hint"><span class="error" id="website-err"></span></div>
+</fieldset>
 <fieldset class="choices"><legend>מע"מ</legend>
 <div class="opt"><input type="radio" id="vat_add" name="vat_mode" value="add" checked><label for="vat_add">עוסק מורשה: מוסיפים מע"מ למחירים</label></div>
 <div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
 </fieldset>
-<fieldset class="choices"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
+<fieldset class="choices"><legend>ביקורי אבחון</legend>
+<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on" checked><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
+<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off"><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
+</fieldset>
+<fieldset class="choices" id="grp-a11y"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
+<p class="hint" id="a11y-hint">אפשר להקליט את השם והטלפון בבת אחת, לתקן ולשמור. האימייל מוקלט בנפרד.</p>
+<div class="field" id="a11y-mic-field"></div>
 <div class="field"><label for="a11y_contact_name">שם איש הקשר</label><input id="a11y_contact_name" name="a11y_contact_name" type="text" autocomplete="off" maxlength="120" required aria-required="true"><span class="error" id="a11y_contact_name-err"></span></div>
 <div class="field"><label for="a11y_contact_phone">טלפון</label><input id="a11y_contact_phone" name="a11y_contact_phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" required aria-required="true"><span class="error" id="a11y_contact_phone-err"></span></div>
-<div class="field"><label for="a11y_contact_email">אימייל</label><input id="a11y_contact_email" name="a11y_contact_email" type="email" dir="ltr" autocomplete="off" maxlength="254" required aria-required="true"><span class="error" id="a11y_contact_email-err"></span></div>
+<div class="field"><label for="a11y_contact_email">אימייל</label><span class="hint" id="a11y_contact_email-hint">באנגלית בלבד, למשל name@gmail.com</span><input id="a11y_contact_email" name="a11y_contact_email" type="email" dir="ltr" autocomplete="off" maxlength="254" required aria-required="true" aria-describedby="a11y_contact_email-hint"><span class="error" id="a11y_contact_email-err"></span></div>
 </fieldset>
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>
 </main>
-<footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a></footer>
+<footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a><a href="/pages/privacy.html">מדיניות פרטיות</a></footer>
 </body>
 </html>

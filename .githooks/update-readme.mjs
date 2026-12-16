@@ -1,9 +1,11 @@
 // pre-commit: regenerate the AUTO sections of README.md (progress, numbers, recent, updated) from the working tree.
 // Text outside the <!-- AUTO:x --> ... <!-- /AUTO:x --> markers is never touched; missing markers are skipped.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeAndStage } from './stage.mjs';
 
 const FILE = 'README.md';
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -61,7 +63,7 @@ export function numbers() {
     ['קבצי migration', mig.length],
     ['טבלאות במסד', count(mig, /create table (if not exists )?public\./gi)],
     ['נקודות קצה ב-API', count(api, /^\s*@router\./gm)],
-    ['בדיקות בקאנד (pytest, בלי הבדיקות החיות)', count(pyt, /^\s*(async )?def test_/gm)],
+    ['פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות)', count(pyt, /^\s*(async )?def test_/gm)],
     ['בדיקות מסד נתונים', count(['supabase/tests/db.test.mjs'], /^\s*test\(/gm)],
   ];
   return ['| מדד | כמות |', '|---|---|', ...rows.map(([k, v]) => `| ${k} | ${v} |`)].join('\n');
@@ -75,6 +77,27 @@ export function recent(log) {
 const pad = (x) => String(x).padStart(2, '0');
 export const today = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
+// ---- the live demo (demo/): last-updated date, a content version of the app + demo files, and the screenshots present in docs/images ----
+const SHOT_ORDER = { landing: 'דף הדמו', home: 'הבית: ביקורי היום וחדש מהלקוחות', 'ai-card': 'כרטיס "הסוכן הבין"', 'customer-card': 'כרטיס הלקוח וקו השלבים', 'portal-estimate': 'הלקוח רואה הצעת מחיר ומאשר', 'final-bill': 'החשבון הסופי אצל הלקוח' };
+export const demoShots = (dir = 'docs/images') => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => /^demo-[a-z0-9-]+\.png$/.test(f)).sort((a, b) => {
+  const k = (f) => Object.keys(SHOT_ORDER).indexOf(f.slice(5, -4)), x = k(a), y = k(b);
+  return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b);
+});
+export function demoSection({ date, version, shots }) {
+  const imgs = shots.map((f) => `<img src="docs/images/${f}" width="180" alt="${esc(SHOT_ORDER[f.slice(5, -4)] || f.slice(5, -4)).replace(/"/g, '&quot;')}">`);
+  return [`עודכן לאחרונה: ${date} · גרסת האפליקציה בדמו: \`${version}\``, ...(imgs.length ? ['', '<p align="center">', ...imgs, '</p>'] : [])].join('\n');
+}
+// version = a short hash of what the demo is made of (the staged/committed frontend/ and demo/ files); date = today when those are being committed now, else the last commit that touched them
+export function demoMeta() {
+  try {
+    const tree = git('ls-files', '-s', '--', 'frontend', 'demo').trim();
+    const version = tree ? createHash('sha1').update(tree).digest('hex').slice(0, 7) : '-';
+    const staged = git('diff', '--cached', '--name-only', '-z').split('\0').some((f) => /^(frontend|demo)\//.test(f));
+    const last = staged ? '' : git('log', '-1', '--format=%cs', '--', 'frontend', 'demo').trim();
+    return { date: last || today(), version, shots: demoShots() };
+  } catch { return { date: today(), version: '-', shots: demoShots() }; }
+}
+
 export function replaceSection(text, name, body) {
   const a = `<!-- AUTO:${name} -->`, b = `<!-- /AUTO:${name} -->`;
   const i = text.indexOf(a), j = text.indexOf(b);
@@ -83,7 +106,7 @@ export function replaceSection(text, name, body) {
 }
 
 export function build(text) {
-  const secs = { progress: progress(read('docs/PHASES.md')), numbers: numbers(), recent: recent(read('wiki/log.md')), updated: today(), badge: testsBadge() };
+  const secs = { progress: progress(read('docs/PHASES.md')), numbers: numbers(), recent: recent(read('wiki/log.md')), updated: today(), badge: testsBadge(), demo: demoSection(demoMeta()) };
   for (const [k, v] of Object.entries(secs)) text = replaceSection(text, k, v);
   return text;
 }
@@ -95,12 +118,11 @@ function main() {
     if (existsSync(resolve(top, git('rev-parse', '--git-path', d).trim()))) return;
   }
   if (!existsSync(FILE)) return;
-  const raw = readFileSync(FILE, 'utf8');
-  const crlf = raw.includes('\r\n');
-  const next = build(raw.replace(/\r\n/g, '\n'));
-  if (next === raw.replace(/\r\n/g, '\n')) return;
-  writeFileSync(FILE, crlf ? next.replace(/\n/g, '\r\n') : next);
-  git('add', '--', FILE);
+  writeAndStage(FILE, (raw) => { // the working copy and the staged copy are each regenerated: unstaged edits elsewhere in the file stay unstaged
+    const crlf = raw.includes('\r\n');
+    const next = build(raw.replace(/\r\n/g, '\n'));
+    return next === raw.replace(/\r\n/g, '\n') ? raw : crlf ? next.replace(/\n/g, '\r\n') : next;
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

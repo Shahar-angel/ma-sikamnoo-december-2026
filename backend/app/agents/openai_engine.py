@@ -3,7 +3,7 @@ import re
 
 from app.agents.extract import LLMEngine, SCHEMA, Unavailable
 
-OPENAI_DEFAULT = "gpt-5-nano"  # the cheapest model in the installed SDK's model list
+OPENAI_DEFAULT = "gpt-5-mini"  # owner decision 13.12.2026 (was gpt-5-nano)
 MODEL_RE = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
 REASONING = ("gpt-5", "o1", "o3", "o4")  # reasoning models take reasoning.effort; the lowest is used
 

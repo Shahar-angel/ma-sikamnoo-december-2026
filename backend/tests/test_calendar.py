@@ -500,7 +500,7 @@ def test_event_content_has_no_amounts_links_notes_or_tokens(ready):
     for forbidden in ("354", "417", "הערה סודית", "777", "http", tok, "portal", "amount", "attendees", "extendedProperties", "conferenceData"):
         assert forbidden not in text, forbidden
     assert not re.search(r"[\x00-\x1f\x7f​-‏‪-‮<>]", ev["summary"] + ev.get("location", "") + ev["description"])
-    assert ev["summary"].startswith("פגישת אבחון - ") and "a com" in ev["summary"] and "/" not in ev["summary"] and "x co" in ev["summary"]
+    assert ev["summary"].startswith("ביקור אבחון - ") and "a com" in ev["summary"] and "/" not in ev["summary"] and "x co" in ev["summary"]
     assert ev["description"] == "טלפון הלקוח: 050-123-4567"
     assert ev["visibility"] == "private" and ev["guestsCanModify"] is False and ev["guestsCanInviteOthers"] is False and ev["guestsCanSeeOtherGuests"] is False
     assert ev["status"] == "confirmed"
@@ -514,7 +514,7 @@ def test_event_body_unit_edges():
     base = {"starts_at": "2026-12-10T08:00:00+00:00", "duration_minutes": 90, "appointment_kind": "work", "appointment_status": "proposed",
             "customer_name": "", "customer_phone": "not a phone", "location": None, "day_before": False, "hours_before": None}
     b = event_body(base)
-    assert b["summary"] == "פגישת עבודה" and b["description"] == "" and "location" not in b and b["status"] == "tentative"
+    assert b["summary"] == "ביקור לעבודה" and b["description"] == "" and "location" not in b and b["status"] == "tentative"
     assert b["reminders"] == {"useDefault": False, "overrides": []} and b["end"]["dateTime"] == "2026-12-10T09:30:00Z"
     assert event_body({**base, "hours_before": 23, "day_before": True})["reminders"]["overrides"][1]["minutes"] == 1380
 

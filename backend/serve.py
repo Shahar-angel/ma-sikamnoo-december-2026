@@ -21,10 +21,16 @@ def main() -> int:
     if missing:
         print("missing settings:", ", ".join(missing))  # names only, never values
         return 2
+    os.environ.setdefault("TRUST_PROXY", "true")  # this entry only runs behind Railway's proxy: client_ip() takes the rightmost X-Forwarded-For
     settings = Settings.from_env()
+    if gaps := settings.production_gaps():  # the accessibility statement and the privacy page would show placeholders
+        print("missing site details for ENV=production:", ", ".join(gaps))  # names only
+        return 2
+    from app.core import logs
+    logs.setup()
     import uvicorn
     app = mount_frontend(create_app(settings), settings, hosts=hosts())
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="warning", proxy_headers=True, forwarded_allow_ips="*")
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="warning", proxy_headers=False)
     return 0
 
 

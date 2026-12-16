@@ -4,7 +4,7 @@
 
 | טבלה | תפקיד | הרשאות בעל מקצוע (שורות שלו, insert ו-update ברמת עמודה) |
 |---|---|---|
-| profiles | פרופיל, `id` = auth.users; `vat_mode` (`add` = עוסק מורשה, `exempt` = עוסק פטור; ברירת מחדל `add`) קובע את ברירת המחדל של כל תיבת מע"מ; `a11y_contact_name/phone/email` (איש קשר לנגישות, nullable, מופיע ללקוח בפורטל) | select, insert, update |
+| profiles | פרופיל, `id` = auth.users; `vat_mode` (`add` = עוסק מורשה, `exempt` = עוסק פטור; ברירת מחדל `add`) קובע את ברירת המחדל של כל תיבת מע"מ; `a11y_contact_name/phone/email` (איש קשר לנגישות, nullable, מופיע ללקוח בפורטל); `website` (כתובת האתר, http/https עם דומיין, עד 200 תווים, מופיעה ללקוח בפורטל כקישור) ו-`owner_email` (האימייל של בעל העסק, אנגלית בלבד, עד 254 תווים), שניהם nullable עם check במסד (מיגרציה 20261216090000, ה-RLS ללא שינוי) | select, insert, update |
 | customers | לקוחות | select, insert, update |
 | work_orders | עבודות | select, insert, update |
 | work_agreements | הסכם בגרסאות | select, insert, update |
@@ -111,3 +111,7 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 | שינוי | תפקיד |
 |---|---|
+
+## עדכון 12.12.2026
+
+מיגרציה `20261212100000_diagnosis_switch.sql`: העמודה `profiles.diagnosis_enabled boolean not null default true` (הרשאת insert/update לבעל הפרופיל), ועדכון `appointment_log()` כך שהיומן אומר "ביקור אבחון" / "ביקור לעבודה".

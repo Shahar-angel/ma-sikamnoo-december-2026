@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מה סיכמנו – דמו חי</title>
+<meta name="description" content="דמו חי של מה סיכמנו: אפליקציה לבעלי מקצוע עצמאיים, שמסכמת מה סוכם ומה הלקוח אישר. נתונים בדויים.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="demo/demo.css">
+<script src="config.js"></script>
+<script src="demo/landing.js" defer></script>
+</head>
+<body class="landing">
+<a class="skip" href="#main">דלג לתוכן</a>
+<aside class="demo-bar" aria-label="מצב דמו"><strong>דמו</strong><span>נתונים בדויים, שום דבר לא נשמר.</span></aside>
+<header class="site-header"><span class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path class="lg-b" d="M6 3h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H16l-7 6v-6H6a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><path class="lg-c" d="M9 13.5l4.5 4.5L23 8.5"/></svg><span class="brand-word">מה סיכמנו</span></span></header>
+<main id="main" tabindex="-1">
+<section class="hero" aria-labelledby="h1">
+<p class="kicker">דמו חי, בלי הרשמה</p>
+<h1 id="h1">מה סוכם, מה אושר, מה בוצע. בלי ויכוחים.</h1>
+<p class="lead">בעל מקצוע עצמאי מסכם מחיר בטלפון, ובסוף כל צד זוכר אחרת. כאן הוא <strong>מדבר או מקליד</strong>, המערכת מציעה, הוא מאשר, והלקוח מאשר <strong>גרסה מדויקת</strong> בקישור אישי, בלי להתקין כלום.</p>
+<div class="entry">
+<a class="btn primary block big" id="enter-pro" href="pages/home.html" data-pro><span>כבעל מקצוע</span><small>אבי, אינסטלטור: פותח עבודה ושולח הצעה</small></a>
+<a class="btn secondary block big" id="enter-customer" href="pages/portal.html#%%TOKEN_ESTIMATE%%"><span>כלקוח שקיבל קישור</span><small>רונית מקבלת הצעת מחיר ומאשרת</small></a>
+<button type="button" class="link" id="reset">להתחיל מחדש</button>
+<p class="mut" id="reset-status" role="status"></p>
+</div>
+</section>
+
+<section aria-labelledby="try-h" class="panel">
+<h2 id="try-h">נסו את זה</h2>
+<p class="mut">שבעה צעדים, בערך חמש דקות. אפשר גם לשוטט חופשי.</p>
+<ol class="try">
+<li><strong>הבית.</strong> <a href="pages/home.html" data-pro>פתחו את מסך הבית</a>: הביקורים של היום ו"חדש מהלקוחות".</li>
+<li><strong>פתיחת עבודה בהקלדה.</strong> בבית לחצו "להקליד במקום" והקלידו את המשפט שלמטה. הסוכן מציע כרטיס "עוד לא אושר". לחצו "נכון", בחרו "אותו לקוח" ו"פתיחת העבודה".
+<span class="say"><bdi id="sentence">דנה כהן, נזילה בברז במטבח, ברז 200 עבודה 150, מגיע מחר בעשר</bdi><button type="button" class="btn secondary" id="copy">העתקת המשפט</button></span></li>
+<li><strong>כרטיס הלקוח.</strong> לחצו "לכרטיס הלקוח": קו השלבים (פנייה, הצעה, עבודה, סיום) והצעד הבא.</li>
+<li><strong>שליחת הצעת מחיר.</strong> "שליחה ללקוח לאישור בוואטסאפ". בדמו וואטסאפ לא נפתח: מוצגת ההודעה שהייתה נשלחת.</li>
+<li><strong>הלקוח מאשר.</strong> מההודעה לחצו "לפתוח את הקישור כלקוח": הצעת המחיר, "מאשר/ת", ושאלת אישור נוספת. הלקוח רואה רק את מה שנוגע אליו.</li>
+<li><strong>חזרה לבעל המקצוע.</strong> בסרגל הדמו למעלה: "חזרה לבעל המקצוע". העבודה עברה שלב, וההחלטה מופיעה ב"חדש מהלקוחות".</li>
+<li><strong>סיום וחשבון סופי.</strong> "התחלת העבודה", ואז "סיום העבודה": משפט אחד, "ניסוח הסיכום", והחשבון הסופי. הלקוח רואה אותו בקישור.</li>
+</ol>
+</section>
+
+<section aria-labelledby="note-h" class="panel note">
+<h2 id="note-h">מה חשוב לדעת על הדמו</h2>
+<ul>
+<li><strong>נתונים בדויים:</strong> שמות, טלפונים וכתובות מומצאים. אין כאן אדם אמיתי.</li>
+<li><strong>תשובות קבועות לבינה המלאכותית:</strong> הסוכן כאן הוא תבנית קבועה, לא מודל חי. אין עלות ואין מפתחות.</li>
+<li><strong>שום דבר לא נשמר בשרת:</strong> המצב נשאר רק בלשונית הזו, ונמחק כשסוגרים אותה או לוחצים "להתחיל מחדש".</li>
+<li><strong>הקלטה:</strong> כפתורי המיקרופון מציגים "בדמו – הקלידו". הקלדה עובדת תמיד.</li>
+<li><strong>מחוץ למסלול:</strong> פעולות שלא במסלול (למשל תוספת לעבודה) מציגות "בדמו לא זמין". המסכים עצמם הם הקוד האמיתי של המערכת.</li>
+</ul>
+</section>
+</main>
+<footer class="site-footer"><a href="pages/accessibility.html">הצהרת נגישות</a><a href="https://github.com/Shahar-angel/ma-sikamnoo-december-2026">הקוד ב-GitHub<span class="sr-only"> (נפתח בחלון חדש)</span></a></footer>
+</body>
+</html>

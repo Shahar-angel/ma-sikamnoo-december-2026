@@ -31,7 +31,7 @@ STREET = {"רחוב", "רח", "דרך", "שדרות", "שד", "שדרת", "כי�
 PREFIX = {"בן", "בר", "אבן", "אבא", "הרב", "רבי", "שמואל", "יהודה", "שלמה", "חיים", "דוד", "משה", "יוסף", "אברהם", "שאול", "אליהו", "יצחק", "ד"}
 NOT_NAME = STOP | VERBS | DAYWORDS | LABOUR | FIXTURES | PROBLEM | REPORT | STREET | OTHER | {"הלקוח", "הלקוחה", "טלפון", "נייד", "כתובת", "אבחון", "אבחן", "סלולרי", "פלאפון", "טל"}
 WEEK = set(H.WEEKDAYS)
-MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8, "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
+MONTHS = H.MONTHS
 LABELS = {"כתובת", "טלפון", "נייד", "סלולרי", "פלאפון", "טל", "גר", "גרה", "נדרשת", "נדרש", "פגישת", "פגישה", "אבחון"}  # words about the fields themselves, never part of the problem
 
 _CITIES = ("ירושלים תל אביב חיפה ראשון לציון פתח תקווה אשדוד נתניה באר שבע בני ברק חולון רמת גן אשקלון רחובות בת ים בית שמש כפר סבא הרצליה חדרה מודיעין לוד רמלה רעננה "
@@ -120,20 +120,11 @@ VISIT_WORD = re.compile(r"פגישה|פגישת|ביקור|לבוא לראות|�
 
 
 def when_parts(text: str, now: datetime) -> tuple[str | None, str | None]:
-    """Spoken/typed moment -> (local YYYY-MM-DD, local HH:MM); a part that was not understood is None. Rules only: no model, nothing stored."""
+    """Spoken/typed moment -> (local YYYY-MM-DD, local HH:MM); a part that was not understood is None. Rules only: no model, nothing stored.
+    The date is found first and its words are hidden from the time, so the day number in "ב-20 בדצמבר" is never read as an hour."""
     toks = H.tokens(text)
-    at, loc = H.find_time(toks), H.to_local(now)
-    d = None
-    dp = parse("אבוא " + text, now)["dpick"]  # "אבוא" is the cue the date parser needs
-    if dp:
-        try:
-            d = date(dp[2] or loc.year, dp[1], dp[0])
-            if dp[2] is None and d < loc.date():
-                d = date(loc.year + 1, dp[1], dp[0])
-        except ValueError:
-            d = None
-    elif (n := H.find_day(toks, loc)) is not None:
-        d = loc.date() + timedelta(days=n)
+    d, used = H.find_date(toks, H.to_local(now))
+    at = H.find_time(toks, used)
     return (d.isoformat() if d else None), (f"{at[0]:02d}:{at[1]:02d}" if isinstance(at, tuple) else None)
 
 
@@ -420,7 +411,8 @@ def parse(text: str, now: datetime | None) -> dict:
     cands = []
     for li, ts in enumerate(T):
         for s, e in _clauses(ts, used[li]):
-            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and (heb(t) or t.isdigit()) and t not in LABELS]
+            corr = {k for k, t in enumerate(ts) if t in ("רגע", "סליחה") or t == "לא" and ts[k + 1:k + 2] == ["רגע"]}  # a self-correction marker is not part of the problem
+            w = [t for k, t in enumerate(ts[s:e], s) if k not in used[li] and k not in corr and (heb(t) or t.isdigit()) and t not in LABELS]
             while w and (w[0] in REPORT or w[0] in ("על", "ש", "את")):
                 w.pop(0)
             if w and any(heb(t) for t in w):

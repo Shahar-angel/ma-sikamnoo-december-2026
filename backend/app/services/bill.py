@@ -1,5 +1,6 @@
 """The itemised bill, built on the server only. One builder for the professional (RLS) and the portal (token scope):
 both pass rows already limited to what they may see, so the same figures reach both."""
+from decimal import Decimal
 from uuid import UUID
 
 from app.models.records import AppointmentKind, AppointmentStatus, EventType, Status
@@ -51,6 +52,10 @@ def build(agreements: list[dict], changes: list[dict], appointments: list[dict],
             lines = [{"kind": "other", "description": agr["terms"], "amount": money(agr["subtotal"] if agr.get("subtotal") is not None else agr["total_amount"])}]
         if agr.get("add_vat"):
             vat = {"rate": money(agr["vat_rate"]), "amount": money(agr["vat_amount"])}
+    by_rate: dict[str, object] = {}  # VAT per rate: the estimate and every addition can carry a different rate (a rate that changed between them)
+    for r in ([agr] if agr and agr.get("add_vat") else []) + [c for c in changes if c["status"] != Status.rejected and c.get("add_vat")]:
+        if d(r.get("vat_amount") or 0):
+            by_rate[money(r["vat_rate"])] = by_rate.get(money(r["vat_rate"]), 0) + d(r["vat_amount"])
     fees = [a for a in appointments if a["kind"] == AppointmentKind.diagnosis and a["status"] == AppointmentStatus.confirmed and a.get("fee_total") is not None]
     fee = max(fees, key=lambda a: (ics.ts(a["starts_at"]), a["id"]), default=None)
     done = max((e for e in events if e["event_type"] == EventType.completion_summary), key=lambda e: (e["created_at"], e["id"]), default=None)
@@ -61,6 +66,7 @@ def build(agreements: list[dict], changes: list[dict], appointments: list[dict],
         "pending_total": money(sm["pending_total"]),  # additions waiting for the customer
         "grand_total": money(sm["agreed_total"] + sm["pending_total"]),  # approved + pending: the one updated figure, never counted twice
         "vat_total": money((d(agr["vat_amount"]) if agr and agr.get("add_vat") else 0) + sum((d(c.get("vat_amount") or 0) for c in changes if c["status"] != Status.rejected), 0)),
+        "vat_by_rate": [{"rate": r, "amount": money(by_rate[r])} for r in sorted(by_rate, key=Decimal)],
         "visit_fee": None if fee is None else fee_row(fee),
         "summary_text": done["description"] if done else None,
         "partial": bool(agr and agr.get("has_unknown")),

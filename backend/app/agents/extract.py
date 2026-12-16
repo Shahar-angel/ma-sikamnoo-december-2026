@@ -42,8 +42,8 @@ Fields:
 - vat: plus_vat when the text says the prices are plus VAT ("ועוד מע\"מ"); included when the prices include VAT; no_vat when it says without VAT / exempt; not_said otherwise.
 - visit_kind: the kind of visit that was asked for, EVEN WHEN NO DATE OR TIME WAS SAID ("יש לקבוע פגישת אבחון" = diagnosis, visit_local_datetime null). diagnosis when an assessment visit is said (אבחון / אבחן / פגישת אבחון). "פגישה" / "לקבוע פגישה" / "פגישה אצל הלקוח" / "לבוא לראות" / "ביקור" said alone means a diagnosis visit. work only when a repair or work was agreed (ביקור עבודה, "קבענו תיקון", "לבצע את העבודה", "אבוא מחר בעשר" together with a price). null when no visit is mentioned. "ללא / בלי / אין צורך ב / לא צריך" + "אבחון" or "בדיקת אבחון" means there is NO diagnosis visit: never diagnosis then.
 - items: include EVERY amount that is said, each as its own item ("רעף 100", "חומר 200", "עבודה 300" are three items); never drop one. A price said for the job as a whole ("מחיר 1500", "ארבע מאות שקל", "150 על ההתקנה") is one labor item; a lone price with no part named is labor. "סך הכל" / "בסך הכל" / "סה\"כ" is a total of the items already said: NEVER an item.
-- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, ביום שלישי = the next Tuesday, "8 בדצמבר") using the current date below. An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null (visit_kind stays as said).
-- diagnosis_fee: the price of the diagnosis visit when said, as a string, else null.
+- visit_local_datetime: the visit's local Israel date and time as YYYY-MM-DDTHH:MM, resolved from relative words (מחר, מחרתיים, ביום שלישי / בשלישי / "יום ג'" = the next Tuesday, "עוד יומיים", "8 בדצמבר", "ב-20 לחודש" or "בעשרים לחודש" = the coming 20th) using the current date below. The day number of a date is NEVER the hour ("ב-20 בדצמבר בעשר" = 20 December at 10:00). An hour without am/pm is a working hour (07:00-20:00). A date without an hour, or no date: null (visit_kind stays as said).
+- diagnosis_fee: ONLY a price said for the diagnosis visit itself ("אבחון 150", "ביקור אבחון עולה 200", "על האבחון 100"), as a string. A price said for a part, a job or any line of items is NEVER the diagnosis fee, even when a diagnosis visit is asked for ("עבודה 100 שקל, נדרש ביקור אבחון": diagnosis_fee null). No price said for the visit: null.
 
 Accuracy over coverage: if you are not confident about a value, return null for it (items: an empty list; visit: visit_local_datetime null) and list its field name in "unsure" (customer_name, customer_phone, address, title, items, visit, diagnosis_fee). Better empty than wrong; otherwise "unsure" is an empty list.
 Never invent. Anything not said is null (or an empty items list). Never compute sums. Never guess a phone, a price or a date. A day without an hour ("מחר", "ביום חמישי") is not a time: visit_local_datetime null, visit_kind kept as said, and "visit" in unsure. Never pick an hour yourself."""
@@ -133,6 +133,15 @@ def iso(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:00Z")
 
 
+def fill_when(raw, text: str, now: datetime):
+    """The model left the moment empty although the text names a date AND an hour: the rules read it (the same helper as the visit field's microphone)."""
+    if isinstance(raw, dict) and not raw.get("visit_local_datetime") and "visit" not in (raw.get("unsure") if isinstance(raw.get("unsure"), list) else []):
+        d, t = O.when_parts(text, now)
+        if d and t:
+            return {**raw, "visit_local_datetime": f"{d}T{t}"}
+    return raw
+
+
 def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]:
     """The model's JSON -> the same (confidence, question, data) the mock returns."""
     if not isinstance(raw, dict):
@@ -176,6 +185,8 @@ def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]
         ask = ask or wask
         if at and not included:
             fee = dec(raw.get("diagnosis_fee")) if kind == "diagnosis" else None
+            if fee and not fee_supported(fee, text, items):  # the model may only repeat a price that was said for the visit, never reuse the price of a line
+                fee, ask = None, ask or "לא ברור אם יש תשלום על ביקור האבחון. בדקו"
             v = {"kind": kind, "starts_at": iso(at), "local": H.to_local(at).strftime("%d.%m.%Y %H:%M"), "source": "ai_extracted"}
             if kind == "diagnosis":
                 diagnosis = {**v, "net_amount": money(fee) if fee else None, "add_vat": bool(fee) and fee_vat, "add_vat_source": fee_src if fee else "ai_inference"}
@@ -193,6 +204,12 @@ def build(raw: dict, text: str, now: datetime) -> tuple[float, str | None, dict]
         "diagnosis": diagnosis, "work": work, "visit_kind": kind if kind in ("diagnosis", "work") and not (diagnosis or work) else None, "items": items, "add_vat": add, "add_vat_source": src, "question": ask, "engine": "ai",
         "internal_note": _s(raw.get("internal_note"), 500),
         "unsure_note": f"לא הייתי בטוח: {', '.join(UNSURE[u] for u in UNSURE if u in uns)}. השלימו" if uns else None}
+
+
+def fee_supported(fee: Decimal, text: str, items: list[dict]) -> bool:
+    """A diagnosis fee is real only when its amount is said MORE times than the item lines use it: "100 שקל" priced as a line is not also the visit's fee."""
+    said = sum(1 for a in H.amounts(H.tokens(text)) if a["value"] == fee)
+    return said > sum(1 for i in items if Decimal(i["amount"]) == fee)
 
 
 def build_estimate(raw: dict, now: datetime):
@@ -249,6 +266,10 @@ class LLMEngine:
         self._mock = MockEngine()
         self._client = client if client is not None else (self._make(api_key) if api_key else None)
 
+    async def _rules(self, task: str, data: dict) -> dict:
+        """The rule parser answers in place of the model, for ANY task: the envelope says so, and every card shows the notice."""
+        return {**await self._mock.run(task, data), "engine": "rules"}
+
     async def run(self, task: str, data: dict) -> dict:
         if task not in ("propose_work_order", "visit", "estimate", "lookup", "change", "reschedule", "completion"):
             return await self._mock.run(task, data)
@@ -278,7 +299,7 @@ class LLMEngine:
                 raw = json.loads(await self._call(ESTIMATE_SYSTEM + clock, prev + f"<text>\n{safe}\n</text>", ESTIMATE_SCHEMA, "estimate"))
                 res = build_estimate(raw, data["now"])
                 if res is None or not res[2]["items"]:
-                    return await self._mock.run(task, data)
+                    return await self._rules(task, data)
                 it = res[2]["items"]
                 return {"engine": self.name, "confidence": 0.9, "question": None, "data": {
                     "description": ", ".join(i["description"] for i in it)[:2000], "net_amount": None, "items": it,
@@ -288,9 +309,9 @@ class LLMEngine:
                 raw = json.loads(await self._call(( ESTIMATE_SYSTEM if est else LOOKUP_SYSTEM) + clock, (prev if est else "") + f"<text>\n{safe}\n</text>", ESTIMATE_SCHEMA if est else LOOKUP_SCHEMA, task))
                 res = build_estimate(raw, data["now"]) if est else build_lookup(raw, data["now"])
                 if res is None:  # nothing usable: the rules ask the one question
-                    return await self._mock.run(task, data)
+                    return await self._rules(task, data)
                 return {"engine": self.name, "confidence": res[0], "question": res[1], "data": res[2]}
-            raw = json.loads(await self._call(SYSTEM + clock, "<opening>\n" + safe + "\n</opening>"))
+            raw = fill_when(json.loads(await self._call(SYSTEM + clock, "<opening>\n" + safe + "\n</opening>")), data["text"], data["now"])
             if task == "visit":  # same extraction, then only the name, the kind and the time are used (validated like the opening's)
                 name, kind = _s(raw.get("customer_name"), 60), raw.get("visit_kind") if raw.get("visit_kind") in ("diagnosis", "work") else "work"
                 if not name:
@@ -304,7 +325,7 @@ class LLMEngine:
             return {"engine": self.name, "confidence": conf, "question": question, "data": out}
         except Exception as e:  # no key, timeout, refusal, cut-off, invalid JSON: the rule parser answers (type only: no text, no key, no message)
             log.warning("%s opening fell back to the rules: %s", self.name, type(e).__name__)
-            out = await self._mock.run(task, data)
+            out = await self._rules(task, data)
             if out["data"] and task == "propose_work_order":
                 out["data"]["ai_fallback"] = True
                 out["data"]["engine"] = "rules"

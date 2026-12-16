@@ -26,7 +26,7 @@ TZ = "Asia/Jerusalem"
 MAX_BYTES = 256 * 1024
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 RETRY = {"timeout", "network", "server", "rate_limited"}
-_KIND = {"diagnosis": "פגישת אבחון", "work": "פגישת עבודה"}
+_KIND = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 
 
 class GoogleError(Exception):

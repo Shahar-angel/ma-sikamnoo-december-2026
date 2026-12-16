@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-609-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-681-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -22,7 +22,7 @@
 **Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `a4cc41e`
+עודכן לאחרונה: 2026-12-16 · גרסת האפליקציה בדמו: `16bfba7`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -43,6 +43,10 @@
 - **מסלול מצומצם:** פתיחת עבודה, הצעת מחיר, אישור הלקוח וסיום עם חשבון סופי. כל השאר מציג "בדמו לא זמין".
 - **במערכת האמיתית:** חשבון לכל בעל מקצוע ב-Supabase Auth, מסד נתונים עם הרשאות לפי שורה, בקאנד FastAPI, תמלול קולי ובינה מלאכותית, ושליחה אמיתית בוואטסאפ.
 
+### המערכת החיה בענן
+
+המערכת המלאה רצה ב-Railway: בקאנד FastAPI שמגיש גם את המסכים, Supabase (Postgres עם RLS על כל הטבלאות, Auth ואחסון פרטי), וקריאות חיות ל-OpenAI לתמלול ולפענוח. ההרשמה בהזמנה בלבד; גישת סוקר ניתנת לפי בקשה. איך ה-AI בנוי, מה נשלח אליו ואיך הפלט נבדק: [docs/LLM_REQUIREMENTS.md](docs/LLM_REQUIREMENTS.md).
+
 </div>
 
 <div dir="rtl">
@@ -56,6 +60,16 @@
 - **בעלי מקצוע עצמאיים:** חשבון אחד לאדם. הקלטה היא הכפתור הראשי, ההקלדה משנית.
 - **הלקוחות שלהם:** פורטל בעברית RTL בקישור אישי. רואים רק את מה שנוגע אליהם ומאשרים גרסה מדויקת.
 - זה לא CRM. הערך הוא עקביות בין ההסכם המקורי, השינויים, האישורים והביצוע.
+
+## מה האפליקציה יודעת לעשות
+
+- **פתיחת עבודה בדיבור אחד:** שם, טלפון, כתובת, תקלה ומועד, מתוך דיבור חופשי ומבולגן. כרטיס "הסוכן הבין" לתיקון לפני שמירה.
+- **הצעת מחיר, תוספות וחשבון סופי** עם מע"מ (או עוסק פטור), תקרת חריגה מוסכמת ואישור הלקוח בקישור אישי.
+- **מועדים:** ביקור אבחון או ביקור עבודה, אישור או בקשת מועד אחר מהלקוח, תשובה שננעלת אחרי שניתנה, וקובץ "הוספה ליומן".
+- **דף ללקוח בלי התקנה:** שלב אחד בכל פעם, "העבודה החלה", "הצעת מחיר מעודכנת", ושמירת הסיכום כ-PDF.
+- **פרופיל בהקלטה אחת לכל קבוצת פרטים,** אימייל בהקלטה באנגלית בלבד, ואתר העסק בהקלדה.
+- **מתג ביקורי אבחון** שמשנה את כל הזרימה (5 שלבים או 4).
+- **נגישות:** יעד WCAG 2.1 AA, וכל פעולה קולית זמינה גם בהקלדה.
 
 ## איך זה עובד
 
@@ -159,9 +173,9 @@ flowchart TB
 flowchart LR
     GD["GitHub: dev"] -->|"אינטגרציה: migrations בדחיפה"| SD["Supabase<br/>ma-sikamnoo-dev"]
     GM["GitHub: main"] -->|"אינטגרציה: migrations בדחיפה"| SM["Supabase<br/>ma-sikamnoo-main"]
-    GD -.->|"מתוכנן"| RD["Railway: dev<br/>backend, frontend, cron"]
+    GD -->|"railway up"| RD["Railway: dev<br/>backend, frontend, cron"]
     GM -.->|"מתוכנן"| RP["Railway: production<br/>backend, frontend, cron"]
-    RD -.-> SD
+    RD --> SD
     RP -.-> SM
 ```
 
@@ -206,7 +220,7 @@ flowchart LR
 | [backend](backend/SPEC.md) | FastAPI, בדיקות, משימות מתוזמנות |
 | [supabase](supabase) | migrations, seed בדיוני, בדיקות מסד נתונים |
 | [frontend](frontend/SPEC.md) | אפיון המסכים |
-| [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
+| [docs](docs/PRD.md) | [PRD](docs/PRD.md), [UX](docs/UX.md), [שלבים](docs/PHASES.md), [ארכיטקטורה](docs/ARCHITECTURE.md), [API](docs/API_SPEC.md), [LLM](docs/LLM_REQUIREMENTS.md), [סכימה](docs/DATABASE_SCHEMA.md), [פריסה](docs/DEPLOYMENT.md) |
 | [tools/a11y](docs/ACCESSIBILITY.md) | בדיקת נגישות אוטומטית (axe) |
 | `demo` | הדמו החי ל-GitHub Pages: בנייה (`build.mjs`), דמיית API בדפדפן (`mock.js`), דף פתיחה ובדיקה (`test.mjs`) |
 | [wiki](wiki/index.md) | זיכרון הפרויקט: יומן, החלטות, אבטחה, נגישות |
@@ -257,11 +271,11 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 14 |
-| טבלאות במסד | 23 |
-| נקודות קצה ב-API | 78 |
-| בדיקות בקאנד (pytest, בלי הבדיקות החיות) | 514 |
-| בדיקות מסד נתונים | 95 |
+| קבצי migration | 20 |
+| טבלאות במסד | 25 |
+| נקודות קצה ב-API | 80 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 579 |
+| בדיקות מסד נתונים | 102 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
@@ -269,14 +283,14 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 <!-- AUTO:recent -->
 - `2026-12-14` README נקי לתיק עבודות גם ב-main
 - `2026-12-14` README עם הדמו לתיק עבודות גם ב-main
-- `2026-12-12` הקול האמיתי ל-\`main\` באישור הבעלים
-- `2026-12-10` איפוס DEV לבקשת הבעלים
-- `2026-12-10` פריסת הקול האמיתי ל-Railway dev
-- `2026-12-10` קול אמיתי: תמלול בשרת והקלטה אחת לכל המיקרופונים
+- `2026-12-16` סקירת אבטחה, README ומיזוג
+- `2026-12-16` סבב סיום לבעל המוצר (ענף feature/owner-final)
+- `2026-12-15` בדיקת RLS וגישה לסוקר חיצוני
+- `2026-12-14` בדיקת ה-hook עודכנה לתווית המספרים החדשה
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-14
+2026-12-16
 <!-- /AUTO:updated -->
 
 ## ענפים

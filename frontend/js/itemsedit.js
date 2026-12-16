@@ -28,6 +28,7 @@ export function itemsEditor(prefix, first = []) {
     node: el("div", {}, el("h3", {}, "פריטים ומחירים"), list, addBtn),
     focusFirst: () => (rows[0]?.desc || addBtn).focus(),
     inputs: () => rows.flatMap((r) => [r.desc, r.amount]),
+    raw: () => rows.map((r) => ({ kind: r.kind.value, description: r.desc.value, amount: r.amount.value })), // unchecked, for a draft
     // an empty row is skipped; a row with an amount and no description, or a bad amount, is a linked error
     read() {
       const errs = [], items = [];

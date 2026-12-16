@@ -6,8 +6,9 @@ import logging
 import re
 import unicodedata
 from collections import Counter
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import datetime
 
+from app.agents.hebrew import to_local
 from app.core.errors import AppError
 from app.services import messaging
 from app.services.wrap import opening
@@ -17,7 +18,7 @@ log = logging.getLogger("app")
 BATCH = 50
 MAX_BATCHES = 20  # one run sends at most 1000; the schedule runs again
 SMS_MAX = 300
-_KIND = {"diagnosis": "פגישת אבחון", "work": "פגישת עבודה"}
+_KIND = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  <>]+")
 
 
@@ -37,13 +38,8 @@ def clean(value, limit: int = 60) -> str:
 
 
 def local_text(value: datetime) -> str:
-    """DD.MM.YYYY HH:MM in Israel, as the database prints it. shortcut: the clock-change rule (Friday before the last Sunday of
-    March 02:00 to the last Sunday of October 02:00) instead of tz data, which this host does not ship; revisit if the law changes."""
-    d = value.astimezone(timezone.utc)
-    last_sunday = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
-    start = datetime.combine(last_sunday(3) - timedelta(days=2), time(0, 0), timezone.utc)
-    end = datetime.combine(last_sunday(10), time(0, 0), timezone.utc) - timedelta(hours=1)
-    return (d + timedelta(hours=3 if start <= d < end else 2)).strftime("%d.%m.%Y %H:%M")
+    """DD.MM.YYYY HH:MM in Israel, as the database prints it (the one zone helper, agents/hebrew.py)."""
+    return to_local(value).strftime("%d.%m.%Y %H:%M")
 
 
 def when(local_starts_at: str) -> str:
@@ -66,9 +62,9 @@ def build_text(row: dict) -> str:
         elif k == "changed" and row["appointment_status"] == "confirmed":
             text = f"המועד של {kind} עודכן ל-{at}. אין צורך באישור נוסף."
         elif k == "changed":
-            text = f"מועד {kind} עודכן ל-{at}. אם הפגישה עדיין ממתינה לאישור, אשרו אותה בקישור שכבר קיבלתם."
+            text = f"מועד {kind} עודכן ל-{at}. אם הביקור עדיין ממתין לאישור, אשרו אותו בקישור שכבר קיבלתם."
         elif k == "cancelled":
-            text = f"{kind} שנקבעה ל-{at} בוטלה."
+            text = f"{kind} שנקבע ל-{at} בוטל."
         else:
             raise ValueError("kind")
         # the professional's name and phone wrap every customer message; the DB row carries only the business (its name when there is none)
@@ -80,8 +76,8 @@ def build_text(row: dict) -> str:
         if k in ("day_before", "hours_before"):
             text = f"תזכורת: {kind} עם {who} ב-{at}."
         elif k == "response":
-            verb = {"confirmed": f"אישר את {kind} ל-{at}", "declined": f"דחה את {kind} שנקבעה ל-{at}",
-                    "change_requested": f"ביקש מועד אחר ל{kind} שנקבעה ל-{at}"}.get(row["appointment_status"])
+            verb = {"confirmed": f"אישר את {kind} ל-{at}", "declined": f"דחה את {kind} שנקבע ל-{at}",
+                    "change_requested": f"ביקש מועד אחר ל{kind} שנקבע ל-{at}"}.get(row["appointment_status"])
             if verb is None:
                 raise ValueError("status")
             text = f"{who} {verb}."

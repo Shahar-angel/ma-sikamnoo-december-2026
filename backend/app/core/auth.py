@@ -91,5 +91,5 @@ async def current_user(request: Request) -> AuthUser:
         user = AuthUser(UUID(claims["sub"]), token)
     except (jwt.PyJWTError, ValueError, TypeError):
         raise UNAUTHORIZED
-    st.limiter.hit(f"user:{user.id}")
+    st.user_limiter.hit(f"user:{user.id}")  # its own table: anonymous IP traffic cannot evict it
     return user

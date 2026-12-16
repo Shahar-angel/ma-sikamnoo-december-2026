@@ -21,6 +21,8 @@ from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
 log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
 SIGN_SECONDS = 120
+AFTER_DONE_DAYS = 14  # a link stops this long after the job is finished (it still opens the final bill until then)
+USED_EVERY = timedelta(minutes=1)  # last_used_at is written at most this often per link
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
     Kind.permission: {Status.pending, Status.approved, Status.rejected},
@@ -46,11 +48,27 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
     sv = factory.service()
     await _revoke(sv, owner_id, wo_id)
     token = secrets.token_urlsafe(32)
-    expires = datetime.now(timezone.utc) + timedelta(days=settings.portal_token_days)
+    days = settings.portal_token_days
+    wo = await sv.select("work_orders", {"id": eq(wo_id), "owner_id": eq(owner_id)})
+    if wo and wo[0]["status"] in (WorkOrderStatus.completed, WorkOrderStatus.closed):
+        days = min(days, AFTER_DONE_DAYS)
+    expires = datetime.now(timezone.utc) + timedelta(days=days)
     await sv.insert("portal_tokens", {"owner_id": str(owner_id), "work_order_id": str(wo_id),
                                       "token_hash": hash_token(token), "expires_at": expires.isoformat()})
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_created")
     return {"url": f"{settings.portal_base_url}/portal.html#{token}", "expires_at": expires}
+
+
+async def cap_links(factory, owner_id: UUID, wo_id: UUID) -> None:
+    """The job is finished: its live links stop in AFTER_DONE_DAYS at the latest. Never fails the completion itself."""
+    try:
+        sv = factory.service()
+        cap = datetime.now(timezone.utc) + timedelta(days=AFTER_DONE_DAYS)
+        for t in await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "revoked_at": IS_NULL}):
+            if datetime.fromisoformat(t["expires_at"]) > cap:
+                await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"expires_at": cap.isoformat()})
+    except AppError:
+        log.warning("portal links not shortened after completion")
 
 
 async def revoke_links(factory, owner_id: UUID, wo_id: UUID) -> int:
@@ -69,7 +87,7 @@ async def resolve(request) -> tuple[Supabase, dict]:
     if not TOKEN_RE.fullmatch(token):
         raise NOT_FOUND
     h = hash_token(token)
-    st.portal_limiter.hit("tok:" + h)
+    st.token_limiter.hit("tok:" + h)
     sv = st.sb.service()
     rows = await sv.select("portal_tokens", {"token_hash": f"eq.{h}"})  # h is a local sha256 hex digest
     try:
@@ -79,6 +97,12 @@ async def resolve(request) -> tuple[Supabase, dict]:
         ok = False
     if not ok:
         raise NOT_FOUND
+    seen = t.get("last_used_at")
+    if seen is None or datetime.now(timezone.utc) - datetime.fromisoformat(seen) >= USED_EVERY:
+        try:
+            await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"last_used_at": datetime.now(timezone.utc).isoformat()})
+        except AppError:
+            pass  # a bookkeeping column: never fails the customer's request
     return sv, t
 
 
@@ -156,6 +180,15 @@ def _items(kind: Kind, rows: list[dict], v: dict) -> list[dict]:
     return out
 
 
+def _revised(items: list[dict]) -> list[dict]:
+    """An estimate that follows one the customer rejected is "הצעת מחיר מעודכנת" (display only: it is not in the view hash)."""
+    rejected = False
+    for a in items:
+        a["revised"] = rejected
+        rejected = rejected or a["status"] == Status.rejected
+    return items
+
+
 def _events(v: dict) -> list[dict]:
     return [{"event_type": e["event_type"], "description": e["description"], "created_at": e["created_at"],
              "author": ("professional" if e["created_by"] is not None else
@@ -185,7 +218,7 @@ def _updates(v: dict) -> list[dict]:
 
 # ---- appointments: the customer answers the version and the figures that were shown ----
 OPEN_WO = {WorkOrderStatus.open, WorkOrderStatus.awaiting_customer_approval, WorkOrderStatus.awaiting_action, WorkOrderStatus.in_progress}
-ACTIONS = {AS.proposed: ("confirm", "decline", "other_time"), AS.confirmed: ("decline", "other_time")}
+ACTIONS = {AS.proposed: ("confirm", "decline", "other_time")}  # one answer per version: once confirmed, declined or moved the visit is information only (a new proposal is a new version)
 RESULT = {"confirm": AS.confirmed, "decline": AS.declined, "other_time": AS.change_requested}
 
 
@@ -239,11 +272,13 @@ async def portal_view(request) -> dict:
     appts = await sv.select_all("appointments", {**_scope(t), "order": "starts_at.asc,id.asc"})
     prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
     sh = shown(v)
-    sh["work_order"] = {k: sh["work_order"][k] for k in ("title", "address")}  # the free description is what the professional said at the opening (prices, notes for himself): never sent to the customer; the hash still covers it
-    return {**sh, "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")},
+    sh["customer"] = {k: sh["customer"][k] for k in ("full_name", "address")}  # the phone is in the hash (shown()), never sent: a link holder does not need it
+    sh["work_order"] = {**{k: sh["work_order"][k] for k in ("title", "address")}, "in_progress": v["wo"]["status"] == WorkOrderStatus.in_progress}  # the free description is what the professional said at the opening (prices, notes for himself): never sent to the customer; the hash still covers it
+    return {**sh, "expires_at": t["expires_at"],  # the page says how long the link lasts
+            "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")},
             "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
             "bill": build_bill(v["agreements"], v["changes"], appts, v["events"]),
-            "agreements": _items(Kind.agreement, v["agreements"], v),
+            "agreements": _revised(_items(Kind.agreement, v["agreements"], v)),
             "permissions": _items(Kind.permission, v["permissions"], v),
             "changes": _items(Kind.change_request, v["changes"], v),
             "events": _events(v), "attachments": _files(v), **_feedback_state(v)}

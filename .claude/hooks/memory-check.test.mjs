@@ -93,3 +93,15 @@ test('parent copy finds the ma-sikamnoo subfolder', () => {
   assert.equal(check(root).status, 2);
   rm(root);
 });
+
+test('G-15: uncommitted code counts as behind, unless wiki/log.md is also being updated', () => {
+  const { root, dir } = setup();
+  write(dir, 'wiki/log.md'); write(dir, 'a.js'); commit(dir, 'one');
+  write(dir, 'a.js', 'changed'); // not committed
+  assert.equal(check(root).status, 2);
+  write(dir, 'new.js'); // untracked counts too
+  assert.match(check(root).stderr, /new\.js/);
+  write(dir, 'wiki/log.md', 'entry'); // the log is part of the same pending work
+  assert.equal(check(root).status, 0);
+  rm(root);
+});

@@ -14,3 +14,10 @@
 - איש קשר לנגישות (7.12): `profiles.a11y_contact_name/phone/email` (nullable, הטופס המלא מחייב), מיגרציה `20261207140000_profile_a11y_contact.sql`.
 - 92 בדיקות על Postgres מוטמע, עם הרשאות ברירת המחדל של Supabase.
 - הליבה נבדקה חיה על DEV; סבב 1 הוחל ואומתו בו הרשאות. סבב 1 נבדק חי. **לא נבדק:** מקביליות אמיתית.
+- תיקוני Grok סבב 1 (13.12): מיגרציה `20261213090000_grok_fixes_1.sql`. (א) בדיקת `customer_updates.question` כתובה עם escape (`E' \t\r\n'`) ולא עם תווי בקרה מילוליים, כדי שצ'ק-אאוט CRLF ו-LF יבנו אותו מסד; `.gitattributes` מכריח `*.sql eol=lf`. (ב) `work_events`: אירוע `file` יכול להיות `internal` (עד כה רק `system`), וכך העלאת קובץ לא גלויה ללקוח אלא אם בעל המקצוע בחר (`show_to_customer`). אירועים עסקיים עדיין לא ניתנים להסתרה. 98 בדיקות מסד.
+
+## 13.12.2026 (לא הוחל)
+- `usage_counters` ו-`usage_hit`; `terms_acceptances` ו-`accept_terms`; `anonymise_customer` (מנקה פרטי לקוח, לא נוגע באישורים וסכומים) ועמודת `attachments.purged_at`.
+
+## 16.12.2026 (לא הוחל)
+- `profiles.website` (http/https עם דומיין, עד 200 תווים) ו-`profiles.owner_email` (אנגלית בלבד, עד 254), nullable עם check; הרשאת insert/update ברמת עמודה למשתמש מחובר. RLS ללא שינוי. קובץ: `20261216090000_profile_website_email.sql` (LF בלבד).

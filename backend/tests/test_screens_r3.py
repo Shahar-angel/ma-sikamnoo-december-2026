@@ -47,7 +47,7 @@ def test_portal_shows_the_estimate_and_hides_the_internal_note(client, fake):
     est = v["agreements"][0]
     assert [i["amount"] for i in est["items"]] == ["100.00", "200.00"] and est["add_vat"] is True and est["vat_amount"] == "54.00"
     assert est["total_amount"] == "354.00" and est["overrun_cap"] == "100.00" and est["is_estimate"] and est["awaiting_decision"]
-    assert {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"} == set(v["professional"]) and v["work_order"]["title"] and "description" not in v["work_order"]
+    assert {"business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"} == set(v["professional"]) and v["work_order"]["title"] and "description" not in v["work_order"]
     blob = json.dumps(v, ensure_ascii=False)
     assert "סודית" not in blob and "מברגה" not in blob and SECRET not in blob and "בדקתי את הצנרת" in blob
     # the approval is bound to the version and the view that were shown
@@ -104,7 +104,7 @@ def test_model_period_and_bad_output_fall_back_to_the_rules():
     d = asyncio.run(OpenAIEngine(client=Fake({"intent": "period_sum", "customer_query": "אמנון", "period_text": "בלה"})).run("lookup", {"text": "כמה גביתי מאמנון", "now": NOW}))
     assert d["data"] == {} and "תקופה" in d["question"]  # the period is parsed by the rules: a made-up phrase is a question
     r = asyncio.run(OpenAIEngine(client=Fake("not json")).run("lookup", {"text": "מה קורה אצל אמנון לחמי", "now": NOW}))
-    assert r["engine"] == "mock" and r["data"]["query"] == "אמנון לחמי"
+    assert r["engine"] == "rules" and r["data"]["query"] == "אמנון לחמי"
 
 
 def test_fake_model_estimate_is_validated_and_messy_input_falls_back():
@@ -118,7 +118,7 @@ def test_fake_model_estimate_is_validated_and_messy_input_falls_back():
     unknown = asyncio.run(OpenAIEngine(client=Fake({**raw, "items": [{"kind": "part", "description": "חלק", "amount": None}]})).run("estimate", {"text": "חלק לא ידוע, עכשיו", "now": NOW}))
     assert [i["amount"] for i in unknown["data"]["items"]] == [None]
     bad = asyncio.run(OpenAIEngine(client=Fake({**raw, "items": [{"kind": "part", "description": "חלק", "amount": "הרבה"}]})).run("estimate", {"text": "חלק מאה, עכשיו", "now": NOW}))
-    assert bad["engine"] == "mock"  # an amount the server cannot read: the rules answer instead
+    assert bad["engine"] == "rules"  # an amount the server cannot read: the rules answer instead
 
 
 # the search: tolerant of word order, prefixes and filler; the choice list for several; a clear "not found"

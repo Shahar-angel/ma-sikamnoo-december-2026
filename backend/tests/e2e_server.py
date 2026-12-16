@@ -18,6 +18,7 @@ import uvicorn
 from fastapi import Request
 from fastapi.responses import PlainTextResponse, Response
 
+from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
 from run_local import FRONTEND, mount_frontend
 from tests.conftest import KEY, KID, jwk, settings
@@ -93,6 +94,12 @@ def build(port: int):
     async def ctl(what: str, value: str):
         if what == "ttl":
             fake.token_ttl = int(value)
+        elif what == "adduser":  # an invited account (the owner invites from the Supabase dashboard; there is no public signup): "email|password|confirmed|terms accepted"
+            email, pw, *flags = value.split("|")
+            uid = str(uuid.uuid4())
+            fake.users[email.lower()] = {"id": uid, "password": pw, "confirmed": (flags[0] if flags else "1") == "1"}
+            if (flags[1] if len(flags) > 1 else "1") == "1":
+                fake.tables["terms_acceptances"].append({"owner_id": uid, "version": TERMS_VERSION, "accepted_at": datetime.now(timezone.utc).isoformat()})
         elif what == "autoconfirm":
             fake.autoconfirm = value == "1"
         elif what == "confirm":  # confirm every account (the e-mail link was clicked)

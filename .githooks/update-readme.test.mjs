@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { esc, progress, recent } from './update-readme.mjs';
+import { demoSection, demoShots, esc, progress, recent } from './update-readme.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
@@ -14,7 +14,7 @@ const ok = (cwd, ...a) => { const r = run(cwd, ...a); assert.equal(r.status, 0, 
 const write = (repo, f, c = 'x') => { mkdirSync(dirname(join(repo, f)), { recursive: true }); writeFileSync(join(repo, f), c); };
 const committed = (repo) => ok(repo, 'show', 'HEAD:README.md');
 
-const MARKERS = ['badge', 'progress', 'numbers', 'recent', 'updated'].map((n) => `<!-- AUTO:${n} -->\nOLD-${n}\n<!-- /AUTO:${n} -->`).join('\n\n');
+const MARKERS = ['badge', 'progress', 'numbers', 'recent', 'updated', 'demo'].map((n) => `<!-- AUTO:${n} -->\nOLD-${n}\n<!-- /AUTO:${n} -->`).join('\n\n');
 const README = `# top text\n\nhand written\n\n${MARKERS}\n\nbottom text\n`;
 const PHASES = '# x\n\n## P1 – one\n- [x] a\n- [x] b\n- [ ] c\n\n## P2 – [two](x.md)\n- [x] d\n- [!] e\n\n## הגדרת סיום\n- [ ] ignored\n';
 const LOG = (titles) => '# יומן\n\n' + titles.map((t, i) => `## [2026-12-0${i + 1}] build | ${t}\nbody\n`).join('\n');
@@ -57,12 +57,38 @@ test('commit regenerates all sections; outside text and markers untouched', () =
   assert.match(section(c, 'numbers'), /קבצי migration \| 1 \|/);
   assert.match(section(c, 'numbers'), /טבלאות במסד \| 2 \|/);
   assert.match(section(c, 'numbers'), /API \| 2 \|/);
-  assert.match(section(c, 'numbers'), /pytest[^|]*\| 2 \|/);
+  assert.match(section(c, 'numbers'), /פונקציות בדיקה בבקאנד[^|]*\| 2 \|/);
   assert.match(section(c, 'numbers'), /בדיקות מסד נתונים \| 2 \|/);
   assert.match(section(c, 'badge'), /test%20functions-4-/);
   assert.match(section(c, 'recent'), /^- `2026-12-02` two\n- `2026-12-01` one$/);
   assert.match(section(c, 'updated'), /^\d{4}-\d\d-\d\d$/);
   assert.equal(ok(repo, 'status', '--porcelain'), '');
+  cleanup(repo);
+});
+
+test('demo section: date, content version and the screenshots present (known order, odd names ignored); no demo/build.mjs: the screenshot step is skipped silently', () => {
+  const repo = mkRepo({ files: { 'README.md': README, 'frontend/js/a.js': 'a', 'demo/mock.js': 'm', 'docs/images/demo-home.png': 'x', 'docs/images/demo-landing.png': 'x', 'docs/images/demo-zzz.png': 'x',
+    'docs/images/demo-Bad Name.png': 'x', 'docs/images/1-other.png': 'x' } });
+  const r = run(repo, 'commit', '-q', '-m', 'one');
+  assert.equal(r.status, 0, r.stderr);
+  const d = section(committed(repo), 'demo');
+  assert.match(d, /^עודכן לאחרונה: \d{4}-\d\d-\d\d · גרסת האפליקציה בדמו: `[0-9a-f]{7}`/);
+  assert.deepEqual([...d.matchAll(/docs\/images\/(demo-[^"]+\.png)/g)].map((m) => m[1]), ['demo-landing.png', 'demo-home.png', 'demo-zzz.png']);
+  assert.doesNotMatch(d, /Bad Name|1-other/);
+  const v = d.match(/`([0-9a-f]{7})`/)[1];
+  write(repo, 'frontend/js/a.js', 'changed');
+  ok(repo, 'add', '.');
+  ok(repo, 'commit', '-q', '-m', 'two');
+  assert.notEqual(section(committed(repo), 'demo').match(/`([0-9a-f]{7})`/)[1], v, 'a changed app file changes the version');
+  cleanup(repo);
+});
+
+test('demo section without images or demo files: date and "-" version, no <img>', () => {
+  const repo = mkRepo({ files: { 'README.md': README } });
+  ok(repo, 'commit', '-q', '-m', 'one');
+  const d = section(committed(repo), 'demo');
+  assert.match(d, /גרסת האפליקציה בדמו: `-`$/);
+  assert.doesNotMatch(d, /<img/);
   cleanup(repo);
 });
 
@@ -109,6 +135,13 @@ test('fails closed with a clear message when the hook script crashes', () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /README update failed, commit aborted/);
   cleanup(repo);
+});
+
+test('unit: demoSection, demoShots', () => {
+  assert.equal(demoSection({ date: '2026-12-14', version: 'abc1234', shots: [] }), 'עודכן לאחרונה: 2026-12-14 · גרסת האפליקציה בדמו: `abc1234`');
+  assert.match(demoSection({ date: 'd', version: 'v', shots: ['demo-home.png'] }), /<img src="docs\/images\/demo-home\.png" width="180" alt="הבית[^"]*">/);
+  assert.doesNotMatch(demoSection({ date: 'd', version: 'v', shots: ['demo-ai-card.png'] }), /alt="[^"]*"[^">]*"/, 'a quote in a caption must not break the alt attribute');
+  assert.deepEqual(demoShots('/no/such/dir'), []);
 });
 
 test('unit: esc, progress, recent', () => {

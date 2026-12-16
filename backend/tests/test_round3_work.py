@@ -160,7 +160,7 @@ def test_notification_completion_and_refusals(client, fake, make_client):
 # ---- attachments ----
 def test_upload_without_event_creates_customer_visible_file_event(client, fake):
     w = open_wo(client)
-    att = up(client, w).json()
+    att = up(client, w, show_to_customer="true").json()
     ev = next(e for e in fake.tables["work_events"] if e["id"] == att["event_id"])
     assert ev["event_type"] == "file" and ev["visibility"] == "customer" and ev["created_by"] == A and ev["source_type"] == "original"
     v = view(client, link(client, w))

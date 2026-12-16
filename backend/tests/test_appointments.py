@@ -142,6 +142,9 @@ def test_filters_are_safe_by_construction():
     from app.services.supabase import any_ids, gte, lt
     assert gte(datetime(2026, 12, 1, 10, tzinfo=timezone(timedelta(hours=2)))) == "gte.2026-12-01T08:00:00.000000Z"
     assert lt(datetime(2026, 12, 1, tzinfo=timezone.utc)).startswith("lt.2026-12-01T00:00:00")
+    assert gte(datetime(1, 1, 1, tzinfo=timezone.utc)) == "gte.0001-01-01T00:00:00.000000Z"  # G-18: the year is padded on glibc too
+    from app.services.ics import _z
+    assert _z(datetime(1, 1, 1, tzinfo=timezone.utc)) == "00010101T000000Z"
     for bad in ("2026-12-01", datetime(2026, 12, 1)):
         with pytest.raises((TypeError, AttributeError)):
             gte(bad)
@@ -216,7 +219,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     change(client, c, "cancel")
     tok = link(client, w)
     v = view(client, tok)
-    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
+    assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
     ia, ib, ic = v["appointments"]
     assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline", "other_time"]
     assert ia["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"} and ib["fee"] is None
@@ -241,13 +244,15 @@ def test_confirm_decline_other_time_and_their_rules(client, fake, w):
     err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 1, "view_hash": it["view_hash"], "response": "confirm"},
                     headers=ptok(tok)), 409, "stale_version")  # replay of the same page
     after = item(client, tok, ap["id"])
-    assert after["actions"] == ["decline", "other_time"] and after["version"] == 2
-    err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": after["view_hash"], "response": "confirm"},
-                    headers=ptok(tok)), 409, "invalid_state")  # confirmed cannot be confirmed again
-    # a customer can ask for another time at any moment until the start, also after confirming
-    out = respond(client, tok, after, "other_time", requested_starts_at=z(at(8)), note="לא מסתדר")
+    assert after["actions"] == [] and not after["awaiting_response"] and "view_hash" not in after and after["version"] == 2  # answered: information only
+    for response, extra in (("confirm", {}), ("decline", {}), ("other_time", {"requested_starts_at": z(at(8))})):  # a second answer to the same version is refused, even with a made-up hash
+        err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": "0" * 64, "response": response, **extra}, headers=ptok(tok)), 409, "invalid_state")
+    # another time, on a visit that has not been answered yet
+    ot = mk_ap(client, w, starts_at=z(at(7)))
+    out = respond(client, tok, item(client, tok, ot["id"]), "other_time", requested_starts_at=z(at(8)), note="לא מסתדר")
+    row = next(r for r in fake.tables["appointments"] if r["id"] == ot["id"])
     assert out["status"] == "change_requested" and row["requested_starts_at"] == z(at(8)).replace("Z", "+00:00")
-    assert item(client, tok, ap["id"])["actions"] == [] and item(client, tok, ap["id"])["requested_starts_at"].endswith("Z")
+    assert item(client, tok, ot["id"])["actions"] == [] and item(client, tok, ot["id"])["requested_starts_at"].endswith("Z")
     # decline
     d = mk_ap(client, w, starts_at=z(at(9)))
     assert respond(client, tok, item(client, tok, d["id"]), "decline")["status"] == "declined"
@@ -379,8 +384,8 @@ def test_events_are_the_databases_and_use_israel_time(client, fake, w):
     winter = mk_ap(client, w, starts_at=z(datetime(year, 1, 15, 10, 0, tzinfo=timezone.utc)))
     events = {e["source_reference"]: e for e in fake.tables["work_events"] if e["event_type"] == "appointment"}
     s, t = events[f"appointment {summer['id']} v1"], events[f"appointment {winter['id']} v1"]
-    assert s["description"] == f'נקבעה פגישת אבחון ל-10.07.{year} 13:00 (ממתין לאישור הלקוח). עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה'
-    assert t["description"] == f"נקבעה פגישת עבודה ל-15.01.{year} 12:00 (ממתין לאישור הלקוח)"
+    assert s["description"] == f'נקבע ביקור אבחון ל-10.07.{year} 13:00 (ממתין לאישור הלקוח). עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה'
+    assert t["description"] == f"נקבע ביקור לעבודה ל-15.01.{year} 12:00 (ממתין לאישור הלקוח)"
     assert s["source_type"] == "professional_confirmed" and s["created_by"] is None and s["visibility"] == "customer"
     # a professional cannot write one, by the API or the table
     assert EventType.appointment not in PROFESSIONAL_EVENT_TYPES and EventType.approval not in PROFESSIONAL_EVENT_TYPES
@@ -397,7 +402,7 @@ ROW = {"id": "11111111-1111-4111-8111-111111111111", "starts_at": "2026-12-01T08
 
 
 def test_ics_structure_and_status():
-    text = ics.render(ROW, "פגישת אבחון - דנה", "תל אביב")
+    text = ics.render(ROW, "ביקור אבחון - דנה", "תל אביב")
     lines = text.split("\r\n")
     assert lines[0] == "BEGIN:VCALENDAR" and lines[-2:] == ["END:VCALENDAR", ""] and "\n" not in text.replace("\r\n", "")
     for want in ("VERSION:2.0", "METHOD:PUBLISH", "UID:appt-11111111-1111-4111-8111-111111111111@ma-sikamnoo", "SEQUENCE:0", "DTSTAMP:20261130T073015Z",
@@ -459,11 +464,11 @@ def test_ics_endpoints(client, fake, w):
         assert "\r\n" in r.text and f"UID:appt-{ap['id']}@ma-sikamnoo" in t and "STATUS:TENTATIVE" in t and t.count("BEGIN:VALARM") == 2
         assert "118.00" not in t and "100.00" not in t and "<script>" not in t and tok not in t and "http" not in t and sha(tok) not in t
         assert "LOCATION:רחוב הרצל 1\\, תל אביב" in t
-    assert "SUMMARY:פגישת אבחון - דנה\\; כהן\\, \\\\ 'x' 050-123-4567" in unfold(mine.text)
-    assert "SUMMARY:פגישת אבחון - אינסטלציה בע\"מ" in unfold(theirs.text) and "050-123-4567" not in theirs.text and "דנה" not in theirs.text
+    assert "SUMMARY:ביקור אבחון - דנה\\; כהן\\, \\\\ 'x' 050-123-4567" in unfold(mine.text)
+    assert "SUMMARY:ביקור אבחון - אינסטלציה בע\"מ" in unfold(theirs.text) and "050-123-4567" not in theirs.text and "דנה" not in theirs.text
     # without a business name the customer sees the professional's name
     client.put(f"{_API}/profile", json={"full_name": "ישראל ישראלי", "business_name": None}, headers=hdr())
-    assert "SUMMARY:פגישת אבחון - ישראל ישראלי" in unfold(client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(tok)).text)
+    assert "SUMMARY:ביקור אבחון - ישראל ישראלי" in unfold(client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(tok)).text)
     # the file follows the appointment: version and time
     out = resched(client, ap, at(6))
     t = unfold(client.get(f"{_API}/appointments/{ap['id']}/calendar.ics", headers=hdr()).text)
@@ -495,7 +500,7 @@ def test_extreme_times_are_422_never_500(client, fake, w):
     for x in EXTREME:
         for q in ({"from": x}, {"from": "2030-01-01T00:00:00Z", "to": x}, {"from": x, "to": x}):
             r = client.get(f"{_API}/appointments", params=q, headers=hdr())
-            assert r.status_code in (200, 422) and (r.status_code == 422 or x.startswith("0001-01-01T00:00:00Z")), (q, r.status_code)
+            assert r.status_code == 422, (q, r.status_code)  # years outside 2000-2100 are refused (glibc strftime also does not pad year 1)
         for r in (post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": x}),
                   post(client, f"/appointments/{ap['id']}/reschedule", {"version": 1, "starts_at": x}),
                   client.post(f"{_API}/portal/appointments/{ap['id']}/response", headers=ptok(tok),
@@ -535,7 +540,7 @@ def test_timeline_wording_author_and_reserved_reference(client, fake, w):
     assert ap["status"] == "confirmed"
     evs = [e for e in fake.tables["work_events"] if e["event_type"] == "appointment"]
     assert len(evs) == 4
-    assert "התעכבה מ-" in evs[2]["description"] and evs[3]["description"].startswith("מועד פגישת אבחון עודכן מ-")
+    assert "התעכב מ-" in evs[2]["description"] and evs[3]["description"].startswith("מועד ביקור אבחון עודכן מ-")
     assert "בתוך חצי שעה מהמועד שאושר, ללא אישור חדש" in evs[3]["description"] and "ממתין" not in evs[3]["description"]
     assert evs[1]["description"].endswith('. עלות ביקור 118.00 כולל מע"מ, לא מקוזזת ממחיר העבודה') and evs[1]["description"].startswith("הלקוח אישר")
     assert "הערה פרטית" not in str(evs)

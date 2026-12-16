@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 23) // round 4: calendar_connections, calendar_oauth_states, calendar_jobs
+  assert.equal(n.rows[0].n, 25) // round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -111,6 +111,21 @@ test('timeline is append-only and business events cannot be hidden', async () =>
   await denied(svc(`update work_events set description='x' where id=$1`, [id]), /append-only/)
   await denied(svc('delete from work_events where id=$1', [id]), /permission denied|append-only/)
   await denied(pro(A, `insert into work_events (owner_id, work_order_id, event_type, description, source_type, created_by, visibility) values ($1,$2,'change','x','original',$1,'internal')`, [A, woA]), /check constraint/)
+})
+
+test('G-13: a file event can be internal (an upload is not shown to the customer by default); business events still cannot', async () => {
+  const [{ id }] = await pro(A, `insert into work_events (owner_id, work_order_id, event_type, description, source_type, created_by, visibility) values ($1,$2,'file','הועלה קובץ: x.png','original',$1,'internal') returning id`, [A, woA])
+  assert.ok(id)
+  for (const t of ['change', 'approval', 'new_finding', 'completion_summary'])
+    await denied(svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type, visibility) values ($1,$2,$3,'x','original','internal')`, [A, woA, t]), /check constraint/)
+})
+
+test('G-17: a newer migration never carries a literal tab or carriage return (a CRLF and an LF checkout must build the same database)', async () => {
+  const dir = new URL('../migrations/', import.meta.url)
+  const bad = readdirSync(dir).filter(f => f > '20261130150000_money.sql' && /[\t\r]/.test(readFileSync(new URL(f, dir), 'utf8')))  // the old literal is replaced by 20261213090000
+  assert.deepEqual(bad, [])
+  const [{ ok }] = (await db.query(`select length(btrim(E'\t\r\n ', E' \t\r\n')) = 0 as ok`)).rows
+  assert.equal(ok, true)
 })
 
 test('approval binds to the exact version, and editing a pending request voids it', async () => {
@@ -377,6 +392,14 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
+test('profile diagnosis_enabled: default true, boolean, the owner can switch it', async () => {
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
+  await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
+  await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
+  await pro(B, `update profiles set diagnosis_enabled=true where id=$1`, [B])
+})
+
 test('profile a11y contact: nullable, the owner can set it, length is bounded', async () => {
   assert.equal((await pro(B, 'select a11y_contact_name from profiles where id=$1', [B]))[0].a11y_contact_name, null)
   await pro(B, `update profiles set a11y_contact_name='רכז בדוי', a11y_contact_phone='050-0000000', a11y_contact_email='a11y@example.test' where id=$1`, [B])
@@ -423,9 +446,9 @@ const ins = async (table, obj) => {
   return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
 }
 const J = JSON.stringify
-const SERVICE_FNS = ['apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state'] // round 3: two reminder functions; round 4: eight calendar functions
-const CLIENT_FNS = ['search_customers'] // round 4b: SECURITY INVOKER, executable by authenticated only
+const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
 const mkCh = (wo, extra = {}) => ins('change_requests', { owner_id: A, work_order_id: wo, description: 'תוספת', status: 'pending', ...extra })
@@ -976,12 +999,12 @@ test('appointment: stale versions match nothing, the history is complete and unf
   assert.equal(tl.length, 6)
   assert.ok(tl.every(e => e.created_by === null && e.visibility === 'customer'))
   assert.deepEqual(tl.map(e => e.source_type), ['professional_confirmed', 'customer_approved', 'professional_confirmed', 'professional_confirmed', 'original', 'professional_confirmed'])
-  assert.match(tl[0].description, /^נקבעה פגישת אבחון ל-\d\d\.\d\d\.\d{4} \d\d:\d\d \(ממתין לאישור הלקוח\)\. עלות ביקור 118\.00 כולל מע"מ, לא מקוזזת ממחיר העבודה$/)
-  assert.match(tl[1].description, /^הלקוח אישר פגישת אבחון ל-/)
-  assert.match(tl[2].description, /התעכבה מ-.* ל-.*בתוך חצי שעה/)
+  assert.match(tl[0].description, /^נקבע ביקור אבחון ל-\d\d\.\d\d\.\d{4} \d\d:\d\d \(ממתין לאישור הלקוח\)\. עלות ביקור 118\.00 כולל מע"מ, לא מקוזזת ממחיר העבודה$/)
+  assert.match(tl[1].description, /^הלקוח אישר ביקור אבחון ל-/)
+  assert.match(tl[2].description, /התעכב מ-.* ל-.*בתוך חצי שעה/)
   assert.match(tl[3].description, /עודכן מ-.* ל-.*ממתין לאישור הלקוח/)
   assert.match(tl[4].description, /ביקש מועד אחר.*מועד מבוקש: /)
-  assert.match(tl[5].description, /ביטל את פגישת אבחון/)
+  assert.match(tl[5].description, /ביטל את ביקור אבחון/)
   // the history cannot be written, changed or deleted by anyone
   await denied(pro(A, evInsert, [a.id, A, wo]), /permission denied/)
   await denied(svc(evInsert, [a.id, A, wo]), /permission denied/)
@@ -1070,7 +1093,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1099,9 +1122,9 @@ test('appointment: wording of delayed, earlier-in-window and confirmed events, n
   const ev = await apEvents(a.id)
   assert.deepEqual(ev.map(e => e.action), ['created', 'confirmed', 'delayed', 'rescheduled', 'rescheduled'])
   const tl = (await timeline(wo)).map(e => e.description)
-  assert.match(tl[1], /^הלקוח אישר פגישת אבחון ל-.*\. עלות ביקור 118\.00 כולל מע"מ, לא מקוזזת ממחיר העבודה$/)
-  assert.match(tl[2], /התעכבה מ-/)
-  assert.match(tl[3], /^מועד פגישת אבחון עודכן מ-.* ל-.* \(בתוך חצי שעה מהמועד שאושר, ללא אישור חדש\)$/)
+  assert.match(tl[1], /^הלקוח אישר ביקור אבחון ל-.*\. עלות ביקור 118\.00 כולל מע"מ, לא מקוזזת ממחיר העבודה$/)
+  assert.match(tl[2], /התעכב מ-/)
+  assert.match(tl[3], /^מועד ביקור אבחון עודכן מ-.* ל-.* \(בתוך חצי שעה מהמועד שאושר, ללא אישור חדש\)$/)
   assert.match(tl[4], /עודכן מ-.* \(ממתין לאישור הלקוח\)$/)
   assert.ok(!tl.join().includes('הערה פרטית'))
   assert.equal((await svc('select note from appointment_events where appointment_id=$1 and version=2', [a.id]))[0].note, 'הערה פרטית')
@@ -1479,7 +1502,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 18) // round 4 added 12 definer functions
+  assert.equal(defs.length, 21) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2097,4 +2120,73 @@ test('flow focus: a professional marks only their own news as seen; the portal w
   const mine = await pro(A, `select count(*)::int n from work_events where source_reference = 'feedback' and created_by is null`)
   assert.equal(mine[0].n, 1)
   assert.equal((await pro(B, `select count(*)::int n from work_events where source_reference = 'feedback'`))[0].n, 0) // never visible to another professional
+})
+
+// ---- Grok review batch 2 ----
+test('G-12: usage_hit counts per scope and day, is atomic in one statement, and only the service role may call it', async () => {
+  const hit = async (s, l) => (await svc('select usage_hit($1, $2) ok', [s, l]))[0].ok
+  assert.deepEqual([await hit('t:a', 2), await hit('t:a', 2), await hit('t:a', 2), await hit('t:a', 2)], [true, true, false, false])
+  assert.equal(await hit('t:b', 2), true) // another scope has its own count
+  await denied(svc('select usage_hit($1, 0)', ['t:c']), /invalid usage/)
+  await denied(svc(`select usage_hit('', 1)`), /invalid usage/)
+  await denied(pro(A, `select usage_hit('t:a', 5)`), /permission denied/)
+  await denied(as('anon', null, `select usage_hit('t:a', 5)`), /permission denied/)
+  await denied(pro(A, 'select * from usage_counters'), /permission denied/)
+  await denied(svc('select * from usage_counters'), /permission denied/) // the function is the only way in
+  assert.equal((await db.query(`select n from usage_counters where scope = 't:a' and day = (now() at time zone 'Asia/Jerusalem')::date`)).rows[0].n, 4)
+})
+
+test('G-02: a professional records the acceptance of the terms once per version, for themselves only, with the database clock', async () => {
+  assert.equal((await pro(A, `select accept_terms('2026-12-13') ok`))[0].ok, true)
+  const at1 = (await pro(A, `select accepted_at from terms_acceptances where version = '2026-12-13'`))[0].accepted_at
+  assert.equal((await pro(A, `select accept_terms('2026-12-13') ok`))[0].ok, true)
+  assert.equal(String((await pro(A, `select accepted_at from terms_acceptances where version = '2026-12-13'`))[0].accepted_at), String(at1)) // the first time stands
+  assert.equal((await pro(A, 'select * from terms_acceptances')).length, 1)
+  assert.equal((await pro(B, 'select * from terms_acceptances')).length, 0) // never another professional's
+  await pro(A, `select accept_terms('2027-01-01')`)
+  assert.equal((await pro(A, 'select * from terms_acceptances')).length, 2) // a new version is a new row
+  await denied(pro(A, `insert into terms_acceptances (owner_id, version) values ($1,'x')`, [A]), /permission denied/)
+  await denied(pro(A, `update terms_acceptances set accepted_at = now()`), /permission denied/)
+  await denied(as('anon', null, `select accept_terms('x')`), /permission denied/)
+  await denied(svc(`select accept_terms('x')`), /permission denied/)
+  await denied(pro(A, `select accept_terms('')`), /not allowed/)
+})
+
+test('G-03: anonymise_customer blanks the personal details, keeps every total and signed approval, audits, and is service-only', async () => {
+  const c = await cust(A, 'מוחקים מוחקים', '050-555-0000', 'רחוב המחיקה 9')
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, description, address, status) values ($1,$2,'עבודה','הלקוח אמר 050-555-0000',$3,'open') returning id`, [A, c, 'רחוב המחיקה 9']))[0].id
+  const ch = (await pro(A, `insert into change_requests (owner_id, work_order_id, description, additional_amount, status) values ($1,$2,'ברז',250,'pending') returning id, version`, [A, wo]))[0]
+  const snap = await shown(wo)
+  await approve(A, wo, 'change_request_id', ch.id, 'change_request', 'approved', ch.version, snap)
+  await svc(`insert into portal_tokens (owner_id, work_order_id, token_hash, expires_at) values ($1,$2,$3, now() + interval '5 days')`, [A, wo, 'a'.repeat(64)])
+  const before = (await svc(`select count(*)::int n, min(snapshot::text) s from approvals where work_order_id = $1`, [wo]))[0]
+  const total = async () => (await shown(wo)).agreed_total
+  assert.equal(await total(), '250.00')
+
+  for (const run of [() => pro(A, 'select anonymise_customer($1,$2)', [A, c]), () => as('anon', null, 'select anonymise_customer($1,$2)', [A, c])]) await denied(run(), /permission denied/)
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [B, c]))[0].ok, false) // not that owner's customer: nothing happens
+  assert.equal((await db.query(`select full_name from customers where id = $1`, [c])).rows[0].full_name, 'מוחקים מוחקים')
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, c]))[0].ok, true)
+
+  const row = (await db.query(`select c.full_name, c.phone, c.email, c.address, w.description, w.address wa from customers c join work_orders w on w.customer_id = c.id where c.id = $1`, [c])).rows[0]
+  assert.deepEqual([row.phone, row.email, row.address, row.description, row.wa], ['-', null, '-', null, null])
+  assert.ok(!JSON.stringify(row).includes('050-555-0000') && row.full_name !== 'מוחקים מוחקים')
+  const after = (await svc(`select count(*)::int n, min(snapshot::text) s from approvals where work_order_id = $1`, [wo]))[0]
+  assert.deepEqual(after, before) // the approval and what the customer saw are untouched
+  assert.equal(await total(), '250.00') // totals unchanged
+  assert.equal((await svc(`select status from change_requests where id = $1`, [ch.id]))[0].status, 'approved')
+  assert.ok((await svc(`select revoked_at from portal_tokens where work_order_id = $1`, [wo]))[0].revoked_at) // the portal link is dead
+  const audit = await db.query(`select actor, details from audit_log where action = 'customer_anonymised' and owner_id = $1`, [A])
+  assert.equal(audit.rows.length, 1)
+  assert.equal(audit.rows[0].actor, 'system')
+  assert.ok(!JSON.stringify(audit.rows[0].details).includes('מוחקים')) // the audit row never carries the name
+})
+
+test('G-03: only the service role marks an attachment purged', async () => {
+  const w = woA
+  const ev = (await pro(A, `insert into work_events (owner_id, work_order_id, event_type, description, source_type, created_by, visibility) values ($1,$2,'file','x','original',$1,'internal') returning id`, [A, w]))[0].id
+  const at = (await pro(A, `insert into attachments (owner_id, work_order_id, event_id, file_name, file_type, storage_path) values ($1,$2,$3,'p.jpg','image/jpeg',$4) returning id`, [A, w, ev, `${A}/${w}/${randomUUID()}`]))[0].id
+  await denied(pro(A, `update attachments set purged_at = now() where id = $1`, [at]), /permission denied/)
+  assert.equal((await svc(`update attachments set purged_at = now() where id = $1 returning id`, [at])).length, 1)
+  await denied(db.query(`update attachments set purged_at = null where id = $1`, [at]), /only the purge job/) // not the table owner either
 })

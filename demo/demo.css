@@ -1,0 +1,33 @@
+/* Demo layer only (never loaded by the real app): the "דמו" bar, the WhatsApp message panel and the landing page. Tokens come from css/base.css. */
+.demo-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 12px;background:var(--ink);color:#fff;padding:6px 12px;font-size:15px;text-align:center}
+.demo-bar strong{background:#ffb347;color:var(--ink);border-radius:6px;padding:0 8px;font-weight:900}
+.demo-bar a{color:#fff;text-decoration:underline;text-underline-offset:3px;display:inline-flex;align-items:center;min-height:32px;padding:0 4px}
+.demo-bar a:focus-visible{outline:3px solid #ffb347;outline-offset:2px}
+.demo-mic-note{font-weight:700}
+.demo-wa{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:2px solid var(--ink);border-radius:16px;padding:16px;background:var(--sf);color:var(--ink);overflow:auto}
+.demo-wa::backdrop{background:rgba(22,33,43,.55)}
+.demo-wa h2{font-size:19px;margin-bottom:10px}
+.demo-wa-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#e9f3ef;border:2px solid var(--pri);border-radius:12px;padding:10px 12px;margin:0 0 12px;direction:rtl;text-align:start}
+.demo-wa-actions{display:flex;flex-wrap:wrap;gap:10px}
+.demo-wa-actions .btn{flex:1 1 200px}
+
+/* landing */
+.landing main{max-width:760px;gap:22px;padding-top:8px}
+.hero{background:linear-gradient(160deg,#e6f4ee 0%,var(--sf) 62%);border:2px solid var(--card-line);border-radius:20px;padding:22px 18px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
+.kicker{font-weight:800;color:var(--pri);font-size:16px}
+.hero h1{font-size:clamp(28px,7vw,40px);line-height:1.15;letter-spacing:-.01em}
+.lead{font-size:19px;max-width:60ch}
+.entry{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.btn.big{flex-direction:column;gap:2px;min-height:76px;font-size:22px}
+.btn.big small{font-size:15px;font-weight:600;opacity:1}
+.entry .link{align-self:flex-start}
+.panel{background:var(--sf);border:2px solid var(--card-line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.try{margin:0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
+.try li{counter-increment:s;position:relative;padding-inline-start:44px;min-height:34px}
+.try li::before{content:counter(s);position:absolute;inset-inline-start:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font-weight:800}
+.say{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;background:var(--aibg);border:2px dashed var(--ai);border-radius:12px;padding:8px 10px}
+.say bdi{font-weight:700;flex:1 1 220px}
+.say .btn{min-height:44px;font-size:16px}
+.note{background:var(--waitbg);border-color:var(--wait)}
+.note ul{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:6px}
+@media (min-width:640px){.entry{flex-direction:row;flex-wrap:wrap;align-items:stretch}.entry .btn.big{flex:1 1 260px}.entry .link,.entry #reset-status{flex-basis:100%}}

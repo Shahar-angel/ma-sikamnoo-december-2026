@@ -12,6 +12,8 @@ AMOUNT = re.compile(r"(?:₪\s*" + NUM + r"|" + NUM + r"\s*(?:₪|ש\"ח|ש״ח|
 ADDRESS = re.compile(r"(?:כתובת|ברחוב)[: ]\s*([^\n,.]{3,100})")
 CUSTOMER = re.compile(r"לקוח(?:ה)?[: ]\s*([^\n,.]{2,60})")
 PHONE = re.compile(r"\b0\d{1,2}-?\d{7}\b")
+DIAG_OFF = re.compile(r"(?:לא|בלי|ללא)\s+(?:עושה|עושים|מבצע|נותן|צריך|עובד עם)?\s*(?:ביקורי\s+|ביקור\s+|בדיקות\s+|בדיקת\s+)?אבחון")
+DIAG_ON = re.compile(r"(?:עושה|עושים|מבצע|נותן|עם|כולל)\s+(?:ביקורי\s+|ביקור\s+|בדיקות\s+|בדיקת\s+)?אבחון|אבחון\s+(?:כן|פעיל|דלוק)")
 NAME_SAID = re.compile(r"(?<![֐-׿])(?:קוראים לי|שמי|השם שלי הוא|השם שלי)\s+([^\n,.]{2,60})")
 DISCLAIMER = "הצעה בלבד. בעל המקצוע מחליט ומאשר."
 
@@ -408,15 +410,16 @@ class MockEngine:
         name = m.group(1).strip() if m else None
         phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
         digits = lambda c: any(t in H.DIGIT_WORDS or t.isdigit() for t in H.tokens(c))
-        rest = [c for c in parts if not NAME_SAID.search(c) and not digits(c)]
+        rest = [c for c in parts if not NAME_SAID.search(c) and not digits(c) and not (DIAG_OFF.search(c) or DIAG_ON.search(c))]
         if not name and len(parts) > 1 and rest and len(rest[0].split()) <= 3 and HE.match(rest[0]):
             name, rest = rest[0], rest[1:]  # "יוסי כהן, אינסטלציה כהן, 050..." without an introduction
         biz = re.sub(r"^(?:שם )?העסק(?: שלי)?(?: הוא| נקרא)?\s+|^אני (?:מ|ב)", "", rest[0]).strip() if rest else None
-        if not name:
+        diag = False if DIAG_OFF.search(text) else True if DIAG_ON.search(text) else None  # the switch of the diagnosis visits, when said
+        if not name and diag is None:
             return 0.3, "איך קוראים לך?", {}
         say = lambda v: lab(v[:120] if v else None, "ai_extracted" if v else "original")
-        q = "מה מספר הטלפון?" if re.search(r"טלפון|נייד|0[0-9]", text) and not phone else None
-        return 0.9, None, {"full_name": say(name), "business_name": say(biz), "phone": say(phone), "question": q}
+        q = "מה מספר הטלפון?" if name and re.search(r"טלפון|נייד|0[0-9]", text) and not phone else None
+        return 0.9, None, {"full_name": say(name), "business_name": say(biz), "phone": say(phone), "diagnosis_enabled": diag, "question": q}
 
     @staticmethod
     def _intent(text):

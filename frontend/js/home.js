@@ -28,7 +28,7 @@ async function load() {
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
   const news = newsBox();
   $("#content").replaceChildren(slot, news.node, todayCard); // the mic first, then what is new (only when there is something), then the quiet "today" box
-  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.node.hidden = h || !news.count; } });
+  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.setAway(h); } });
   news.start();
 }
 
@@ -43,18 +43,21 @@ function newsBox() {
   const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn));
   const notifyRow = el("div", { class: "news-actions" }, notifyBtn, notifyNote);
   node.append(notifyRow);
-  let items = [], known = null, busy = false;
+  let items = [], known = null, busy = false, away = false;
   const canNotify = "Notification" in window;
+  const MSG = { granted: "התראות הופעלו. יופיעו כשהאפליקציה פתוחה.", denied: "הדפדפן חסם התראות. אפשר להפעיל אותן בהגדרות האתר (המנעול ליד הכתובת).", none: "הדפדפן הזה לא תומך בהתראות." };
+  // the note under the button always says the state in words; the button is there only while the browser has not been asked yet
   const syncNotify = () => {
-    const p = canNotify ? Notification.permission : "denied";
+    const p = canNotify ? Notification.permission : "none";
     notifyBtn.hidden = p !== "default";
-    notifyNote.textContent = p === "granted" ? "התראות פועלות כשהאפליקציה פתוחה." : p === "denied" ? "" : "";
-    notifyRow.hidden = !canNotify || (p === "denied");
+    notifyNote.textContent = MSG[p] || "";
+    notifyRow.hidden = !canNotify; // a browser without notifications has nothing to press: no button, no clutter
   };
+  const sync = () => { node.hidden = away || !items.length; }; // the card (with the notifications button inside it) shows only while there is news
   const render = () => {
     list.replaceChildren(...items.map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}` },
       el("span", { class: "name" }, n.customer_name), el("span", {}, n.text), el("span", { class: "sub" }, bdi(fmtDT(n.created_at)), " ", n.kind === "feedback" ? stateTag("ok", "משוב") : n.needs_action ? stateTag("act", "דרושה תגובה שלך") : stateTag("ok", "הלקוח ענה"))))));
-    node.hidden = !items.length;
+    sync();
   };
   async function poll(initial) {
     if (busy) return;
@@ -78,11 +81,18 @@ function newsBox() {
     catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { seenBtn.removeAttribute("aria-disabled"); }
   });
   notifyBtn.addEventListener("click", async () => { // the only place permission is asked: an explicit press
-    try { await Notification.requestPermission(); } catch { /* ignore */ }
-    syncNotify(); announce(Notification.permission === "granted" ? "ההתראות הופעלו" : "ההתראות לא הופעלו");
+    if (!canNotify) { notifyNote.textContent = MSG.none; announce(MSG.none, { error: true }); return; }
+    notifyBtn.setAttribute("aria-disabled", "true");
+    // old Safari takes a callback and returns nothing; the others return a promise: both end in the same state
+    await new Promise((done) => { try { const r = Notification.requestPermission(done); if (r && r.then) r.then(done, done); } catch { done(); } });
+    notifyBtn.removeAttribute("aria-disabled");
+    syncNotify(); sync();
+    const granted = Notification.permission === "granted";
+    announce(granted ? MSG.granted : Notification.permission === "denied" ? MSG.denied : "לא נבחר. אפשר ללחוץ שוב על \"הפעלת התראות\".", { error: !granted });
+    if (!granted && Notification.permission === "default") notifyNote.textContent = "לא נבחר. אפשר ללחוץ שוב על \"הפעלת התראות\".";
   });
-  syncNotify();
-  return { node, get count() { return items.length; }, start() {
+  syncNotify(); sync();
+  return { node, get count() { return items.length; }, setAway(h) { away = h; sync(); }, start() {
     poll(true);
     setInterval(() => { if (document.visibilityState === "visible") poll(false); }, 60000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(false); });

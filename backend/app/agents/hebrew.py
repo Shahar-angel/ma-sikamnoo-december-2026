@@ -3,6 +3,7 @@ Rule for all of them: what is not understood for certain comes back as None (the
 import re
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 # ---- tokens ----
 TOK = re.compile(r"[0-9]+(?:[.,:][0-9]+)*|[֐-׿]+(?:[\"״'׳][֐-׿]+)*|₪|[^\s\w]")
@@ -20,7 +21,8 @@ for _v, _ws in enumerate(["אחד אחת", "שניים שתיים שתים שנ�
 W.update({w: ("ten", 10) for w in "עשר עשרה עשרת".split()})
 W.update({w: ("t", v) for v, w in zip(range(20, 100, 10), "עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים".split())})
 W.update({"מאה": ("h", 100), "מאתיים": ("h", 200), "מאות": ("hm", 0), "אלף": ("k", 0), "אלפיים": ("k2", 0), "אלפים": ("km", 0)})
-DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שניים": 2, "שלוש": 3, "ארבע": 4, "חמש": 5, "שש": 6, "שבע": 7, "שמונה": 8, "תשע": 9}
+DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שתים": 2, "שניים": 2, "שנים": 2, "שלוש": 3, "שלושה": 3, "ארבע": 4, "ארבעה": 4, "חמש": 5, "חמישה": 5,
+               "שש": 6, "שישה": 6, "שבע": 7, "שבעה": 7, "שמונה": 8, "תשע": 9, "תשעה": 9}
 
 
 def norm(tok: str) -> str:
@@ -88,6 +90,11 @@ def amounts(toks: list[str]) -> list[dict]:
     return out
 
 
+def last_amount(toks: list[str]) -> Decimal | None:
+    """The LAST understood amount: after a self-correction ("מאה, לא רגע, מאה וחמישים") the value said last stands."""
+    return next((a["value"] for a in reversed(amounts(toks)) if a["value"] is not None), None)
+
+
 def vat(toks: list[str]) -> str | None:
     """"add" (ועוד/פלוס/בתוספת מע"מ), "none" (בלי/ללא/פטור), "included" (כולל מע"מ), or None when VAT is not mentioned."""
     for i, t in enumerate(toks):
@@ -114,33 +121,25 @@ def phone_from_speech(toks: list[str]) -> str | None:
                 j += 1
             if re.fullmatch(r"0[0-9]{8,9}", run):
                 cut = 3 if run.startswith("05") or len(run) == 10 else 2
-                best = best or f"{run[:cut]}-{run[cut:]}"
+                best = f"{run[:cut]}-{run[cut:]}"  # the LAST complete number wins ("0501234567 לא רגע 0521234567"; wiki/decisions 2026-12-06)
             i = j
         else:
             i += 1
     return best
 
 
-# ---- Israel time (same rule as services/reminders.py local_text, kept here because the agents import nothing from the app) ----
-def il_offset(utc: datetime) -> int:
-    d = utc.astimezone(timezone.utc)
-    last_sunday = lambda m: date(d.year, m, 31) - timedelta(days=(date(d.year, m, 31).weekday() + 1) % 7)
-    start = datetime.combine(last_sunday(3) - timedelta(days=2), time(0, 0), timezone.utc)
-    end = datetime.combine(last_sunday(10), time(0, 0), timezone.utc) - timedelta(hours=1)
-    return 3 if start <= d < end else 2
+# ---- Israel time: the one place that knows the zone (tzdata is in requirements: Windows and slim images have no system zone files) ----
+IL = ZoneInfo("Asia/Jerusalem")
 
 
 def to_local(utc: datetime) -> datetime:
-    return (utc.astimezone(timezone.utc) + timedelta(hours=il_offset(utc))).replace(tzinfo=None)
+    return utc.astimezone(IL).replace(tzinfo=None)
 
 
 def from_local(local: datetime) -> datetime | None:
-    """Israel wall time -> UTC; None for a time that does not exist (the hour that is skipped when the clocks go forward)."""
-    for off in (3, 2):
-        utc = (local - timedelta(hours=off)).replace(tzinfo=timezone.utc)
-        if il_offset(utc) == off:
-            return utc
-    return None
+    """Israel wall time -> UTC; None for a time that does not exist (the hour that is skipped when the clocks go forward). The repeated hour in autumn is the first (summer) one."""
+    utc = local.replace(tzinfo=IL, fold=0).astimezone(timezone.utc)
+    return utc if to_local(utc) == local else None
 
 
 # ---- times ----
@@ -161,13 +160,16 @@ def _hour_run(toks: list[str], i: int, first: str) -> tuple[int | None, int]:
     return number(words), j
 
 
-def find_time(toks: list[str]) -> tuple[int, int] | str | None:
-    """None: no time in the text. A question string: there is one but it is not clear. Else (hour, minute) on a 24h clock."""
+def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int, int] | str | None:
+    """None: no time in the text. A question string: there is one but it is not clear. Else (hour, minute) on a 24h clock.
+    `skip`: token indexes that are a date ("ב-20 בדצמבר", "בעשרים לחודש"): the day number is never an hour."""
     pm = any(t in ("בערב", 'אחה"צ') for t in toks) or ("אחר" in toks and "הצהריים" in toks)
     am = "בבוקר" in toks
     for i, t in enumerate(toks):
         h = m = None
         j = i + 1
+        if i in skip:
+            continue
         if re.fullmatch(r"[0-9]{1,2}:[0-9]{2}", t):
             h, m = map(int, t.split(":"))
             clock = True
@@ -218,26 +220,104 @@ def find_time(toks: list[str]) -> tuple[int, int] | str | None:
     return None
 
 
-def find_day(toks: list[str], local_now: datetime) -> int | None:
-    """Days from today for מחר / מחרתיים / היום / "ביום חמישי" (the next such day, never today), else None."""
+MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8, "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
+LETTER_DAY = {"א": 6, "ב": 0, "ג": 1, "ד": 2, "ה": 3, "ו": 4}  # "יום ג'"
+BARE_DAY = {k: v for k, v in WEEKDAYS.items() if k != "שני"}  # "בשלישי"; "בשני" is also "ב" + the number two
+
+
+def _month(t: str) -> int | None:
+    return MONTHS.get(t) or (MONTHS.get(t[1:]) if t[:1] in "בל" else None)
+
+
+def _day_number(toks: list[str], i: int) -> tuple[int, int] | None:
+    """A day of the month at toks[i] ("20", "ב-20", "ה-20", "בעשרים", "העשרים ושניים") -> (value 1..31, next index), else None."""
+    if toks[i] in ("ב", "ה", "ל") and i + 1 < len(toks):
+        i += 2 if toks[i + 1] == "-" else 1
+    if i >= len(toks):
+        return None
+    if toks[i].isascii() and toks[i].isdigit():
+        return (int(toks[i]), i + 1) if 1 <= int(toks[i]) <= 31 else None
+    words, j = [], i
+    while j < len(toks) and (norm(toks[j]) in W or (j == i and toks[j][:1] in "בהל" and toks[j][1:] in W)):
+        words.append(norm(toks[j])[1:] if j == i and toks[j][:1] in "בהל" and toks[j] not in W else norm(toks[j]))
+        j += 1
+    while words and not 1 <= (number(words) or 0) <= 31:
+        words.pop(); j -= 1
+    return (number(words), j) if words else None
+
+
+def find_date(toks: list[str], local_now: datetime) -> tuple[date | None, set[int]]:
+    """The calendar day said in the text and the token indexes it uses. Understood: מחר / מחרתיים / היום, "עוד יומיים" / "בעוד 3 ימים" / "בעוד שבוע",
+    "ביום שלישי" / "יום ג'" / "בשלישי" (the next such day, never today), "20.12" / "20/12", "20 בדצמבר" / "בעשרים בדצמבר" / "ה-20 לדצמבר" and
+    "ב-20 לחודש" (the coming 20th). A date that does not exist (31 בנובמבר) is not a date. Nothing is guessed: (None, set())."""
+    today = local_now.date()
     for i, t in enumerate(toks):
-        if t == "מחרתיים":
-            return 2
-        if t == "מחר":
-            return 1
-        if t == "היום":
-            return 0
-        if t in ("יום", "ביום") and i + 1 < len(toks) and toks[i + 1] in WEEKDAYS:
-            return (WEEKDAYS[toks[i + 1]] - local_now.weekday()) % 7 or 7
-    return None
+        if t in ("מחרתיים", "מחר", "היום"):
+            return today + timedelta(days=2 if t == "מחרתיים" else 1 if t == "מחר" else 0), {i}
+        if t in ("יום", "ביום") and i + 1 < len(toks):
+            n = toks[i + 1]
+            letter = n in LETTER_DAY
+            wd = WEEKDAYS.get(n) if n in WEEKDAYS else LETTER_DAY[n] if letter else None
+            if wd is not None:
+                return today + timedelta(days=(wd - today.weekday()) % 7 or 7), set(range(i, i + (3 if toks[i + 2:i + 3] in (["'"], ["׳"]) else 2) if letter else i + 2))
+        if t.startswith("ב") and t[1:] in BARE_DAY:
+            return today + timedelta(days=(BARE_DAY[t[1:]] - today.weekday()) % 7 or 7), {i}
+        if t in ("עוד", "בעוד") and i + 1 < len(toks):
+            n = toks[i + 1]
+            if n in ("יומיים", "שבוע", "שבועיים"):
+                return today + timedelta(days={"יומיים": 2, "שבוע": 7, "שבועיים": 14}[n]), {i, i + 1}
+            r = _day_number(toks, i + 1) if toks[i + 1] not in ("ב", "ה", "ל") else None
+            if r and r[1] < len(toks) and toks[r[1]] == "ימים":
+                return today + timedelta(days=r[0]), set(range(i, r[1] + 1))
+        joined, width = t, 1
+        if t.isdigit() and toks[i + 1:i + 3] and toks[i + 1] == "/" and toks[i + 2].isdigit():  # "20/12" arrives as three tokens
+            joined, width = f"{t}.{toks[i + 2]}", 3
+            if toks[i + 3:i + 5] and toks[i + 3] == "/" and toks[i + 4].isdigit():
+                joined, width = f"{joined}.{toks[i + 4]}", 5
+        m = re.fullmatch(r"([0-9]{1,2})[./]([0-9]{1,2})(?:[./]([0-9]{2,4}))?", joined)
+        if m and 1 <= int(m[1]) <= 31 and 1 <= int(m[2]) <= 12:
+            y = int(m[3]) + (2000 if len(m[3]) <= 2 else 0) if m[3] else None
+            return _calendar(int(m[1]), int(m[2]), y, today), set(range(i, i + width))
+        r = _day_number(toks, i) if i == 0 or toks[i - 1] not in ("ב", "ה", "ל", "-") else None
+        if r and r[1] < len(toks):
+            d, k = r
+            mo = _month(toks[k])
+            if mo:
+                y = int(toks[k + 1]) if k + 1 < len(toks) and re.fullmatch(r"20[0-9]{2}", toks[k + 1]) else None
+                return _calendar(d, mo, y, today), set(range(i, k + 1 + (y is not None)))
+            if toks[k] in ("לחודש", "בחודש"):
+                for add in (0, 1, 2):  # this month if the day is still ahead, else the next month that has such a day
+                    yy, mm = divmod(today.year * 12 + today.month - 1 + add, 12)
+                    try:
+                        c = date(yy, mm + 1, d)
+                    except ValueError:
+                        continue
+                    if c >= today:
+                        return c, set(range(i, k + 1))
+    return None, set()
+
+
+def _calendar(d: int, mo: int, y: int | None, today: date) -> date | None:
+    try:
+        c = date(y or today.year, mo, d)
+        return date(today.year + 1, mo, d) if y is None and c < today else c
+    except ValueError:
+        return None
+
+
+def find_day(toks: list[str], local_now: datetime) -> int | None:
+    """Days from today for the day said (see find_date), else None."""
+    d, _ = find_date(toks, local_now)
+    return None if d is None else (d - local_now.date()).days
 
 
 def parse_when(text: str, now: datetime) -> tuple[datetime | None, str | None]:
     """(UTC datetime, None), (None, ONE question) when something is missing or unclear, or (None, None) when the text names no moment."""
     toks = tokens(text)
     local_now = to_local(now)
-    day = find_day(toks, local_now)
-    at = find_time(toks)
+    d, used = find_date(toks, local_now)
+    day = None if d is None else (d - local_now.date()).days
+    at = find_time(toks, used)
     if isinstance(at, str):
         return None, at
     if day is None and at is None:
@@ -375,3 +455,17 @@ def term_variants(t: str) -> list[str]:
     if len(t) >= 5 and t[:2] in ("מה", "בה", "לה", "וה", "שה"):
         v.append(t[2:])
     return v
+
+
+# ---- a person said in one breath: "דנה לוי 052-1234567" ----
+PERSON_FILLER = {"שם", "השם", "שמי", "שמה", "שמו", "הוא", "היא", "טלפון", "הטלפון", "נייד", "מספר", "איש", "הקשר", "קשר", "נגישות", "לנגישות", "קוראים", "לי", "לה", "לו", "אני",
+                 "ו", "של", "ה", "הנייד", "פלאפון", "סלולרי", "טל", "שלום", "היי", "הלו", "בוקר", "טוב", "רק"}
+
+
+def person_from_speech(text: str) -> tuple[str | None, str | None]:
+    """(name, phone) from a short sentence. The phone is the run of digits (written or said); the name is the words that are left, without the label words. None = not said."""
+    toks = tokens(text)
+    phone = phone_from_speech(toks)
+    words = [t for t in toks if not (t in DIGIT_WORDS or t[0].isdigit() or t in PERSON_FILLER or not any(c.isalpha() for c in t))]
+    name = " ".join(words[:4]).strip()
+    return (name[:120] or None), phone

@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, setError, showErrors, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
+import { micFor } from "./openform.js";
 import { boot, WO_STATUS, bdi, guard, q } from "./ui.js";
 
 if (boot("customers")) init();
@@ -10,7 +11,7 @@ function init() {
   const content = $("#content");
   const input = el("input", { id: "q", name: "q", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "q-hint q-err" });
   const form = el("form", { class: "form", role: "search", novalidate: true, method: "post" },
-    el("div", { class: "field" }, el("label", { for: "q" }, "חיפוש לקוח"), el("span", { class: "hint", id: "q-hint" }, "שם, טלפון או כתובת"), input, el("span", { class: "error", id: "q-err" })),
+    el("div", { class: "field" }, el("label", { for: "q" }, "חיפוש לקוח"), el("span", { class: "hint", id: "q-hint" }, "שם, טלפון או כתובת"), input, micFor(input, "חיפוש לקוח", "text"), el("span", { class: "error", id: "q-err" })),
     el("button", { type: "submit", class: "btn primary block" }, "חיפוש"));
   const results = el("div", { id: "results", tabindex: "-1" });
   content.replaceChildren(form, results);
