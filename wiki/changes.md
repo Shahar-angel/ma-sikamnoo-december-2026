@@ -1184,6 +1184,8 @@
 - נוסף: ` demo/package.json `
 - נוסף: ` demo/test.mjs `
 - עודכן: ` docs/DEPLOYMENT.md `
+## [2026-12-14 23:14] readme-demo-main
+- עודכן: ` README.md `
 - נוסף: ` docs/images/demo-ai-card.png `
 - נוסף: ` docs/images/demo-customer-card.png `
 - נוסף: ` docs/images/demo-final-bill.png `
@@ -1271,3 +1273,17 @@
 - עודכן: ` README.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-14 23:45] readme-refresh-main
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` .githooks/update-readme.test.mjs `
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-14 23:45] readme-refresh-main
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-16 17:41] sync-main
+- עודכן: ` wiki/log.md `
