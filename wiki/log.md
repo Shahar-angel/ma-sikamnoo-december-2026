@@ -498,3 +498,8 @@ Sonnet ביצע:
 - שורש באג התאריך: `when_parts`/`parse_when` זיהו תאריך רק בצורות מספריות ובמילים מחר/מחרתיים/היום/"יום X", ולכן "ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים" נתנו תאריך ריק; ובנוסף `find_time` קרא את מספר היום ב"ב-20 בדצמבר בעשר" כשעה 20:00. תוקן פעם אחת בקוד המשותף (`agents/hebrew.py: find_date`, `find_time(skip)`), ובנתיב המודל נוסף `fill_when` כרשת ביטחון כשהמודל מחזיר מועד ריק.
 - קבצים עיקריים: `backend/app/agents/{hebrew,opening,extract}.py`, `api/{ai,profile}.py`, `schemas/{base,profile,ai}.py`, `services/{portal,stt}.py`, `frontend/js/{profile,profilefields,voice,openform,visit,jobview,portal,home,messages,jobactions,stageview}.js`, `frontend/pages/profile.html`, `demo/mock.js`.
 - בדיקות: בקאנד 1299 עברו, 1 דולג, 0 נכשלו (pytest מלא). מסד נתונים (`supabase/tests`): 101 מתוך 102, נכשלה רק G-17 בגלל CRLF של מיגרציות ישנות בעותק Windows (המיגרציה החדשה נקייה). E2E בדפדפן: כל הצעדים עברו, כולל axe על כל המסכים (נמצאה והתוקנה הפרת תווית על מיקרופון הפרופיל). דמו: 17 מתוך 17 צעדים, axe 0. בדיקות פרונט: route, stage, messages, labels ו-owner-final עברו. `npm run a11y` על status ו-guide: 0 הפרות. פתוח: החלת המיגרציה על DEV/PROD (אצל הבעלים), התראות דחיפה אמיתיות, סוכן קולי מדבר.
+
+## [2026-12-16] build | סקירת אבטחה, README ומיזוג
+- סקירה עצמאית: אין ממצא חמור או בינוני, ויש 4 נמוכים ([[security]]).
+- README: נוספו סעיף "המערכת החיה בענן" ורשימת יכולות; Railway dev מסומן בתרשים כקיים.
+- הבא: מיזוג ל-dev, מיגרציה ל-DEV, פריסה ל-Railway dev, איפוס DEV, ו-PR ל-main.

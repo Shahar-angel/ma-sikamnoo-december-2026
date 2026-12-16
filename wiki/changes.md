@@ -1266,3 +1266,8 @@
 - עודכן: ` frontend/tests/package.json `
 - נוסף: ` supabase/migrations/20261216090000_profile_website_email.sql `
 - ועוד 6
+
+## [2026-12-16 17:27] feature/owner-final
+- עודכן: ` README.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
