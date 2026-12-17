@@ -19,5 +19,8 @@
 ## 13.12.2026 (לא הוחל)
 - `usage_counters` ו-`usage_hit`; `terms_acceptances` ו-`accept_terms`; `anonymise_customer` (מנקה פרטי לקוח, לא נוגע באישורים וסכומים) ועמודת `attachments.purged_at`.
 
+## 17.12.2026 (לא הוחל) – סבב השלמה
+- `20261217090000_completion_round.sql`: (א) check האתר ב-`profiles.website` נכתב מחדש ליניארית (אותו כלל, תווית ריקה נדחית); (ב) אינדקס `work_events_customer_news_idx` על `(owner_id, created_at desc) where created_by is null`, שמשרת את `/customer-news` (אירועים של לקוחות, החדש קודם) בלי למיין את כל ההיסטוריה; (ג) `claim_reminders` מחזירה גם `professional_name`, כדי שהתזכורת ללקוח תנקוב בבעל המקצוע וגם בעסק (הפונקציה נמחקת ונוצרת מחדש עם אותו גוף ואותן הרשאות). LF בלבד.
+
 ## 16.12.2026 (לא הוחל)
 - `profiles.website` (http/https עם דומיין, עד 200 תווים) ו-`profiles.owner_email` (אנגלית בלבד, עד 254), nullable עם check; הרשאת insert/update ברמת עמודה למשתמש מחובר. RLS ללא שינוי. קובץ: `20261216090000_profile_website_email.sql` (LF בלבד).

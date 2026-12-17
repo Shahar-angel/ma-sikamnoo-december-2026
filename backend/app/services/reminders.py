@@ -67,8 +67,9 @@ def build_text(row: dict) -> str:
             text = f"{kind} שנקבע ל-{at} בוטל."
         else:
             raise ValueError("kind")
-        # the professional's name and phone wrap every customer message; the DB row carries only the business (its name when there is none)
-        text = opening(cust or "לקוח", clean(row.get("professional_name")) or biz, biz if row.get("professional_name") else "") + " " + text
+        # the professional's name and phone wrap every customer message;
+        pro = clean(row.get("professional_name"))  # the professional's own name, and the business when it is another name (a professional without a business: the business column holds his name)
+        text = opening(cust or "לקוח", pro or biz, biz if pro and biz != pro else "") + " " + text
         tail = f"\nטלפון: {phone}" if phone else ""
         return (PREFIX + text)[:SMS_MAX - len(tail)] + tail
     else:

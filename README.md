@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-681-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-696-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -22,7 +22,7 @@
 **Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-16 · גרסת האפליקציה בדמו: `16bfba7`
+עודכן לאחרונה: 2026-12-17 · גרסת האפליקציה בדמו: `f5da17c`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -271,26 +271,26 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 <!-- AUTO:numbers -->
 | מדד | כמות |
 |---|---|
-| קבצי migration | 20 |
+| קבצי migration | 21 |
 | טבלאות במסד | 25 |
 | נקודות קצה ב-API | 80 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 579 |
-| בדיקות מסד נתונים | 102 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 592 |
+| בדיקות מסד נתונים | 104 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-17` סבב השלמה (\`feature/completion\`)
 - `2026-12-16` הבעלים אישר את הגרסה במלואה
 - `2026-12-16` שחרור ל-main: תיקוני Grok, דמו וסבב הסיום
 - `2026-12-14` README נקי לתיק עבודות גם ב-main
 - `2026-12-14` README עם הדמו לתיק עבודות גם ב-main
 - `2026-12-16` סקירת אבטחה, README ומיזוג
-- `2026-12-16` סבב סיום לבעל המוצר (ענף feature/owner-final)
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-16
+2026-12-17
 <!-- /AUTO:updated -->
 
 ## ענפים

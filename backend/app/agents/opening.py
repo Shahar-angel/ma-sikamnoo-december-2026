@@ -137,7 +137,8 @@ def parse(text: str, now: datetime | None) -> dict:
 
     # ---- phone: written, or a run of digits (spoken or not) that starts with "אפס" / 0, consumed even when partial ----
     phone = None
-    m = PHONE.search(text)
+    ms = list(PHONE.finditer(text))
+    m = ms[-1] if ms else None  # a correction ("לא רגע ...") is the last number said
     phone = (m.group(0) if " " not in m.group(0) and m.group(0).count("-") < 2 else H.phone_from_speech(re.sub(r"[ -]", " ", m.group(0)).split())) if m else None
     phone = phone or H.phone_from_speech(flat_vat)
     for li, ts in enumerate(T):
@@ -394,7 +395,7 @@ def parse(text: str, now: datetime | None) -> dict:
         ts, k = T[0], 0
         while k < len(ts) and k < 3 and k not in used[0] and okname(ts[k]):
             k += 1
-        if k >= 2 or (k == 1 and (k >= len(ts) or k in used[0])):
+        if k >= 2 or (k == 1 and (k >= len(ts) or k in used[0] or ts[1] in FIXTURES or ts[1] in LABOUR or has_problem(ts[1])) and ts[0][1:] not in FIXTURES | PROBLEM | LABOUR):  # "גילי ברז": a name, then the item
             name = " ".join(ts[:k]); mark(0, 0, k)
     if name is None:
         for li, ts in enumerate(T):

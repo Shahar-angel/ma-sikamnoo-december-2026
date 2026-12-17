@@ -19,7 +19,7 @@ class Settings:
     request_timeout: float = 10.0
     max_upload_bytes: int = 25 * 1024 * 1024  # same as the bucket's limit; tests lower it
     ai_engine: str = "mock"
-    openai_model: str = "gpt-5-mini"  # OPENAI_MODEL: a model name, any
+    openai_model: str = "gpt-6.1-terra"  # OPENAI_MODEL: a model name, any
     openai_stt_model: str = "gpt-4o-mini-transcribe"  # OPENAI_STT_MODEL (short fields)
     openai_stt_model_long: str = "gpt-4o-transcribe"  # OPENAI_STT_MODEL_LONG (the opening and the visit notes)
     openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
@@ -88,7 +88,7 @@ class Settings:
         if base and (pu.scheme not in ("http", "https") or not pu.hostname or pu.fragment or pu.query
                      or (pu.scheme == "http" and pu.hostname not in ("localhost", "127.0.0.1"))):
             raise RuntimeError("PORTAL_BASE_URL must be https (http only for localhost)")
-        openai_model = opt("OPENAI_MODEL", "gpt-5-mini")
+        openai_model = opt("OPENAI_MODEL", "gpt-6.1-terra")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", openai_model):
             raise RuntimeError("OPENAI_MODEL is not a valid model name")
         stt_model = opt("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")

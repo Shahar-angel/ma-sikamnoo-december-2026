@@ -1,5 +1,5 @@
 // Pure helpers of the profile fields (no page, no network): the website address and the e-mail address. The server applies the same rules again.
-const URL_RE = /^https?:\/\/[^\s<>"/?#:@]+\.[^\s<>"/?#:@]+(:[0-9]{1,5})?([/?#][^\s<>"]*)?$/;
+const URL_RE = /^https?:\/\/[^\s<>"/?#:@.]+(\.[^\s<>"/?#:@.]+)+(:[0-9]{1,5})?([/?#][^\s<>"]*)?$/;
 const EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
 
 // "example.co.il" -> "https://example.co.il"; "" -> null (no website); anything that is not an http(s) address with a dotted host -> undefined (an error)
