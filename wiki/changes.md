@@ -1343,3 +1343,10 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - ועוד 1
+
+## [2026-12-17 09:57] feature/completion
+- עודכן: ` .github/workflows/demo.yml `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/test_group_model.py `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

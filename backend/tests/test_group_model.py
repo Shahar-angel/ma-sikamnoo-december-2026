@@ -54,6 +54,16 @@ def test_a_phone_that_was_never_said_is_dropped(client):
     assert ft(client, "profile", "קוראים לי יוסי כהן") == {"full_name": "יוסי כהן"}
 
 
+def test_a_partial_number_is_never_completed_by_the_model(client):
+    use(client, Fake({"full_name": "יוסי כהן", "business_name": None, "phone": "0521234567"}))  # the model completed "052 123"
+    assert ft(client, "profile", "יוסי כהן 052 123") == {"full_name": "יוסי כהן"}
+
+
+def test_a_name_must_be_whole_words_that_were_said(client):
+    use(client, Fake({"full_name": "ה כהן", "business_name": None, "phone": None}))  # "ה" is inside other words, never said alone
+    assert ft(client, "profile", "קוראים לי יוסי כהן") == {"full_name": "יוסי כהן"}
+
+
 def test_the_last_complete_number_wins_and_digits_come_from_the_rules(client):
     use(client, Fake({"full_name": "דנה", "business_name": None, "phone": "0501234567"}))  # the model took the first number
     assert ft(client, "profile", "דנה 0501234567 לא רגע 0521234567")["phone"] == "052-1234567"

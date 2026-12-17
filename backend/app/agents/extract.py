@@ -106,14 +106,14 @@ def build_group(kind: str, raw, text: str, rules_phone: str | None) -> dict | No
     if not isinstance(raw, dict):
         return None
     keys = ("full_name", "business_name") if kind == "profile" else ("name",)
-    out = {}
+    out, said = {}, set(H.tokens(text))
     for k in keys:
         v = _s(raw.get(k), 120)
-        if v and all(w in text for w in v.split()):  # every word of a name or a business was said: never invented
+        if v and set(H.tokens(v)) <= said:  # every word of a name or a business was said, as a whole word: never invented
             out[k] = v
         elif v:
             return None
-    ph = rules_phone or (phone(raw.get("phone")) if any(t in H.DIGIT_WORDS or t[0].isdigit() for t in H.tokens(text)) else None)  # whole digits come from the rules' own reading: the model is never the source of a digit
+    ph = rules_phone  # the digits come only from the rules' own reading of the text: the model is never the source of a digit
     if ph:
         out["phone"] = ph
     return out or None
