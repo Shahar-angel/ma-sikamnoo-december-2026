@@ -14,6 +14,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.services.quota import daily_quota
 from app.models.ai import AiStatus, AiTask
 from app.agents import hebrew as H, opening as O
+from app.agents.extract import phone as ph
 from app.agents.mock import MockEngine
 from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ItemsVoiceIn, ProposeIn, TaskOut, VoiceIn
 from app.services import ai_voice as voice, audit, ai, files, stt
@@ -83,12 +84,14 @@ def group_fields(kind: str, text: str) -> dict[str, str]:
         got["full_name"] = name  # only a name, said without "קוראים לי"
     if "phone" not in got and phone:
         got["phone"] = phone
+    if got.get("phone"):
+        got["phone"] = ph(got["phone"]) or got["phone"]  # 0521234567 -> 052-1234567
     return got
 
 
 @router.post("/ai/field-text", response_model=FieldTextOut, dependencies=[Depends(field_text_limit)])
-async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
-    """One re-recorded card field: "אפס חמש ארבע..." -> 054-..., "מאה וחמישים" -> 150. Not understood: the text as said. Nothing stored, no model."""
+async def field_text(body: FieldTextIn, request: Request, user: AuthUser = Depends(current_user)):
+    """One re-recorded card field: "אפס חמש ארבע..." -> 054-..., "מאה וחמישים" -> 150. Not understood: the text as said. Nothing stored. No model, except the profile and person groups."""
     toks = H.tokens(body.text)
     if body.kind == "phone":
         return {"value": H.phone_from_speech(toks) or body.text}
@@ -98,7 +101,16 @@ async def field_text(body: FieldTextIn, user: AuthUser = Depends(current_user)):
     if body.kind == "email":  # English only: "shahar at gmail dot com" -> shahar@gmail.com; anything else is "" (the field is not filled)
         return {"value": email_en(body.text) or ""}
     if body.kind in ("profile", "person"):
-        return {"value": body.text, "fields": group_fields(body.kind, body.text)}
+        got = None
+        eng = request.app.state.engine
+        if getattr(eng, "enabled", False):  # the model reads the messy sentence; it counts under the daily AI quota; no quota, a failure or an invalid answer: the rules
+            try:
+                await daily_quota(request, f"ai:{user.id}", AI_USER_DAILY)
+                await daily_quota(request, "ai:all", AI_GLOBAL_DAILY)
+                got = await eng.group(body.kind, body.text)
+            except AppError:
+                got = None
+        return {"value": body.text, "fields": got if got is not None else group_fields(body.kind, body.text)}
     if body.kind == "datetime":
         d, t = O.when_parts(body.text, voice.now())
         return {"value": body.text, "date": d, "time": t}

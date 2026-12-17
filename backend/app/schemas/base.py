@@ -38,7 +38,7 @@ Email = Annotated[str, StringConstraints(strip_whitespace=True, max_length=254, 
                   AfterValidator(_check(_LINE_BAD))]
 EmailEn = Annotated[Email, AfterValidator(_ascii)]  # the profile's own addresses: Latin only (a customer's address stays as typed)
 
-_URL = re.compile(r"^https?://[^\s<>\"/?#:@]+\.[^\s<>\"/?#:@]+(:[0-9]{1,5})?([/?#][^\s<>\"]*)?$")  # the same rule as the profiles check constraint
+_URL = re.compile(r"^https?://[^\s<>\"/?#:@.]+(\.[^\s<>\"/?#:@.]+)+(:[0-9]{1,5})?([/?#][^\s<>\"]*)?$")  # the same rule as the profiles check constraint
 
 
 def _url(v):

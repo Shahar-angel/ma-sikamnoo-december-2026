@@ -62,10 +62,13 @@ def test_request_settings_follow_the_spec():
     sys_ = c.get("system") or c.get("instructions")
     assert sys_.index("Never invent") < sys_.index("2026-12-05 12:30")
     fmt = c["text"]["format"]
-    assert c["model"] == "gpt-5-mini" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "minimal"}
+    assert c["model"] == "gpt-6.1-terra" and c["max_output_tokens"] <= 2000 and fmt["type"] == "json_schema" and fmt["strict"] is True and c["reasoning"] == {"effort": "none"}
     g = Fake(GOOD)
     run(g, model="gpt-4.1-nano")
     assert "reasoning" not in g.calls[0]  # a non-reasoning model takes no effort
+    h = Fake(GOOD)
+    run(h, model="gpt-5-mini")
+    assert h.calls[0]["reasoning"] == {"effort": "minimal"}  # an old override keeps working
 
 
 def test_no_key_uses_the_rules_and_flags_it():
@@ -148,7 +151,7 @@ def test_engine_selection_and_settings(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
     monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "p")
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
-    assert Settings.from_env().openai_model == "gpt-5-mini"
+    assert Settings.from_env().openai_model == "gpt-6.1-terra"
     monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1-nano")
     assert Settings.from_env().openai_model == "gpt-4.1-nano"
     monkeypatch.setenv("OPENAI_MODEL", "x y")

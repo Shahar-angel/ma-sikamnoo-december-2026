@@ -384,6 +384,17 @@ test('meta: authenticated has no write privilege on protected columns', async ()
   assert.deepEqual(rows.filter(r => r.t === 'work_events' && r.p === 'UPDATE'), [])
 })
 
+test('profile website: http(s) with a dotted host, at most 200 characters (a linear pattern, 20261217090000)', async () => {
+  for (const ok of ['https://example.co.il', 'http://a.b.c.co:8080/x?y=1#z']) await pro(B, `update profiles set website=$2 where id=$1`, [B, ok])
+  for (const bad of ['javascript:alert(1)', 'https://a b.co', 'https://nodot', 'https://a..co', 'https://.a.co', 'https://x.co/<b>', 'https://a.co/' + 'x'.repeat(200)]) await denied(pro(B, `update profiles set website=$2 where id=$1`, [B, bad]), /check constraint/)
+  await pro(B, `update profiles set website=null where id=$1`, [B])
+})
+
+test('the customer-news index exists (work_events: owner, newest first, customer-made only)', async () => {
+  const [r] = (await db.query(`select indexdef from pg_indexes where indexname='work_events_customer_news_idx'`)).rows
+  assert.match(r.indexdef, /\(owner_id, created_at DESC\) WHERE \(created_by IS NULL\)/)
+})
+
 test('profile vat_mode: default add, only add/exempt, the owner can change it', async () => {
   assert.equal((await pro(B, 'select vat_mode from profiles where id=$1', [B]))[0].vat_mode, 'add')
   await denied(pro(B, `update profiles set vat_mode='other' where id=$1`, [B]), /check constraint/)
@@ -1357,7 +1368,8 @@ test('reminders: claim returns the data to send, only once; a missing e-mail ski
   const mine = first.filter(r => r.kind === 'changed')
   assert.equal(mine.length, 1) // the customer has no e-mail
   const [cu] = await q('select phone, full_name from customers where id=$1', [custA]) // earlier tests changed the seed data
-  const [pr] = await q('select phone, coalesce(business_name, full_name) b from profiles where id=$1', [A])
+  const [pr] = await q('select phone, full_name, coalesce(business_name, full_name) b from profiles where id=$1', [A])
+  assert.equal(mine[0].professional_name, pr.full_name) // the message names the professional as well as the business (20261217090000)
   assert.deepEqual([mine[0].audience, mine[0].channel, mine[0].appointment_kind, mine[0].appointment_status, mine[0].destination, mine[0].business_name,
     mine[0].professional_phone, mine[0].customer_name, mine[0].attempts],
     ['customer', 'sms', 'work', 'proposed', cu.phone, pr.b, pr.phone, cu.full_name, 1])

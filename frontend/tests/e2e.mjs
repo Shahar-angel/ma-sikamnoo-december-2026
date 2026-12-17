@@ -87,7 +87,10 @@ const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
 // G-20: a binding answer on the customer's page (approve an estimate, an addition or a permission; decline a visit) asks once more inside the page
 const answerYes = async (sel) => { await page.click(sel); await page.waitForSelector('[id^=cf-][id$=-yes]'); await page.click('[id^=cf-][id$=-yes]'); };
 const waitText = (sel, sub, ms = 8000) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub);
-const type = async (sel, v) => { await page.$eval(sel, (n) => { n.value = ''; }); if (v) await page.type(sel, v); };
+const type = async (sel, v) => { // the value must be there before anything reads it: a lost keystroke (slow CI, focus) is filled in directly
+  await page.$eval(sel, (n) => { n.value = ''; }); if (v) await page.type(sel, v);
+  if (await page.$eval(sel, (n) => n.value) !== v) await page.$eval(sel, (n, x) => { n.value = x; n.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+};
 const nav = (fn) => Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), fn()]);
 const path = () => new URL(page.url()).pathname;
 const ctl = async (what, v) => (await fetch(`${base}/_ctl/${what}/${v}`)).text();
@@ -131,6 +134,7 @@ await step('invite-only: no signup page; login says so; an invited account logs 
 await step('profile first login: welcome, validation, HTML kept as text, saves and goes home', async () => {
   await page.waitForSelector('#form:not([hidden])');
   has(await text('#status'), 'ברוכים הבאים', 'welcome'); await shot('profile-first');
+  eq(await page.$eval('#vat_add', (n) => n.checked), true, 'VAT default: add'); eq(await page.$eval('#vat_exempt', (n) => n.checked), false, 'exempt is not the default');
   await page.click('#submit'); eq(await text('#full_name-err'), 'יש להזין שם מלא', 'name required'); eq((await active()).id, 'full_name', 'focus');
   await type('#full_name', HTML_NAME); await type('#phone', 'abc'); await page.click('#submit');
   has(await text('#phone-err'), 'אינו תקין', 'phone'); eq((await active()).id, 'phone', 'focus');
@@ -655,6 +659,21 @@ await step('profile by voice: one microphone per group fills its fields (stay ed
   } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
+await step('VAT radios: "add" is the default, "exempt" is saved and shown again, the choice is kept apart from the other fields, and back to "add"', async () => {
+  const mode = () => apiGet('/profile').then((p) => p.vat_mode);
+  eq(await mode(), 'add', 'saved by the first login without a choice');
+  await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])');
+  eq(await page.$eval('#vat_add', (n) => n.checked), true, 'add shown'); eq(await page.$eval('#vat_exempt', (n) => n.checked), false, 'exempt not shown');
+  try {
+    await page.click('label[for=vat_exempt]'); eq(await page.$eval('#vat_add', (n) => n.checked), false, 'one radio at a time'); await page.click('#submit'); await waitText('#status', 'הפרטים נשמרו');
+    eq(await mode(), 'exempt', 'exempt saved');
+    await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); eq(await page.$eval('#vat_exempt', (n) => n.checked), true, 'exempt shown after a reload'); eq(await page.$eval('#vat_add', (n) => n.checked), false, 'add not shown');
+  } finally {
+    await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); await page.click('label[for=vat_add]'); await page.click('#submit'); await waitText('#status', 'הפרטים נשמרו');
+  }
+  eq(await mode(), 'add', 'back to add');
+});
+
 await step('brand: a link home on professional pages (name says so), not a link on the customer portal; profile menu opens, Escape and Tab close it', async () => {
   await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])');
   eq(await page.$eval('a.brand', (a) => a.getAttribute('aria-label')), 'מה סיכמנו – מסך הבית', 'brand name');
@@ -718,17 +737,25 @@ await step('voice: the shared recorder (press, press, "מתמללים"), text on
 });
 
 await step('the first recording of a tab shows a one-line notice about the outside service, with a link to the privacy page; later ones do not', async () => {
+  // every wait is on the state of THIS field's recorder (data-state), never on text that is in the page while hidden; the second click comes only when it is really recording
+  const box = '.field:has(#q) .mic-state', note = '.field:has(#q) .mic-notice';
+  const state = (st) => page.waitForFunction((b, x) => document.querySelector(b)?.dataset.state === x, { timeout: 8000 }, box, st).catch(async () => { throw new Error(`the recorder never reached "${st}" (it is ${await page.evaluate((b, m) => { const n = document.querySelector(b), x = document.querySelector(m); return JSON.stringify({ state: n?.dataset.state, msg: n?.querySelector('.mic-msg')?.textContent, busy: x?.getAttribute('aria-busy'), dis: x?.getAttribute('aria-disabled'), pressed: x?.getAttribute('aria-pressed'), alert: document.querySelector('#alert')?.textContent, status: document.querySelector('#status')?.textContent }); }, box, 'button[aria-label="הקלטה מחדש: חיפוש לקוח"]').catch(() => 'missing')})`); });
+  rules.once.clear();
   await page.evaluate(() => { localStorage.setItem('__rec', '1'); sessionStorage.removeItem('ms.micNotice'); });
   try {
     await go('/pages/customers.html'); await page.waitForSelector('#q');
+    // the fake recorder is installed by a script that reads localStorage when the document starts: without it the stub recognizer answers within 10 ms and "listening" is never seen
+    if (!(await page.evaluate(() => typeof MediaRecorder === 'function'))) { await go('/pages/customers.html'); await page.waitForSelector('#q'); }
+    eq(await page.evaluate(() => typeof MediaRecorder === 'function' && !!navigator.mediaDevices?.getUserMedia), true, 'the fake server recorder is on');
     const mic = 'button[aria-label="הקלטה מחדש: חיפוש לקוח"]';
+    await page.waitForSelector(mic);
     rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'משה' } });
-    await page.click(mic); await waitText('.mic-notice', 'נשלחת לתמלול בשירות חיצוני');
-    eq(await page.$eval('.mic-notice', (n) => n.hidden), false, 'visible while recording'); eq(await page.$eval('.mic-notice a', (n) => n.getAttribute('href')), '/pages/privacy.html', 'link');
-    await page.click(mic); await waitText('.mic-state', 'נקלט'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'gone after');
+    await page.click(mic); await state('listening');
+    eq(await page.$eval(note, (n) => n.hidden), false, 'visible while recording'); has(await text(note), 'נשלחת לתמלול בשירות חיצוני', 'notice text'); eq(await page.$eval(note + ' a', (n) => n.getAttribute('href')), '/pages/privacy.html', 'link');
+    await page.click(mic); await state('captured'); eq(await page.$eval(note, (n) => n.hidden), true, 'gone after');
     rules.once.set('POST /api/v1/ai/transcribe-audio', { status: 200, body: { text: 'דנה' } });
-    await page.click(mic); await waitText('.mic-state', 'מקשיב'); eq(await page.$eval('.mic-notice', (n) => n.hidden), true, 'not shown the second time'); await page.click(mic); await waitText('.mic-state', 'נקלט');
-  } finally { await page.evaluate(() => localStorage.removeItem('__rec')); }
+    await page.click(mic); await state('listening'); eq(await page.$eval(note, (n) => n.hidden), true, 'not shown the second time'); await page.click(mic); await state('captured');
+  } finally { rules.once.clear(); await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
 await step('microphones on the customers search box and on the profile groups (the same states); English e-mail words become an address', async () => {
@@ -770,9 +797,9 @@ await step('e-mail link: recovery -> "בחרו סיסמה חדשה", validation,
   await goFresh(`/pages/login.html#access_token=${tok}&refresh_token=r&type=recovery&token_type=bearer&expires_in=3600`);
   await page.waitForSelector('#reset:not([hidden])'); eq(await text('#h1'), 'בחרו סיסמה חדשה', 'h1'); eq((await active()).id, 'newpw', 'focus'); eq(new URL(page.url()).hash, '', 'hash removed');
   eq((await store()).includes(tok.slice(-30)), false, 'token not stored'); eq(await page.$eval('#form', (n) => n.hidden), true, 'login form hidden'); await shot('recovery');
-  await page.click('#reset-go'); has(await text('#newpw-err'), 'יש להזין סיסמה', 'empty');
-  await type('#newpw', 'short'); await page.click('#reset-go'); has(await text('#newpw-err'), 'לפחות 8 תווים', 'short');
-  await type('#newpw', 'brand-new-pass-2'); await type('#newpw2', 'different-pass-3'); await page.click('#reset-go'); has(await text('#newpw2-err'), 'אינן זהות', 'mismatch');
+  await page.click('#reset-go'); await waitText('#newpw-err', 'יש להזין סיסמה');
+  await type('#newpw', 'short'); await page.click('#reset-go'); await waitText('#newpw-err', 'לפחות 8 תווים');
+  await type('#newpw', 'brand-new-pass-2'); await type('#newpw2', 'different-pass-3'); await page.click('#reset-go'); await waitText('#newpw2-err', 'אינן זהות');
   await type('#newpw', 'old-password-1'); await type('#newpw2', 'old-password-1'); await page.click('#reset-go'); await waitText('#newpw-err', 'זהה לישנה');
   await type('#newpw', 'brand-new-pass-2'); await type('#newpw2', 'brand-new-pass-2'); await page.click('#reset-go'); await waitText('#status', 'הסיסמה עודכנה');
   await page.waitForSelector('#form:not([hidden])'); eq(await text('#h1'), 'כניסה', 'back to login');
@@ -818,6 +845,23 @@ await step('no horizontal scroll at 320 and no vertical scroll at 375x700 on the
     await go(p); await sleep(400); await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); const o = await overflow(); if (o.h > 0) throw new Error(`${p} 320 sideways ${o.h}`); await page.setViewport(PHONE);
   }
   for (const p of ['/pages/home.html']) { await go(p); await sleep(500); const o = await overflow(); if (o.v > 0) throw new Error(`${p} 375x700 scrolls by ${o.v}`); }
+});
+
+await step('profile page: no sideways scroll at 375 and 320 (a real phone viewport) with long unbroken values, with errors showing, with the recording notice and the dialog open', async () => {
+  const LONG = 'x'.repeat(190), BIG = (w) => ({ width: w, height: 700, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const wide = () => page.evaluate(() => [...document.querySelectorAll('body *')].filter((n) => { const r = n.getBoundingClientRect(); return r.width && (r.right > innerWidth + 0.5 || r.left < -0.5); }).slice(0, 4).map((n) => n.tagName + '#' + n.id + '.' + n.className).join(' | '));
+  const flat = async (what) => { for (const w of [375, 320]) { await page.setViewport(BIG(w)); await sleep(150); const o = await overflow(); if (o.h > 0) throw new Error(`profile ${what} at ${w}px scrolls sideways by ${o.h}: ${await wide()}`); } };
+  await page.evaluate(() => localStorage.setItem('__rec', '1'));
+  try {
+    await page.setViewport(BIG(375)); // a phone viewport; switching to it reloads the page once, so it is set before anything is typed
+    await go('/pages/profile.html'); await page.waitForSelector('#website');
+    await page.evaluate((L) => { sessionStorage.removeItem('ms.micNotice'); for (const [id, v] of Object.entries({ full_name: L, business_name: L, owner_email: L + '@' + L + '.com', website: 'https://' + L + '.co.il', a11y_contact_name: L, a11y_contact_email: L + '@x.co' })) { const n = document.getElementById(id); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, LONG);
+    await flat('long values');
+    await page.click('#submit'); await sleep(300); await flat('errors'); // the e-mails are longer than allowed, the phone is empty
+    await page.click('#biz-mic-field button'); await page.waitForFunction(() => document.querySelector('#biz-mic-field .mic-state')?.dataset.state === 'listening', { timeout: 8000 });
+    await flat('recording notice'); await page.click('#biz-mic-field button'); await page.waitForFunction(() => document.querySelector('#biz-mic-field .mic-state')?.dataset.state !== 'listening', { timeout: 8000 });
+    await page.click('#why'); await sleep(300); await flat('dialog'); await page.keyboard.press('Escape');
+  } finally { await page.setViewport(PHONE); await page.evaluate(() => localStorage.removeItem('__rec')); }
 });
 
 // ---------- round 2 fixes: the opening sentence, voice navigation, the card's whole job, the previous times, the job summary ----------

@@ -145,7 +145,7 @@
 
 ## פתיחה עם מודל שפה, אישור ביקור ודף הבית (סבב 3, 5.12.2026)
 
-- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-5-mini`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
+- `/ai/propose-work-order`: עם `AI_ENGINE=openai` ההצעה נבנית מפלט של OpenAI (`OPENAI_MODEL`, ברירת מחדל `gpt-6.1-terra`) ומאומתת בשרת (טלפון ישראלי, מועד עתידי עד שנתיים, סכומים כ-Decimal; מקורות `ai_extracted` / `ai_inference`). הצורה זהה ל-mock. `data.ai_fallback: true` = ההבנה החכמה לא הייתה זמינה (אין מפתח, שגיאה, timeout, סירוב, פלט לא תקין) והמפענח הכללי ענה; המסך מציג הודעה קצרה. הטקסט והמפתח לא נכנסים ללוגים.
 - `POST /ai/transcribe-audio` (multipart, שדה `file`; webm/ogg/mp4/m4a/wav, עד 4MB, 120 שניות) ← `{text}`. תמלול OpenAI (`gpt-4o-mini-transcribe`, עברית). דורש התחברות, באותה מגבלת קצב כמו שאר ה-AI. 503 `stt_unavailable` כשאין מפתח, 413, 415, 502 `stt_failed`. לא שומר ולא רושם את ההקלטה או הטקסט.
 - `POST /ai/propose-visit` `{text}` ← משימה `visit` (`task_type` חופשי: בלי מיגרציה): `data {query, kind: diagnosis|work, starts_at, local, candidates[], question}`. `confirm` (עם `customer_id` כשיש כמה) מחזיר `prefill {customer_id, kind, starts_at}` לנתיב `POST /work-orders/{id}/appointments` של העבודה הנוכחית. לא יוצר כלום.
 - `GET /customers`: כל פריט כולל `active_work_order {id, title, status, next_visit_at}` (העבודה החדשה שאינה סגורה; `next_visit_at` = הביקור העתידי הקרוב, ממתין או מאושר, או `null`); גם בחיפוש.
@@ -169,7 +169,7 @@
 ## עדכון 16.12.2026 (סבב סיום)
 
 - `PUT /profile` ו-`GET /profile`: שדות חדשים `website` (כתובת http או https בלבד, עד 200 תווים, "example.co.il" מתקבל ומקבל `https://`; `javascript:` ודומיו נדחים ב-422) ו-`owner_email` (אנגלית בלבד). בשניהם: מפתח שלא נשלח = ללא שינוי, `null` שנשלח = מחיקה. גם `a11y_contact_email` ו-`owner_email` נדחים ב-422 אם יש בהם תו שאינו ASCII.
-- `POST /ai/field-text`: `kind: email` מקבל אנגלית בלבד ("shahar at gmail dot com" ← `shahar@gmail.com`), וכל דבר אחר ← `value: ""` (השדה לא מתמלא). `kind: profile` (שם, שם עסק, טלפון) ו-`kind: person` (שם וטלפון) מחזירים `fields` עם החלקים שנאמרו בלבד. ללא מודל וללא שמירה.
+- `POST /ai/field-text`: `kind: email` מקבל אנגלית בלבד ("shahar at gmail dot com" ← `shahar@gmail.com`), וכל דבר אחר ← `value: ""` (השדה לא מתמלא). `kind: profile` (שם, שם עסק, טלפון) ו-`kind: person` (שם וטלפון) מחזירים `fields` עם החלקים שנאמרו בלבד. שתי הקבוצות נקראות בעזרת המודל (נספר במכסה היומית של ה-AI) ובכשל או במכסה גמורה בכללים; ללא שמירה. שאר ה-`kind` ללא מודל.
 - `POST /ai/transcribe-audio?lang=en`: תמלול באנגלית לשדה האימייל (ברירת מחדל `he`).
 - `kind: datetime` ב-`/ai/field-text` (ובפתיחה): התאריך מזוהה גם כ"ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים"; מספר היום בתאריך אינו נקרא יותר כשעה.
 - `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`, `other_time`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור, דחייה או מועד אחר) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
