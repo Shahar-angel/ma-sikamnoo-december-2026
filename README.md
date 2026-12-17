@@ -22,7 +22,7 @@
 **Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-17 · גרסת האפליקציה בדמו: `f5da17c`
+עודכן לאחרונה: 2026-12-17 · גרסת האפליקציה בדמו: `beb3634`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -281,12 +281,12 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-17` E2E ב-CI: זמני המתנה ארוכים פי 3
 - `2026-12-17` מדריך המשתמש אחרי סבב ההשלמה
 - `2026-12-17` סבב השלמה: סקירת אבטחה ותיקונים
 - `2026-12-17` סבב השלמה (\`feature/completion\`)
 - `2026-12-16` הבעלים אישר את הגרסה במלואה
 - `2026-12-16` שחרור ל-main: תיקוני Grok, דמו וסבב הסיום
-- `2026-12-14` README נקי לתיק עבודות גם ב-main
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

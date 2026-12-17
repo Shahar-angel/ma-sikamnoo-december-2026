@@ -1354,3 +1354,8 @@
 ## [2026-12-17 12:00] feature/guide-completion
 - עודכן: ` docs/guide.html `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-17 12:26] feature/ci-e2e-timeouts
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

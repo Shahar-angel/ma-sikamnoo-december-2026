@@ -68,6 +68,7 @@ jobs:
           PYTHON: python
           PYTHONUTF8: "1"
           A11Y_CHROME: /usr/bin/google-chrome
+          E2E_SLOW: "3"
 
   audit:
     runs-on: ubuntu-latest
