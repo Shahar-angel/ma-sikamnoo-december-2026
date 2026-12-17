@@ -1350,3 +1350,7 @@
 - עודכן: ` backend/tests/test_group_model.py `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-17 12:00] feature/guide-completion
+- עודכן: ` docs/guide.html `
+- עודכן: ` wiki/log.md `
