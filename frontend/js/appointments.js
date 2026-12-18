@@ -4,6 +4,7 @@ import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
 import { boot, APPT_KIND, APPT_STATUS, bdi, dayStart, fmtDT, guard, ilDate, ilInstant, newWindow, q } from "./ui.js";
+import { requestedBox } from "./reqtime.js";
 import { waUrl } from "./visit.js";
 
 const content = $("#content");
@@ -50,15 +51,18 @@ function rescheduleSheet(a, opener) {
     }
   };
   const quick = [["באיחור של רבע שעה", 15], ["באיחור של חצי שעה", 30], ["שעה אחרי", 60], ["מחר באותה שעה", 24 * 60]];
-  const box = el("div", { class: "form" });
+  const box = el("div", { class: "form" }), edit = el("div", { class: "form", id: "rs-edit" });
+  const ask = requestedBox(a, edit); // the customer asked for another time: shown first, accepted in one tap
   const when = el("input", { id: "when", name: "when", type: "datetime-local", "aria-describedby": "when-err" });
   const save = el("button", { type: "button", class: "btn secondary block" }, "שמירת המועד");
   const say = el("button", { type: "button", class: "btn secondary block" }, "לומר או להקליד במקום");
   const talkBox = el("div", {});
   const dlg = openSheet("שינוי מועד", box, opener);
   const buttons = quick.map(([t, min]) => { const b = el("button", { type: "button", class: "btn secondary block" }, t); b.addEventListener("click", () => apply(new Date(base + min * 60000).toISOString(), dlg)); return b; });
-  box.append(el("p", { class: "mut" }, `עכשיו: ${fmtDT(a.starts_at)}`), ...buttons,
+  edit.append(el("p", { class: "mut" }, `עכשיו: ${fmtDT(a.starts_at)}`), ...buttons,
     el("div", { class: "field" }, el("label", { for: "when" }, "מועד אחר"), when, el("span", { class: "error", id: "when-err" })), save, say, talkBox);
+  box.append(...(ask ? [ask.node] : []), edit);
+  if (ask) ask.accept.addEventListener("click", () => apply(a.requested_starts_at, dlg));
   save.addEventListener("click", () => {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(when.value);
     if (!m) { showErrors([when], [{ input: when, message: "יש לבחור תאריך ושעה" }]); return; }

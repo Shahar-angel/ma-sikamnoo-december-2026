@@ -13,7 +13,7 @@ from app.core.ratelimit import client_ip
 from app.models.records import AppointmentStatus as AS, EventType, Kind, SourceType, Status, Visibility
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import check_future
-from app.services import audit, ics
+from app.services import audit, ics, push
 from app.services.bill import build as build_bill, money as _money, opt as _opt
 from app.services.summary import summarize
 from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
@@ -303,6 +303,7 @@ async def decide(request, body) -> dict:
         "approval_type": body.type.value, "decision": body.decision.value,
         "customer_identity_reference": t["id"], "request_version": body.version,
         "snapshot": shown(v)})  # the database compares it with the locked rows (M1)
+    push.queue(request, t["owner_id"], t["work_order_id"], "approved" if body.decision.value == "approved" else "rejected")
     if not await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "decision",
                               {"type": body.type.value, "id": str(body.id), "decision": body.decision.value, "version": body.version}):
         log.error("decision recorded without audit entry")  # the decision stands; needs follow-up
@@ -333,6 +334,7 @@ async def feedback(request, text: str) -> dict:
     # the unique index work_events_one_feedback is the authority against two at once (23505, mapped to 409)
     await sv.insert("work_events", {"owner_id": t["owner_id"], "work_order_id": t["work_order_id"], "event_type": EventType.customer_communication.value,
                                     "description": FEEDBACK_PREFIX + text, "source_type": SourceType.original.value, "source_reference": FEEDBACK_REF})
+    push.queue(request, t["owner_id"], t["work_order_id"], "feedback")
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "feedback_sent", {"length": len(text)})
     return {"recorded": True}
 
@@ -375,6 +377,7 @@ async def update_question(request, update_id: UUID, question: str) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     if not await sv.update("customer_updates", {"id": eq(update_id), **_scope(t), "question": IS_NULL}, {"question": question, "question_at": now}):
         raise asked
+    push.queue(request, t["owner_id"], t["work_order_id"], "question")
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "update_question", {"id": str(update_id)})
     return {"id": str(update_id), "asked": True}
 
@@ -405,6 +408,7 @@ async def appointment_response(request, id: UUID, body) -> dict:
     rows = await sv.update("appointments", {"id": eq(id), **_scope(t), "version": eq(r["version"]), "status": eq(AS(r["status"]))}, patch)
     if not rows:
         raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו את הדף")
+    push.queue(request, t["owner_id"], t["work_order_id"], {"confirm": "confirm", "decline": "decline"}.get(body.response.value, "other_time"))
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "appointment_response",
                        {"id": str(id), "response": body.response.value, "from_version": r["version"], "version": rows[0]["version"]})
     return {"id": str(id), "status": rows[0]["status"], "version": rows[0]["version"], "recorded": True}

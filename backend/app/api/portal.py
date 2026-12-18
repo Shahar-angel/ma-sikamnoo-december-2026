@@ -2,7 +2,7 @@
 Cache-Control and Referrer-Policy are set for every /api/v1 response by the guard middleware."""
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 
 from app.api.deps import db, get_work_order
 from app.core.auth import AuthUser, current_user
@@ -13,7 +13,11 @@ from app.schemas.portal import DecisionIn, FeedbackIn, QuestionIn
 from app.services import portal
 from app.services.supabase import Supabase
 
-router = APIRouter(tags=["portal"])
+def attach_after(request: Request, bg: BackgroundTasks) -> None:
+    request.state.after = bg  # the services queue the professional's push here: it runs after the customer's answer is sent
+
+
+router = APIRouter(tags=["portal"], dependencies=[Depends(attach_after)])
 
 
 @router.post("/work-orders/{work_order_id}/portal-link", status_code=201)

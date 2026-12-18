@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 25) // round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 27) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -403,8 +403,8 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
-test('profile diagnosis_enabled: default true, boolean, the owner can switch it', async () => {
-  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
+test('profile diagnosis_enabled: default false (since 18.12), boolean, the owner can switch it', async () => {
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
   await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
   await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
   assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
@@ -2201,4 +2201,63 @@ test('G-03: only the service role marks an attachment purged', async () => {
   await denied(pro(A, `update attachments set purged_at = now() where id = $1`, [at]), /permission denied/)
   assert.equal((await svc(`update attachments set purged_at = now() where id = $1 returning id`, [at])).length, 1)
   await denied(db.query(`update attachments set purged_at = null where id = $1`, [at]), /only the purge job/) // not the table owner either
+})
+
+// ---- Owner notes 18.12.2026 ----
+test('owner notes: news_seen is the professional\'s own, only for an event of theirs, once per event', async () => {
+  const ev = (await svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type)
+    values ($1,$2,'customer_communication','שאלה','original') returning id`, [A, woA]))[0].id
+  const evB = (await svc(`insert into work_events (owner_id, work_order_id, event_type, description, source_type)
+    values ($1,$2,'customer_communication','שאלה','original') returning id`, [B, woB]))[0].id
+  await pro(A, `insert into news_seen (owner_id, event_id) values ($1,$2)`, [A, ev])
+  await denied(pro(A, `insert into news_seen (owner_id, event_id) values ($1,$2)`, [A, ev]), /duplicate key/) // once per event
+  await denied(pro(A, `insert into news_seen (owner_id, event_id) values ($1,$2)`, [A, evB]), /row-level security/) // another professional's event
+  await denied(pro(A, `insert into news_seen (owner_id, event_id) values ($1,$2)`, [B, ev]), /row-level security/) // for someone else
+  await denied(pro(A, `insert into news_seen (owner_id, event_id) values ($1,$2)`, [A, randomUUID()]), /row-level security/) // an event that does not exist
+  assert.equal((await pro(A, 'select * from news_seen')).length, 1)
+  assert.equal((await pro(B, 'select * from news_seen')).length, 0)
+  await denied(pro(A, `update news_seen set seen_at = now()`), /permission denied/)
+  await denied(pro(A, `delete from news_seen`), /permission denied/)
+  await denied(as('anon', null, 'select * from news_seen'), /permission denied/)
+  await denied(svc('select * from news_seen'), /permission denied/) // the backend writes with the user's JWT only
+})
+
+test('owner notes: push_subscriptions are the owner\'s, https only, one per device; turning off only sets disabled_at, nothing is deleted', async () => {
+  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), sha = (ep) => createHash('sha256').update(ep).digest('hex'), hash = sha('https://fcm.googleapis.com/fcm/send/abc123456789')
+  const ins = (uid, ep, h = sha(ep), owner = uid) => pro(uid, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,$2,$3,$4,$5)`, [owner, ep, h, p256dh, auth])
+  await ins(A, 'https://fcm.googleapis.com/fcm/send/abc123456789')
+  await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/abc123456789'), /duplicate key/) // one row per device
+  await denied(ins(A, 'http://fcm.googleapis.com/fcm/send/xyz123456789', 'b'.repeat(64)), /check constraint/)
+  await denied(ins(A, 'https://x', 'c'.repeat(64)), /check constraint/)
+  await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/xyz123456789', 'NOTHEX'), /check constraint/)
+  await denied(pro(A, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,'https://fcm.googleapis.com/fcm/send/q1234567890',$2,'short',$3)`, [A, 'd'.repeat(64), auth]), /check constraint/)
+  await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/o2345678901', undefined, A), /row-level security/) // not for someone else
+  // security review 18.12: a direct REST insert gets the backend's checks too
+  await denied(ins(A, 'https://internal.example:8443/x1234567890'), /check constraint/) // not a push service
+  await denied(ins(A, 'https://u@fcm.googleapis.com/fcm/send/x1234567890'), /check constraint/)
+  await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/h1234567890', 'f'.repeat(64)), /check constraint/) // the hash must be the endpoint's
+  assert.equal((await pro(A, 'select * from push_subscriptions')).length, 1)
+  assert.equal((await pro(B, 'select * from push_subscriptions')).length, 0)
+  assert.equal((await pro(B, `update push_subscriptions set disabled_at = now() returning id`)).length, 0) // not another's
+  await denied(pro(A, `update push_subscriptions set auth = auth`), /permission denied/) // only disabled_at
+  await denied(pro(A, `delete from push_subscriptions`), /permission denied/)
+  await denied(as('anon', null, 'select * from push_subscriptions'), /permission denied/)
+  await denied(svc(`insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,'https://fcm.googleapis.com/fcm/send/s1234567890',$2,$3,$4)`, [A, '1'.repeat(64), p256dh, auth]), /permission denied/)
+  await denied(svc(`update push_subscriptions set endpoint = 'https://evil.example/xxxxxxxxxxxxxxxx'`), /permission denied/)
+  assert.equal((await svc(`update push_subscriptions set disabled_at = now() where endpoint_hash = $1 returning id`, [hash])).length, 1) // a 410 from the push service
+  assert.equal((await svc(`update push_subscriptions set owner_id = $2, disabled_at = null where endpoint_hash = $1 returning id`, [hash, B])).length, 1) // another account signs in on the same browser
+  assert.equal((await pro(B, 'select * from push_subscriptions')).length, 1)
+  assert.equal((await pro(B, `update push_subscriptions set disabled_at = now() returning id`)).length, 1) // the owner turns it off
+  for (let i = 1; i <= 10; i++) await ins(A, `https://fcm.googleapis.com/fcm/send/cap${i}abcdefgh`) // A has no active device left here
+  await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/cap11abcdefgh'), /too many devices/) // at most 10 active devices
+  await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
+})
+
+test('owner notes: a new profile has diagnosis visits off, an explicit choice stays', async () => {
+  const C = '00000000-0000-4000-8000-00000000000c', D = '00000000-0000-4000-8000-00000000000d'
+  await db.exec(`insert into auth.users values ('${C}','c@example.test', now()), ('${D}','d@example.test', now())`)
+  await pro(C, `insert into profiles (id, full_name) values ($1,'ג')`, [C])
+  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
+  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
+  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
 })

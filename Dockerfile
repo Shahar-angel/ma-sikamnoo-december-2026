@@ -10,5 +10,6 @@ COPY frontend/pages frontend/pages
 COPY frontend/css frontend/css
 COPY frontend/js frontend/js
 COPY frontend/assets frontend/assets
+COPY frontend/sw.js frontend/manifest.webmanifest frontend/
 WORKDIR /srv/backend
 CMD ["python", "serve.py"]
