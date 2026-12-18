@@ -1395,3 +1395,6 @@
 - עודכן: ` wiki/demo.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-18 12:17] feature/log-main-34
+- עודכן: ` wiki/log.md `
