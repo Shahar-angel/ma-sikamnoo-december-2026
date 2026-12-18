@@ -50,7 +50,7 @@ async function step(name, fn, limit = 60) {
 
 const browser = await puppeteer.launch({ executablePath: process.env.A11Y_CHROME || DEFAULT_CHROME, headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
-const PHONE = { width: 390, height: 780, deviceScaleFactor: 1 };
+const PHONE = { width: 390, height: 780, deviceScaleFactor: 2 };
 await page.setViewport(PHONE);
 page.setDefaultTimeout(15000);
 page.on('pageerror', (e) => failures.push('pageerror: ' + e.message));

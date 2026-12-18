@@ -11,5 +11,8 @@
 ## בדיקות
 `demo/test.mjs`: זרימה של 7 צעדים, אפס שגיאות קונסול ובקשות שנכשלו, axe ב-1280 וב-320, תמונות ל-`docs/images/demo-*.png`. ה-hook `pre-commit` מריץ אותה כשקבצי `frontend/` או `demo/` נכנסים ל-commit.
 
+## סרטון הצגה
+`video/` (HyperFrames, עברית, 9:16, 55 שניות). המסכים נלקחים מ-`docs/images/demo-*.png` שהבדיקה יוצרת (`video/prepare.mjs`), ולכן שינוי במסכים משנה את הסרטון. ב-CI: job `video` ב-`demo.yml` מרנדר, ו-`deploy` מפרסם ב-`/video/ma-sikamnoo-promo.mp4` (כשל ברינדור לא חוסם את האתר). ב-pre-commit רק `hyperframes check`. מוזיקה: Carefree, Kevin MacLeod, CC BY 4.0. ראו [[log]].
+
 ## פתוח
 Pages במצב "GitHub Actions" ואישור `dev` בסביבת github-pages (הגדרות GitHub, ידני). ראו [[log]] ו-`docs/DEPLOYMENT.md`.
