@@ -1485,3 +1485,7 @@
 - עודכן: ` supabase/migrations/20261218100000_owner_notes.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-18 20:21] feature/owner-notes-18
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` wiki/log.md `
