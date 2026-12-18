@@ -87,6 +87,16 @@ def test_website_is_normalised_validated_and_clearable(client):
         assert put(client, website=bad).status_code == 422, bad
 
 
+def test_website_pattern_is_linear_on_a_long_hostile_host():
+    import time
+    from app.schemas.base import _URL
+    assert _URL.match("https://a.co") and _URL.match("https://a.b.c.co:8080/x?y#z") and not _URL.match("https://a..co") and not _URL.match("https://.a.co")
+    t = time.perf_counter()
+    assert not _URL.match("https://" + "a" * 190)  # no dot at all: the old pattern tried every split of the host
+    assert not _URL.match("https://" + "a." * 95 + " ")
+    assert time.perf_counter() - t < 0.05
+
+
 def test_owner_email_english_only_and_clearable(client):
     assert put(client, owner_email="me@example.test").json()["owner_email"] == "me@example.test"
     assert put(client, full_name="דני").json()["owner_email"] == "me@example.test"

@@ -1300,3 +1300,98 @@
 
 ## [2026-12-16 18:58] feature/final-release
 - עודכן: ` wiki/log.md `
+
+## [2026-12-17 09:45] feature/completion
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` .github/workflows/demo.yml `
+- עודכן: ` backend/SPEC.md `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/agents/mock.py `
+- עודכן: ` backend/app/agents/openai_engine.py `
+- עודכן: ` backend/app/agents/opening.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/schemas/base.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/requirements-dev.txt `
+- עודכן: ` backend/requirements.in `
+- עודכן: ` backend/requirements.txt `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_completion.py `
+- נוסף: ` backend/tests/test_group_model.py `
+- עודכן: ` backend/tests/test_openai.py `
+- עודכן: ` backend/tests/test_owner_final.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/ARCHITECTURE.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/profilefields.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/owner-final.test.mjs `
+- נוסף: ` supabase/migrations/20261217090000_completion_round.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` supabase/tests/package-lock.json `
+- עודכן: ` supabase/tests/package.json `
+- עודכן: ` tools/a11y/package-lock.json `
+- עודכן: ` tools/a11y/package.json `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- ועוד 1
+
+## [2026-12-17 09:57] feature/completion
+- עודכן: ` .github/workflows/demo.yml `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/tests/test_group_model.py `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-17 12:00] feature/guide-completion
+- עודכן: ` docs/guide.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-17 12:26] feature/ci-e2e-timeouts
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-18 11:55] feature/promo-video
+- עודכן: ` .githooks/a11y-lint.mjs `
+- עודכן: ` .githooks/pre-commit `
+- נוסף: ` .githooks/video-check.mjs `
+- נוסף: ` .githooks/video-check.test.mjs `
+- עודכן: ` .github/workflows/demo.yml `
+- עודכן: ` README.md `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/images/demo-ai-card.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- עודכן: ` docs/images/demo-final-bill.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-portal-estimate.png `
+- נוסף: ` docs/images/promo-poster.jpg `
+- עודכן: ` docs/status.html `
+- נוסף: ` video/.gitignore `
+- נוסף: ` video/AGENTS.md `
+- נוסף: ` video/CLAUDE.md `
+- נוסף: ` video/assets/music/carefree-excerpt.mp3 `
+- נוסף: ` video/compositions/approve.html `
+- נוסף: ` video/compositions/bill.html `
+- נוסף: ` video/compositions/card.html `
+- נוסף: ` video/compositions/close.html `
+- נוסף: ` video/compositions/intro.html `
+- נוסף: ` video/compositions/pain.html `
+- נוסף: ` video/compositions/voice.html `
+- נוסף: ` video/hyperframes.json `
+- נוסף: ` video/index.html `
+- נוסף: ` video/meta.json `
+- נוסף: ` video/package.json `
+- נוסף: ` video/prepare.mjs `
+- עודכן: ` wiki/demo.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

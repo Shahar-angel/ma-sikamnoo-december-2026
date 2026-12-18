@@ -3,9 +3,9 @@ import re
 
 from app.agents.extract import LLMEngine, SCHEMA, Unavailable
 
-OPENAI_DEFAULT = "gpt-5-mini"  # owner decision 13.12.2026 (was gpt-5-nano)
+OPENAI_DEFAULT = "gpt-6.1-terra"  # 17.12.2026: gpt-5-mini is deprecated (shutdown 11.12.2026), OpenAI names gpt-6.1-terra as its replacement; override with OPENAI_MODEL
 MODEL_RE = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
-REASONING = ("gpt-5", "o1", "o3", "o4")  # reasoning models take reasoning.effort; the lowest is used
+REASONING = {"gpt-5": "minimal", "o1": "minimal", "o3": "minimal", "o4": "minimal", "gpt-6": "none"}  # reasoning models take reasoning.effort; the lowest one each family accepts
 
 
 class OpenAIEngine(LLMEngine):
@@ -23,8 +23,9 @@ class OpenAIEngine(LLMEngine):
     async def _call(self, system: str, user: str, schema: dict = SCHEMA, name: str = "opening") -> str:
         kw = dict(model=self._model, max_output_tokens=1500, instructions=system, input=user,
                   text={"format": {"type": "json_schema", "name": name, "schema": schema, "strict": True}})
-        if self._model.startswith(REASONING):
-            kw["reasoning"] = {"effort": "minimal"}
+        effort = next((e for p, e in REASONING.items() if self._model.startswith(p)), None)
+        if effort:
+            kw["reasoning"] = {"effort": effort}
         r = await self._client.responses.create(**kw)
         if r.status != "completed":  # incomplete (cut off at max_output_tokens), failed, cancelled
             raise Unavailable(str(r.status))

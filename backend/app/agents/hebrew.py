@@ -462,10 +462,33 @@ PERSON_FILLER = {"שם", "השם", "שמי", "שמה", "שמו", "הוא", "הי
                  "ו", "של", "ה", "הנייד", "פלאפון", "סלולרי", "טל", "שלום", "היי", "הלו", "בוקר", "טוב", "רק"}
 
 
+CORRECTION = {("לא", "רגע"), ("רגע", "לא"), ("סליחה",), ("התכוונתי",), ("אופס",)}  # "לא רגע": what comes after replaces what came before
+
+
+def correction_at(toks: list[str]) -> tuple[int, int] | None:
+    """(start, length) of the LAST correction marker in the tokens, else None."""
+    for i in range(len(toks) - 1, -1, -1):
+        for m in CORRECTION:
+            if tuple(toks[i:i + len(m)]) == m:
+                return i, len(m)
+    return None
+
+
+def _name_words(toks: list[str]) -> list[str]:
+    return [t for t in toks if not (t in DIGIT_WORDS or t[0].isdigit() or t in PERSON_FILLER or not any(c.isalpha() for c in t))]
+
+
 def person_from_speech(text: str) -> tuple[str | None, str | None]:
-    """(name, phone) from a short sentence. The phone is the run of digits (written or said); the name is the words that are left, without the label words. None = not said."""
+    """(name, phone) from a short sentence. The phone is the run of digits (written or said); the name is the words that are left, without the label words.
+    A correction ("לא רגע") keeps what follows it when that has name words, else what came before; the marker words are never part of the name. None = not said."""
     toks = tokens(text)
     phone = phone_from_speech(toks)
-    words = [t for t in toks if not (t in DIGIT_WORDS or t[0].isdigit() or t in PERSON_FILLER or not any(c.isalpha() for c in t))]
+    cut = correction_at(toks)
+    after = toks[cut[0] + cut[1]:] if cut else []
+    if cut and after and (after[0] in DIGIT_WORDS or after[0][0].isdigit()):  # "…לא רגע 052…": the phone was corrected, the name stands
+        toks, cut = toks[:cut[0]] + after, None
+    words = _name_words(after) if cut else []
+    if not words:
+        words = _name_words(toks[:cut[0]] if cut else toks)
     name = " ".join(words[:4]).strip()
     return (name[:120] or None), phone

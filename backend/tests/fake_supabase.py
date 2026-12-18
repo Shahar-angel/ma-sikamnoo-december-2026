@@ -965,7 +965,7 @@ class FakeSupabase:
             r.update(status="sending", attempts=r["attempts"] + 1, claimed_at=now())
             out.append({"id": r["id"], "audience": r["audience"], "channel": r["channel"], "kind": r["kind"], "appointment_kind": a["kind"],
                         "appointment_status": a["status"], "local_starts_at": _il(a["starts_at"]), "destination": dest.strip(),
-                        "business_name": (pr.get("business_name") or "").strip() or pr["full_name"], "professional_phone": pr.get("phone"),
+                        "business_name": (pr.get("business_name") or "").strip() or pr["full_name"], "professional_name": pr["full_name"], "professional_phone": pr.get("phone"),
                         "customer_name": cu["full_name"], "attempts": r["attempts"]})
             if len(out) >= limit:
                 break

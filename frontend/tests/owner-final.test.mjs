@@ -11,6 +11,8 @@ assert.equal(normUrl("  http://shop.example.com/a?b=1 "), "http://shop.example.c
 assert.equal(normUrl(""), null);
 assert.equal(normUrl(null), null);
 for (const bad of ["javascript:alert(1)", "javascript:alert(1).x", "data:text/html,x", "mailto:a@b.co", "ftp://a.co", "https://a b.co", "nodot", "https://x.co/<b>", "https://user@evil.co", "https://a.co/" + "x".repeat(200)]) assert.equal(normUrl(bad), undefined, bad);
+for (const bad of ["https://a..co", "https://.a.co", "https://" + "a".repeat(190)]) assert.equal(normUrl(bad), undefined, bad);
+assert.equal(safeHref("https://a.b.c.co:8080/x?y#z"), "https://a.b.c.co:8080/x?y#z");
 assert.equal(safeHref("https://example.co.il"), "https://example.co.il");
 for (const bad of ["javascript:alert(1)", "data:x", "//evil.co", "https://a b.co", null, undefined, 5]) assert.equal(safeHref(bad), null, String(bad));
 

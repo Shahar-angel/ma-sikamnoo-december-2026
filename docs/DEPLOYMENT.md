@@ -66,7 +66,7 @@
 | `SUPABASE_PUBLISHABLE_KEY` | app | לא |
 | `SUPABASE_SECRET_KEY` | app ומשימות | **כן** |
 | `OPENAI_API_KEY` | app | **כן** |
-| `OPENAI_MODEL` | app | לא. שם מודל תקין, ברירת מחדל `gpt-5-mini`. `AI_ENGINE=openai` + `OPENAI_API_KEY`. בלי מפתח, או בכל שגיאה: המפענח הכללי עונה |
+| `OPENAI_MODEL` | app | לא. שם מודל תקין, ברירת מחדל `gpt-6.1-terra` (מחליף את `gpt-5-mini` שהוכרז כמיושן; אם הערך הישן מוגדר ב-Railway, לשנות או למחוק). `AI_ENGINE=openai` + `OPENAI_API_KEY`. בלי מפתח, או בכל שגיאה: המפענח הכללי עונה |
 | `OPENAI_STT_MODEL`, `OPENAI_STT_MODEL_LONG` | app | לא. תמלול קצר (`gpt-4o-mini-transcribe`) וארוך (`gpt-4o-transcribe`) |
 | `ALLOWED_ORIGINS`, `PORTAL_BASE_URL` | app | לא. `PORTAL_BASE_URL` = כתובת האתר כולל `/pages` (הקישור: `<base>/portal.html#<token>`) |
 | `ALLOWED_HOSTS`, `RAILWAY_PUBLIC_DOMAIN` | app | לא. הדומיינים שהשרת עונה להם (Railway מגדיר את השני); כותרת Host אחרת נדחית |

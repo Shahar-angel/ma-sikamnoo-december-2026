@@ -408,7 +408,9 @@ class MockEngine:
         parts = clauses(text)
         m = NAME_SAID.search(text)
         name = m.group(1).strip() if m else None
-        phone = first(PHONE, text) or H.phone_from_speech(H.tokens(text))
+        if name and (H.correction_at(H.tokens(name)) or any(c.isdigit() for c in name)):
+            name = H.person_from_speech(name)[0]  # "גילי 050… לא רגע 052…": the name only, after the correction
+        phone = (PHONE.findall(text) or [None])[-1] or H.phone_from_speech(H.tokens(text))  # the last number said wins
         digits = lambda c: any(t in H.DIGIT_WORDS or t.isdigit() for t in H.tokens(c))
         rest = [c for c in parts if not NAME_SAID.search(c) and not digits(c) and not (DIAG_OFF.search(c) or DIAG_ON.search(c))]
         if not name and len(parts) > 1 and rest and len(rest[0].split()) <= 3 and HE.match(rest[0]):
