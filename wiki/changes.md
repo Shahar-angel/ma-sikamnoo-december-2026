@@ -1494,3 +1494,7 @@
 - עודכן: ` frontend/css/base.css `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-18 22:25] docs/release-18-12
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
