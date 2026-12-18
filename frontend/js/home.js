@@ -11,6 +11,7 @@ async function load() {
   let p;
   try { p = await api("/profile"); } catch (e) { if (e.status === 404) { location.replace("/pages/profile.html"); return; } throw e; } // no profile yet: first login
   $("#h1").textContent = `שלום ${p.full_name}`;
+  $("#band-date").textContent = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(new Date());
   document.title = `שלום ${p.full_name} – מה סיכמנו`;
   const t = ilDate(), from = dayStart(t.y, t.m, t.d), tomorrow = dayStart(t.y, t.m, t.d + 1);
   const upcoming = (await api(`/appointments?${q({ from, to: dayStart(t.y, t.m, t.d + 31), limit: 100 })}`)).items; // the next 31 days: today's, and who has not answered yet

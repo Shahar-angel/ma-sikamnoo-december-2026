@@ -225,7 +225,7 @@ await step('login by keyboard only (Tab order, typing, Enter) then home', async 
   await go('/pages/login.html');
   const order = [];
   for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו?|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
   await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
@@ -1210,11 +1210,11 @@ await step('home: today\'s visits are rows with a link to the customer card, tom
   await go('/pages/home.html'); await page.waitForSelector('#today-empty'); has(await text('#today-empty'), 'אין ביקורים היום', 'empty day'); has(await text('#today-next'), 'הביקור הבא', 'the next visit'); await shot('home-empty-day');
 });
 
-await step('menu: a button at the top right opens the list of pages; aria-expanded, focus into the list, Escape closes and returns focus, the current page is marked', async () => {
+await step('menu: a button in the top band (opposite the logo) opens the list of pages; aria-expanded, focus into the list, Escape closes and returns focus, the current page is marked', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#menu-btn');
-  const r = await page.$eval('#menu-btn', (n) => { const b = n.getBoundingClientRect(); return { right: innerWidth - b.right, top: b.top }; }); eq(r.right < 24 && r.top < 24, true, 'the button sits at the top right');
+  const r = await page.$eval('#menu-btn', (n) => { const b = n.getBoundingClientRect(); return { left: b.left, top: b.top }; }); eq(r.left < 24 && r.top < 24, true, 'the button sits at the top left of the band, opposite the logo');
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'closed'); eq(await page.$eval('#menu', (n) => n.hidden), true, 'list hidden');
-  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); eq((await active()).id, 'menu-btn', 'reachable by keyboard'); await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); eq((await active()).id, 'menu-btn', 'reachable by keyboard (skip link, logo, menu)'); await page.keyboard.press('Enter');
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'true', 'open'); eq(await page.$eval('#menu', (n) => document.activeElement.closest('#menu') === n), true, 'focus moved into the list');
   eq(await page.$$eval('#menu a', (n) => n.map((a) => a.textContent).join()), 'בית,לקוחות,פגישות,פרופיל', 'the pages'); eq(await page.$eval('#menu a[aria-current=page]', (n) => n.textContent), 'בית', 'the current page');
   await page.keyboard.press('Escape'); eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'Escape closes'); eq((await active()).id, 'menu-btn', 'focus back on the button');
@@ -1273,7 +1273,7 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('.portal-bill'); has(await text('.portal-bill'), '₪590.00', 'bill total'); has(await text('.portal-bill'), 'בדקתי, אין נזילה', 'summary on the portal');
 });
 
-await step('portal: an update waiting for "ראיתי" is not "all up to date"; the question and "מועד אחר" disclosures say expanded; white focus ring on the green hero; WhatsApp links say "new window"; details keep the control border', async () => {
+await step('portal: an update waiting for "ראיתי" is not "all up to date"; the question and "מועד אחר" disclosures say expanded; dark focus ring on the white business card; WhatsApp links say "new window"; details keep the control border', async () => {
   const view = { work_order: { title: 'נזילה', address: 'הגפן 5' }, customer: { full_name: 'דנה' }, expires_at: '2027-01-01T00:00:00Z', agreed_total: '0.00', professional: { business_name: 'עסק בדוי', full_name: 'דני', phone: '050-1112222' },
     appointments: [], agreements: [], permissions: [], changes: [], events: [], attachments: [], overrun: null, feedback: null, can_feedback: false,
     updates: [{ id: '00000000-0000-4000-8000-0000000000a1', description: 'ברז', amount: '59.00', created_at: '2026-12-13T08:00:00Z', seen: false, question: null }],
@@ -1283,7 +1283,7 @@ await step('portal: an update waiting for "ראיתי" is not "all up to date"; 
   eq(await text('#h1'), 'עדכון קטן בעבודה שלך', 'an unseen update: not "all up to date"');
   eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded') + '|' + (document.getElementById(b.getAttribute('aria-controls')) ? 'controls' : 'none')), 'false|controls', 'the question button: collapsed, names its form');
   await page.click('[id^=qopen-]'); eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded')), 'true', 'expanded after the click');
-  await page.focus('.portal-hero a'); eq(await page.$eval('.portal-hero a', (a) => getComputedStyle(a).outlineColor), 'rgb(255, 255, 255)', 'the focus ring on the green hero is white');
+  await page.focus('.portal-hero a'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('.portal-hero a', (a) => getComputedStyle(a).outlineColor), 'rgb(22, 33, 43)', 'the focus ring on the white business card is dark');
   await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#prev-stages');
   eq(await page.$eval('#prev-stages', (d) => getComputedStyle(d).boxShadow !== 'none'), true, 'a disclosure keeps a visible edge (the soft elevation, design pass 18.12)');
   if (await page.$('#chat')) has(await text('#chat'), 'נפתח בחלון חדש', 'the WhatsApp link says it opens a new window');
