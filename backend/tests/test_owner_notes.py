@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.api.news import is_handled
+from app.api.news import is_handled, shekel_text
 from app.core.config import Settings
 from app.services import push
 from tests.conftest import A, B, hdr
@@ -339,3 +339,10 @@ def test_push_failures_never_break_the_portal_and_gone_devices_are_disabled(pc, 
 def test_no_push_without_keys_or_devices(client, fake):
     w, t = finished(client)
     assert client.post(FB, json={"text": "ok"}, headers=ptok(t)).status_code == 201
+
+
+def test_news_money_is_shown_in_shekels_not_as_ils_code():
+    assert shekel_text("הלקוח אישר: הצעת מחיר (סכום 1392.40 ILS)") == "הלקוח אישר: הצעת מחיר (סכום ₪1,392.40)"
+    assert shekel_text("הלקוח דחה: x (סכום 12360 ILS)") == "הלקוח דחה: x (סכום ₪12,360)"
+    assert shekel_text("הלקוח ביקש מועד אחר: 19.12.2026 11:00") == "הלקוח ביקש מועד אחר: 19.12.2026 11:00"
+    assert shekel_text("") == ""

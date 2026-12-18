@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-720-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-722-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -26,7 +26,7 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-18 · גרסת האפליקציה בדמו: `aafef65`
+עודכן לאחרונה: 2026-12-18 · גרסת האפליקציה בדמו: `c64879b`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -35,6 +35,11 @@
 <img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
 <img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">
 <img src="docs/images/demo-final-bill.png" width="180" alt="החשבון הסופי אצל הלקוח">
+<img src="docs/images/demo-appointments.png" width="180" alt="appointments">
+<img src="docs/images/demo-customers.png" width="180" alt="customers">
+<img src="docs/images/demo-job.png" width="180" alt="job">
+<img src="docs/images/demo-login.png" width="180" alt="login">
+<img src="docs/images/demo-profile.png" width="180" alt="profile">
 </p>
 <!-- /AUTO:demo -->
 
@@ -278,19 +283,19 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | קבצי migration | 22 |
 | טבלאות במסד | 27 |
 | נקודות קצה ב-API | 84 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 613 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 615 |
 | בדיקות מסד נתונים | 107 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-18` עיצוב מחדש
 - `2026-12-18` הערות הבעלים 18.12
 - `2026-12-18` סבב ההשלמה והסרטון מוזגו ל-main
 - `2026-12-18` סרטון הצגה
 - `2026-12-17` E2E ב-CI: זמני המתנה ארוכים פי 3
 - `2026-12-17` מדריך המשתמש אחרי סבב ההשלמה
-- `2026-12-17` סבב השלמה: סקירת אבטחה ותיקונים
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

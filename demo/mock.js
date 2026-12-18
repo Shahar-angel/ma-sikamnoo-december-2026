@@ -66,7 +66,7 @@
     // today: three visits
     const ju = wo(uri, "החלפת דוד חשמלי", "in_progress", now - 6 * DAY); opened(ju, "דוד ישן מטפטף, צריך להחליף לדוד 50 ליטר.", now - 6 * DAY);
     const ua = ag(ju, items(["דוד חשמלי 50 ליטר", 850], ["עבודה", 330]), true, "approved", now - 5 * DAY); appt(ju, "work", at(0, 9, 0), "confirmed");
-    ev(ju, "approval", `הלקוח אישר: הצעת מחיר (סכום ${ua.total_amount} ILS)`, "customer_approved", "agreement v1", "customer", now - 5 * 36e5, null);
+    ev(ju, "approval", `הלקוח אישר: הצעת מחיר (סכום ₪${Number(ua.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", "agreement v1", "customer", now - 5 * 36e5, null);
     const jn = wo(noa, "בדיקת לחץ מים נמוך", "open", now - 3 * DAY); opened(jn, "לחץ המים במקלחת חלש, צריך לבדוק.", now - 3 * DAY);
     const na = appt(jn, "diagnosis", at(0, 15, 0), "change_requested", { net_amount: "150.00", add_vat: true, vat_rate: "18.00", fee_total: "177.00", requested_starts_at: iso(at(1, 11, 0)), last_actor: "customer", version: 2 });
     ev(jn, "appointment", `הלקוח ביקש מועד אחר: ${local(at(1, 11, 0))}`, "original", `appointment ${na.id} v2`, "customer", now - 2 * 36e5, null);
@@ -384,7 +384,7 @@
     const a = db.ags.find((y) => y.id === b.id && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
     if (a.status !== "pending" || a.version !== b.version || view(a) !== b.view_hash) return E(409, "stale_version", "הבקשה עודכנה");
     const yes = b.decision === "approved"; a.status = yes ? "approved" : "rejected";
-    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ${a.total_amount} ILS)`, "customer_approved", `agreement v${a.version}`, "customer", null);
+    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null);
     return ok({ type: "agreement", id: a.id, decision: b.decision, recorded: true });
   });
   R("POST", `/portal/appointments/${ID}/response`, (m, b, _q, h) => {

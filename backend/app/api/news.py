@@ -27,6 +27,14 @@ class SeenIn(In):
     up_to: AwareDatetime  # the created_at of the newest item the page showed: later items stay unseen
 
 
+AMOUNT_ILS = re.compile(r"(\d+(?:\.\d+)?) ILS\b")
+
+
+def shekel_text(text: str) -> str:
+    """The database writes "סכום 1392.40 ILS" into the event text; the professional reads "סכום ₪1,392.40" (Israeli grouping, symbol, no code)."""
+    return AMOUNT_ILS.sub(lambda m: "₪" + (f"{int(m.group(1).split('.')[0]):,}" + ("." + m.group(1).split(".")[1] if "." in m.group(1) else "")), text)
+
+
 APPT_REF = re.compile(r"^appointment ([0-9a-f-]{36}) v([0-9]{1,9})$")
 
 
@@ -78,7 +86,7 @@ async def customer_news(user: AuthUser = Depends(current_user), sb: Supabase = D
         fresh = (seen is None or ics.ts(r["created_at"]) > ics.ts(seen)) and str(r["id"]) not in opened
         if not (fresh or (needs and not done)):  # seen, opened, or older than "mark all": gone, unless it still waits for the professional
             continue
-        items.append({"id": r["id"], "created_at": r["created_at"], "text": r["description"], "work_order_id": r["work_order_id"],
+        items.append({"id": r["id"], "created_at": r["created_at"], "text": shekel_text(r["description"]), "work_order_id": r["work_order_id"],
                       "customer_id": w["customer_id"], "customer_name": names.get(w["customer_id"], "לקוח"),
                       "kind": "feedback" if r["source_reference"] == "feedback" else "answer",
                       "needs_action": needs and not done, "handled": bool(done)})

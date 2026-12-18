@@ -1441,3 +1441,40 @@
 - נוסף: ` frontend/manifest.webmanifest `
 - עודכן: ` frontend/pages/accessibility.html `
 - ועוד 21
+
+## [2026-12-18 19:26] feature/owner-notes-18
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-ai-card.png `
+- נוסף: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- נוסף: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-final-bill.png `
+- עודכן: ` docs/images/demo-home.png `
+- נוסף: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-landing.png `
+- נוסף: ` docs/images/demo-login.png `
+- עודכן: ` docs/images/demo-portal-estimate.png `
+- נוסף: ` docs/images/demo-profile.png `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/pages/accessibility.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/forgot.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/login.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/pages/terms.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

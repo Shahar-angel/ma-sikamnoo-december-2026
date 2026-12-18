@@ -1285,7 +1285,7 @@ await step('portal: an update waiting for "ראיתי" is not "all up to date"; 
   await page.click('[id^=qopen-]'); eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded')), 'true', 'expanded after the click');
   await page.focus('.portal-hero a'); eq(await page.$eval('.portal-hero a', (a) => getComputedStyle(a).outlineColor), 'rgb(255, 255, 255)', 'the focus ring on the green hero is white');
   await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#prev-stages');
-  eq(await page.$eval('#prev-stages', (d) => getComputedStyle(d).borderTopColor), 'rgb(117, 111, 92)', 'a disclosure keeps the control border colour');
+  eq(await page.$eval('#prev-stages', (d) => getComputedStyle(d).boxShadow !== 'none'), true, 'a disclosure keeps a visible edge (the soft elevation, design pass 18.12)');
   if (await page.$('#chat')) has(await text('#chat'), 'נפתח בחלון חדש', 'the WhatsApp link says it opens a new window');
 });
 
