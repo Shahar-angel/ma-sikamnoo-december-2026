@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const SKIP = /(^|\/)(node_modules|vendor|vendored|third_party|\.git)\//i;
+// video/ holds render sources for the HyperFrames promo (frames, not web pages): the video has its own contrast and reading-time checks.
+const SKIP = /(^|\/)(node_modules|vendor|vendored|third_party|\.git)\/|^video\//i;
 const BLANK = (s) => s.replace(/[^\n]/g, ' '); // keeps offsets and line numbers stable
 const FOCUSABLE = new Set(['a', 'button', 'input', 'select', 'textarea']);
 const NO_OUTLINE = /outline\s*:\s*(none|0)\b/i;

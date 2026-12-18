@@ -21,8 +21,12 @@
 
 **Live demo:** [try the app in your browser, no sign-up](https://shahar-angel.github.io/ma-sikamnoo-december-2026/) – a voice-first agreements app for independent tradespeople (Hebrew, RTL), with fake data and fixed AI answers.
 
+**Promo video (Hebrew, 9:16, under a minute):** [watch it](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4) – built from the same screens as the demo ([`video/`](video/), HyperFrames) and re-rendered by CI on every deploy. Music: "Carefree" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), CC BY 4.0.
+
+[![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
+
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-17 · גרסת האפליקציה בדמו: `beb3634`
+עודכן לאחרונה: 2026-12-18 · גרסת האפליקציה בדמו: `57fff75`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -281,16 +285,16 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-18` סרטון הצגה
 - `2026-12-17` E2E ב-CI: זמני המתנה ארוכים פי 3
 - `2026-12-17` מדריך המשתמש אחרי סבב ההשלמה
 - `2026-12-17` סבב השלמה: סקירת אבטחה ותיקונים
 - `2026-12-17` סבב השלמה (\`feature/completion\`)
 - `2026-12-16` הבעלים אישר את הגרסה במלואה
-- `2026-12-16` שחרור ל-main: תיקוני Grok, דמו וסבב הסיום
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
-2026-12-17
+2026-12-18
 <!-- /AUTO:updated -->
 
 ## ענפים

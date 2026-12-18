@@ -1,5 +1,5 @@
 # The live demo (demo/): the real frontend + an in-browser fake of the API, published on GitHub Pages.
-# The deploy job runs only when the demo test passes (console errors, failed requests, the 7-step flow, axe on the main screens), so a broken demo never ships.
+# The deploy job (after the promo video job) runs only when the demo test passes (console errors, failed requests, the 7-step flow, axe on the main screens), so a broken demo never ships.
 # No secrets: the demo has no keys and no server. Pages must be set to "GitHub Actions" (Settings > Pages) and `dev` allowed in the github-pages environment.
 name: demo
 on:
@@ -31,11 +31,43 @@ jobs:
         env:
           A11Y_CHROME: /usr/bin/google-chrome
           DEMO_SHOTS_DIR: ${{ runner.temp }}/demo-shots
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with: { path: _site }
+      - name: keep the site and the screens the test captured for the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: demo-site, path: _site, include-hidden-files: true, retention-days: 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: demo-shots, path: "${{ runner.temp }}/demo-shots", retention-days: 1 }
+
+  # The promo video (video/): HyperFrames renders it from the screens the demo test just captured, so a changed screen changes the video.
+  # A failed render never blocks the site: deploy runs anyway and only adds the MP4 when it exists.
+  video:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with: { name: demo-shots, path: "${{ runner.temp }}/shots" }
+      - name: FFmpeg (the renderer encodes with it)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: take the fresh screens, logo and font into video/assets
+        run: node video/prepare.mjs "$RUNNER_TEMP/shots"
+      - name: check the composition, then render the MP4
+        working-directory: video
+        run: |
+          npx --yes hyperframes@0.10.46 check
+          npx --yes hyperframes@0.10.46 render --quality standard --output renders/ma-sikamnoo-promo.mp4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: promo-video
+          path: video/renders/ma-sikamnoo-promo.mp4
+          retention-days: 1
 
   deploy:
-    needs: build
+    needs: [build, video]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -45,5 +77,15 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with: { name: demo-site, path: _site }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        continue-on-error: true  # no video (render failed) = site only
+        with: { name: promo-video, path: "${{ runner.temp }}/promo" }
+      - name: assemble the site (the video goes to /video/ma-sikamnoo-promo.mp4 when it was rendered)
+        run: |
+          if [ -f "$RUNNER_TEMP/promo/ma-sikamnoo-promo.mp4" ]; then mkdir -p _site/video && cp "$RUNNER_TEMP/promo/ma-sikamnoo-promo.mp4" _site/video/; fi
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with: { path: _site }
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

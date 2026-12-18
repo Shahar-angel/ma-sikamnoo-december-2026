@@ -19,6 +19,10 @@ node "$dir/update-memory.mjs" || {
 if [ -f "$dir/demo-shots.mjs" ]; then
   node "$dir/demo-shots.mjs" || echo "pre-commit: demo screenshots step failed (ignored)." >&2
 fi
+# Cheap check of video/ (never a render; CI renders) when video/ or the demo screenshots changed (see video-check.mjs). Never blocks the commit.
+if [ -f "$dir/video-check.mjs" ]; then
+  node "$dir/video-check.mjs" || echo "pre-commit: video check step failed (ignored)." >&2
+fi
 # Regenerates the live sections of README.md (see update-readme.mjs).
 if [ ! -f "$dir/update-readme.mjs" ]; then
   echo "pre-commit: $dir/update-readme.mjs is missing - README update failed, commit aborted." >&2
