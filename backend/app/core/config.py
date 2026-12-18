@@ -40,6 +40,9 @@ class Settings:
     a11y_response_days: int = 14
     operator_name: str = ""
     operator_email: str = ""
+    vapid_public_key: str = ""  # VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: all blank = Web Push is off
+    vapid_private_key: str = field(default="", repr=False)
+    vapid_subject: str = ""
     retention_files_days: int = 0  # RETENTION_FILES_DAYS: 0 = the storage purge job does nothing (until the owner decides the period)
 
     @property
@@ -114,6 +117,16 @@ class Settings:
                 Vault(g["TOKEN_ENCRYPTION_KEY"])
             except ValueError:
                 raise RuntimeError("TOKEN_ENCRYPTION_KEY must be Fernet keys, comma separated")
+        vk = {n: env.get(n, "").strip() for n in ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT")}
+        if any(vk.values()):
+            missing = [n for n, v in vk.items() if not v]
+            if missing:
+                raise RuntimeError("Web Push settings are incomplete, missing " + ", ".join(missing))  # names only
+            from app.services.push import valid_keys
+            if not valid_keys(vk["VAPID_PUBLIC_KEY"], vk["VAPID_PRIVATE_KEY"]):
+                raise RuntimeError("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are not a matching key pair")
+            if not re.fullmatch(r"(mailto:[^@\s]+@[^@\s]+|https://[^\s]+)", vk["VAPID_SUBJECT"]):
+                raise RuntimeError("VAPID_SUBJECT must be mailto:address or an https URL")
         resp = int(opt("A11Y_RESPONSE_DAYS", "14"))
         keep = int(opt("RETENTION_FILES_DAYS", "0"))
         if not 1 <= resp <= 90 or not 0 <= keep <= 3650:
@@ -124,6 +137,7 @@ class Settings:
             env=opt("ENV", "dev").lower(), a11y_name=site["A11Y_COORDINATOR_NAME"], a11y_email=site["A11Y_COORDINATOR_EMAIL"], a11y_phone=site["A11Y_COORDINATOR_PHONE"],
             a11y_audit_date=site["A11Y_AUDIT_DATE"], a11y_updated_date=site["A11Y_UPDATED_DATE"], a11y_response_days=resp,
             operator_name=site["OPERATOR_NAME"], operator_email=site["OPERATOR_EMAIL"], retention_files_days=keep,
+            vapid_public_key=vk["VAPID_PUBLIC_KEY"], vapid_private_key=vk["VAPID_PRIVATE_KEY"], vapid_subject=vk["VAPID_SUBJECT"],
             google_client_id=g["GOOGLE_CLIENT_ID"], google_client_secret=g["GOOGLE_CLIENT_SECRET"],
             google_redirect_uri=g["GOOGLE_REDIRECT_URI"], token_encryption_key=g["TOKEN_ENCRYPTION_KEY"],
             supabase_url=url,

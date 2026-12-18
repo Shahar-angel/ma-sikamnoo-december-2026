@@ -100,7 +100,8 @@ a{color:var(--pri);text-decoration:underline;text-underline-offset:3px}
 .mic-label{text-align:center;font-weight:800;font-size:19px}
 
 /* bottom sheet: native dialog (modal: focus trap, Esc, background inert); focus returns to the opener in dom.js */
-dialog.sheet{position:fixed;inset:auto 0 0 0;margin:0 auto;width:100%;max-width:640px;max-height:90vh;max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:0;border-top:3px solid var(--ink);border-radius:26px 26px 0 0;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
+dialog.sheet{position:fixed;inset:0;margin:auto;height:fit-content;width:calc(100% - 24px);max-width:640px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border:0;border-top:3px solid var(--ink);border-radius:20px;background:var(--sf);color:var(--ink);padding:12px 20px 16px}
+/* centred, not anchored to the bottom edge: a bottom-anchored sheet can sit under a phone browser's toolbar and be unreadable (owner note 18.12) */
 dialog.sheet::backdrop{background:rgba(29,39,48,.55)}
 dialog.sheet .sheet-body{display:flex;flex-direction:column;gap:10px}
 dialog.sheet .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -198,7 +199,7 @@ a.item{border-inline-start:4px solid var(--pri)}
 .rrow.total{font-size:24px}
 .receipt{border-top:1px solid var(--ink)}
 .big{font-size:26px}
-dialog.sheet{border-top:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 32px rgba(22,33,43,.25)}
+dialog.sheet{border-top:0;box-shadow:0 8px 32px rgba(22,33,43,.3)}
 .mic{box-shadow:0 0 0 10px rgba(10,102,82,.14),0 6px 16px rgba(22,33,43,.2)}
 
 /* status chip: shape + words (not colour alone) */
@@ -330,3 +331,37 @@ dialog.sheet fieldset.item-edit>.field,.items-edit fieldset>.field,.items-edit f
 @media (max-width:420px){.actions{flex-wrap:wrap}.actions>.btn{flex:1 1 100%}}
 details.disc,a.item,button.item{border-color:var(--ctl)}
 .portal-hero :focus-visible{outline-color:#fff}
+
+/* ---- owner notes 18.12: calmer, clearer, native-feeling (direction: Stitch project, kept to the existing tokens and Heebo) ---- */
+html{-webkit-tap-highlight-color:transparent;scroll-padding-block:16px}
+button,a,[role=button],[role=switch],summary{touch-action:manipulation}
+button,.btn,.menu-btn,.mic,.switch,.st{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.btn,.item,.switch{transition:transform .12s ease-out,background-color .12s ease-out,box-shadow .12s ease-out}
+.btn:active,a.item:active,.switch:active{transform:scale(.98)}  /* press feedback on every input type */
+@media (hover:hover) and (pointer:fine){.btn.primary:hover{background:#085241}.btn.secondary:hover{background:#eef5f2}a.item:hover{box-shadow:0 2px 10px rgba(22,33,43,.12)}}
+main{gap:10px;padding-top:8px}
+h1{letter-spacing:-.01em}
+.card{border-radius:18px}
+.btn{min-height:56px;border-radius:16px}
+.btn.primary{box-shadow:0 2px 6px rgba(10,102,82,.28)}
+.item{border-radius:16px}
+.state{padding:24px 16px;background:var(--sf)}  /* an empty state is a quiet card, not a hole */
+.state.empty .state-t{font-size:18px;color:var(--mut)}
+.news{border-inline-start:5px solid var(--act)}
+.today-card{background:var(--sf);border:1px solid var(--card-line);box-shadow:var(--shadow)}
+
+/* the phone notification switch */
+.push-card{gap:10px}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:6px 14px;background:var(--sf);border:2px solid var(--ctl);border-radius:16px;font-size:18px;font-weight:800;cursor:pointer;text-align:start}
+.switch[aria-disabled=true]{opacity:.6;cursor:default}
+.switch-track{flex:none;position:relative;width:56px;height:32px;border-radius:999px;background:var(--hold);border:2px solid var(--ink)}
+.switch-knob{position:absolute;top:2px;inset-inline-start:2px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--ink);transition:inset-inline-start .15s ease-out}
+.switch[aria-checked=true]{border-color:var(--ok);background:var(--okbg);color:var(--ok)}
+.switch[aria-checked=true] .switch-track{background:var(--ok)}
+.switch[aria-checked=true] .switch-knob{inset-inline-start:26px}
+.switch[aria-checked=true] .switch-knob::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;font-size:14px;line-height:1;color:var(--ok)}
+
+/* the time a customer asked for */
+.card.ask{background:var(--actbg);border:2px solid var(--act)}
+.ask-when{font-size:26px;font-weight:900}
+@media (forced-colors:active){.switch-track,.switch-knob{forced-color-adjust:none}}

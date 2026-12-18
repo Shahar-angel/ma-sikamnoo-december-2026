@@ -16,6 +16,7 @@ if (base && !/^\/[\w./-]+$/.test(base)) throw new Error('bad --base: ' + base);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'demo'), { recursive: true });
 for (const d of ['pages', 'js', 'css', 'assets']) cpSync(join(root, 'frontend', d), join(out, d), { recursive: true });
+cpSync(join(root, 'frontend', 'manifest.webmanifest'), join(out, 'manifest.webmanifest')); // linked from every page; the service worker is not copied (the demo never registers one)
 
 const tok = (name) => (name + 'x'.repeat(43)).slice(0, 43); // the same two tokens that demo/mock.js seeds
 const tokens = { estimate: tok('demoEstimateRonit'), bill: tok('demoFinalBillYael') };
@@ -23,8 +24,9 @@ writeFileSync(join(out, 'config.js'), 'window.MS_CONFIG=' + JSON.stringify({ api
 for (const f of ['mock.js', 'demo.css', 'landing.js']) cpSync(join(here, f), join(out, 'demo', f));
 
 const walk = (d) => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
-const ABS = /(["'`(=])\/(pages\/|js\/|css\/|assets\/|config\.js)/g;
+const ABS = /(["'`(=])\/(pages\/|js\/|css\/|assets\/|config\.js|manifest\.webmanifest)/g;
 const prefix = (s) => (base ? s.replace(ABS, `$1${base}/$2`) : s);
+writeFileSync(join(out, 'manifest.webmanifest'), prefix(readFileSync(join(root, 'frontend', 'manifest.webmanifest'), 'utf8'))); // linked from every page, its paths get the Pages prefix too; the service worker is not copied (the demo never registers one)
 const bar = (portal) => `<aside class="demo-bar" aria-label="מצב דמו"><strong>דמו</strong><span>נתונים בדויים, שום דבר לא נשמר.</span><a href="${base}/">לדף הדמו</a>${portal ? `<a href="${base}/pages/home.html">חזרה לבעל המקצוע</a>` : ''}</aside>`;
 
 for (const f of ['pages', 'js', 'css'].flatMap((d) => walk(join(out, d)))) {

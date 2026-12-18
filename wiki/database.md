@@ -24,3 +24,8 @@
 
 ## 16.12.2026 (לא הוחל)
 - `profiles.website` (http/https עם דומיין, עד 200 תווים) ו-`profiles.owner_email` (אנגלית בלבד, עד 254), nullable עם check; הרשאת insert/update ברמת עמודה למשתמש מחובר. RLS ללא שינוי. קובץ: `20261216090000_profile_website_email.sql` (LF בלבד).
+
+## 18.12.2026 (לא הוחל) – הערות הבעלים
+- `news_seen` (owner_id, event_id): הודעת בית שנפתחה. RLS של הבעלים; הכנסה רק על אירוע של אותו בעלים. בלי מפתח זר לאירוע (האירועים נוספים בלבד).
+- `push_subscriptions`: מנוי התראות לכל דפדפן; endpoint רק https, `endpoint_hash` ייחודי. בעלים: קריאה, הכנסה, עדכון `disabled_at` בלבד. שירות: קריאה ועדכון בעלות/מפתחות/`disabled_at`. בלי מחיקה.
+- `profiles.diagnosis_enabled`: ברירת המחדל עברה ל-false; בחירות שמורות לא משתנות.

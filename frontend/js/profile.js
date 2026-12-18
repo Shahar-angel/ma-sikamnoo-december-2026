@@ -9,6 +9,7 @@ import { $, announce, clearAnnounce, el, focusHeading, openSheet, setError, show
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { isEmail, normUrl } from "./profilefields.js";
+import { notifyCard } from "./notify.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone", "owner_email", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"].map((id) => $("#" + id)),
@@ -49,6 +50,12 @@ emailMic(ownerMail, "אימייל שלכם");
 emailMic(aMail, "אימייל איש הקשר לנגישות");
 let first = false, busy = false;
 
+// The accessibility contact starts as the business owner (the coordinator may be the owner): while a contact field is still empty or was only filled by this default, it follows the details above.
+// Anything the owner types or records there is theirs from then on.
+const MIRROR = [[name, aName], [phone, aPhone], [ownerMail, aMail]];
+const follow = () => { for (const [src, dst] of MIRROR) if (!dst.dataset.own) { dst.value = src.value.trim(); } };
+for (const [src, dst] of MIRROR) { src.addEventListener("input", follow); dst.addEventListener("input", () => { dst.dataset.own = "1"; }); } // the default is set from code, which fires no input event
+
 function validate(v) {
   const e = [];
   const n = v.full_name.trim(), b = v.business_name.trim(), p = v.phone.trim();
@@ -88,7 +95,8 @@ async function load() {
     name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? ""; ownerMail.value = p.owner_email ?? ""; website.value = p.website ?? "";
     aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
     $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
-    $(p.diagnosis_enabled === false ? "#diag_off" : "#diag_on").checked = true;
+    $(p.diagnosis_enabled === true ? "#diag_on" : "#diag_off").checked = true;
+    for (const [, dst] of MIRROR) if (dst.value) dst.dataset.own = "1"; // a contact that was saved is the owner's choice
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
@@ -96,6 +104,7 @@ async function load() {
   }
   box.replaceChildren();
   form.hidden = false;
+  if (!$("#push-h")) $("#push-slot").append(notifyCard().node);
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");
   if (hadFocus) focusHeading();
 }

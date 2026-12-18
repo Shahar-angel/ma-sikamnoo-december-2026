@@ -140,9 +140,13 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await type('#full_name', HTML_NAME); await type('#phone', 'abc'); await page.click('#submit');
   has(await text('#phone-err'), 'אינו תקין', 'phone'); eq((await active()).id, 'phone', 'focus');
   await type('#phone', '050-123 4567'); await type('#business_name', '<img src=x onerror=alert(1)>');
-  await page.click('#submit'); has(await text('#a11y_contact_name-err'), 'יש להזין שם איש קשר לנגישות', 'a11y contact is required'); eq((await active()).id, 'a11y_contact_name', 'focus');
+  // owner notes 18.12: the accessibility contact starts as the owner (name and phone typed above); no diagnosis visits by default
+  eq(await page.$eval('#diag_off', (n) => n.checked), true, 'diagnosis visits off by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
+  await page.click('#diag_on'); // the rest of this run exercises the diagnosis visit
+  await page.click('#submit'); eq((await active()).id, 'a11y_contact_email', 'focus on the one thing still missing');
   has(await text('#a11y_contact_email-err'), 'יש להזין אימייל', 'a11y mail required'); await type('#a11y_contact_email', 'no-at'); await page.click('#submit'); has(await text('#a11y_contact_email-err'), 'אינה תקינה', 'a11y mail format');
   await type('#a11y_contact_name', 'רכז <b>בדוי</b>'); await type('#a11y_contact_phone', '050-0000000'); await type('#a11y_contact_email', 'a11y@example.test');
+  await type('#full_name', HTML_NAME + ' '); eq(await page.$eval('#a11y_contact_name', (n) => n.value), 'רכז <b>בדוי</b>', 'what the owner typed is not overwritten');
   await nav(() => page.click('#submit'));
   eq(path(), '/pages/home.html', 'path');
   await waitText('#h1', 'דנה');
@@ -1332,18 +1336,47 @@ await step('feedback: refused before completion, empty and too long refused, HTM
 await step('home "חדש מהלקוחות": a portal answer appears (with the customer\'s name and a link), a minute-poll announces a new one, "סימון הכול כנקרא" clears it on the server', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#today-date'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }).catch(() => null);
   const w2 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקה נוספת' })).body.id; await apiCall('PATCH', `/work-orders/${w2}`, { status: 'open' });
-  await go('/pages/home.html'); await page.waitForSelector('#news-seen', { timeout: 8000 * SLOW }); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); eq(await page.$eval('.news', (n) => n.hidden), true, 'cleared'); eq((await apiGet('/customer-news')).items.length, 0, 'cleared on the server');
-  await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#today-date'); eq(await page.$eval('.news', (n) => n.hidden), true, 'still cleared after a reload (the mark is on the profile)');
+  await go('/pages/home.html'); await page.waitForSelector('#news-seen', { timeout: 8000 * SLOW }); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); const left = (await apiGet('/customer-news')).items; eq(left.every((i) => i.needs_action && !i.handled), true, 'only what still waits for the professional is left (a customer\'s earlier request for another time)'); eq(await page.$eval('.news', (n) => n.hidden), left.length === 0, 'cleared');
+  await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#today-date'); eq(await page.$eval('.news', (n) => n.hidden), left.length === 0, 'the same after a reload (the mark is on the profile)');
   // a new decision while the page is open: the next poll shows it and announces it
   const ag = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '90.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר' })).body; await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
   const tok = await linkOf(w2); const v = await portalGet(tok);
   eq((await portalAnswer(tok, '/portal/decisions', { type: 'agreement', id: v.agreements[0].id, version: v.agreements[0].version, decision: 'rejected', view_hash: v.agreements[0].view_hash })).status, 200, 'declined');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await waitText('.news', 'רותם בדוי', 8000 * SLOW); // an earlier unhandled request keeps the card visible: wait for the new one itself
   has(await text('.news'), 'רותם בדוי', 'the name'); has(await text('.news'), 'דחה', 'what happened'); has(await text('.news'), 'דרושה תגובה שלך', 'declined needs the professional');
   await waitText('#status', 'רותם בדוי'); // announced in the live region
   has(await page.$eval('.news a.item', (n) => n.getAttribute('href')), `id=${F.customer.id}`, 'link to the customer');
-  await shot('home-news'); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא');
-  const perm = await page.evaluate(() => 'Notification' in window ? Notification.permission : 'none'); if (perm === 'default') has(await text('#notify-on'), 'הפעלת התראות', 'explicit button, never on load');
+  await shot('home-news');
+  // owner notes 18.12: the rejected estimate needs the professional. Opening it marks it seen, but it stays; "mark all" does not hide it; a new estimate handles it ("טופל"), and then it is gone.
+  await page.click('.news a.item'); await page.waitForFunction(() => location.pathname.endsWith('customer.html'), { timeout: 8000 * SLOW });
+  await go('/pages/home.html'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }); has(await text('.news'), 'דרושה תגובה שלך', 'an opened item that still needs him stays');
+  await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); has(await text('.news'), 'דרושה תגובה שלך', 'mark all does not hide an unhandled item');
+  const ag2 = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '80.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר חדשה' })).body; await apiPost(`/agreements/${ag2.id}/submit`, { version: ag2.version });
+  const mine = async () => (await apiGet('/customer-news')).items.filter((i) => i.work_order_id === w2);
+  eq((await mine()).length, 0, 'opened before and now handled: it has left home (the "טופל" mark for an item not yet opened is covered by the backend tests)');
+  const perm = await page.evaluate(() => 'Notification' in window ? Notification.permission : 'none'); if (perm === 'default') { await go('/pages/profile.html'); await page.waitForSelector('#push-switch'); has(await text('#push-switch'), 'התראות לטלפון: כבוי', 'off until the owner turns it on'); eq(await page.$eval('#push-switch', (n) => n.getAttribute('aria-checked')), 'false', 'switch state'); }
+});
+
+await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200% zoom and a phone, and Esc closes it; reschedule opens with the requested time and one tap accepts it', async () => {
+  await clearNews();
+  for (const [w, h, f] of [[320, 640, 2], [640, 800, 2], [375, 700, 1]]) {
+    await page.setViewport({ width: w, height: h, deviceScaleFactor: f }); await go('/pages/profile.html'); await page.waitForSelector('#why'); await page.click('#why'); await sleep(250);
+    const r = await page.$eval('dialog[open]', (d) => { const b = d.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, vh: innerHeight, vw: innerWidth }; });
+    if (r.top < 0 || r.bottom > r.vh || r.left < 0 || r.right > r.vw) throw new Error(`sheet outside the screen at ${w}: ${JSON.stringify(r)}`);
+    await page.keyboard.press('Escape'); await sleep(150); eq(await page.$('dialog[open]'), null, 'Esc closes it');
+  }
+  // owner notes 18.12: "שינוי מועד" opens with the time the customer asked for; one tap accepts it
+  const at = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 17) + '00Z';
+  const w3 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקת מועד' })).body.id; await apiCall('PATCH', `/work-orders/${w3}`, { status: 'open' });
+  const ap3 = (await apiPost(`/work-orders/${w3}/appointments`, { kind: 'work', starts_at: at(5) })).body; const tk3 = await linkOf(w3); const pv = (await portalGet(tk3)).appointments[0];
+  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: at(8), note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
+  await go(`/pages/job.html?id=${w3}`); await page.waitForSelector(`#move-${ap3.id}`); await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-asked-when');
+  has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(at(8)).getFullYear()), 'the date is shown');
+  eq(await page.$eval('#rs-edit', (n) => n.hidden), true, 'editing is hidden until "להציע מועד אחר"');
+  await page.click('#rs-other'); eq(await page.$eval('#rs-edit', (n) => n.hidden), false, 'the edit controls appear'); await page.keyboard.press('Escape'); await sleep(200);
+  await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-accept'); await page.click('#rs-accept'); await waitText('dialog', 'המועד שונה');
+  const moved = (await apiGet(`/work-orders/${w3}/appointments`)).items[0]; eq(new Date(moved.starts_at).toISOString().slice(0, 16), at(8).slice(0, 16), 'one tap moved it to the time the customer asked for');
+  await page.setViewport(PHONE);
 });
 
 await step('the whole path as one customer: new from free text, diagnosis visit by WhatsApp, customer approves, professional sees it, estimate, approval, work visit, start, addition, reschedule, completion and summary, feedback, professional sees it', async () => {

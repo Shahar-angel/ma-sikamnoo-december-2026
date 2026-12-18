@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>הפרופיל שלי – מה סיכמנו</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
+<meta name="theme-color" content="#0a6652">
 <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/base.css">
 <script src="/config.js"></script>
@@ -34,11 +37,11 @@
 <div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
 </fieldset>
 <fieldset class="choices"><legend>ביקורי אבחון</legend>
-<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on" checked><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
-<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off"><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
+<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on"><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
+<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off" checked><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
 </fieldset>
 <fieldset class="choices" id="grp-a11y"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
-<p class="hint" id="a11y-hint">אפשר להקליט את השם והטלפון בבת אחת, לתקן ולשמור. האימייל מוקלט בנפרד.</p>
+<p class="hint" id="a11y-hint">כברירת מחדל אלה הפרטים שלכם מלמעלה, כי בעל העסק יכול להיות גם איש הקשר לנגישות. אפשר להקליד או להקליט פרטים אחרים. האימייל מוקלט בנפרד.</p>
 <div class="field" id="a11y-mic-field"></div>
 <div class="field"><label for="a11y_contact_name">שם איש הקשר</label><input id="a11y_contact_name" name="a11y_contact_name" type="text" autocomplete="off" maxlength="120" required aria-required="true"><span class="error" id="a11y_contact_name-err"></span></div>
 <div class="field"><label for="a11y_contact_phone">טלפון</label><input id="a11y_contact_phone" name="a11y_contact_phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" required aria-required="true"><span class="error" id="a11y_contact_phone-err"></span></div>
@@ -47,6 +50,7 @@
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>
+<div id="push-slot"></div>
 </main>
 <footer class="site-footer"><a href="/pages/accessibility.html">הצהרת נגישות</a><a href="/pages/privacy.html">מדיניות פרטיות</a></footer>
 </body>
