@@ -1539,3 +1539,7 @@
 - עודכן: ` wiki/accessibility.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-19 00:14] feature/brand-refresh
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` wiki/log.md `
