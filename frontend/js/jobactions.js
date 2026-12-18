@@ -8,6 +8,7 @@ import { draft } from "./steps.js";
 import { itemsEditor, amt } from "./itemsedit.js";
 import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted } from "./messages.js";
 import { sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
+import { requestedBox } from "./reqtime.js";
 import { loadProfile, vatMode } from "./wrap.js";
 
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
@@ -234,21 +235,27 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
   const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind });
   const wa = waOption({ phone: cust.phone, hasVisit: true, id: "rs-wa" });
   const go = el("button", { type: "button", class: "btn primary block", id: "rs-save" }, "שינוי המועד");
-  const form = el("div", { class: "form" }, f.node, wa.node, go);
+  const edit = el("div", { class: "form", id: "rs-edit" }, f.node, go);
+  const ask = requestedBox(appt, edit); // the customer asked for another time: it is shown first, accepted in one tap
+  const form = el("div", { class: "form" }, ...(ask ? [ask.node, wa.node, edit] : [f.node, wa.node, go]));
   const dlg = openSheet("שינוי מועד", form, opener);
   let did = false;
   dlg.addEventListener("close", () => { if (did) saved(); });
-  press(go, async () => {
-    const v = f.read();
-    if (!v) return;
-    if (!v.kind) { showErrors([document.getElementById("rs-date")], [{ input: document.getElementById("rs-date"), message: "יש להזין תאריך ושעה" }]); return; }
-    const moved = await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at: v.starts_at });
+  const move = async (starts_at) => {
+    const moved = await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at });
     did = true;
     let link = null, failed = null;
     if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ kind: moved.kind, oldAt: appt.starts_at, newAt: moved.starts_at, address }) }); } catch (e) { failed = e.message; } }
     form.replaceChildren(el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
       el("p", {}, link ? "וואטסאפ נפתח עם המועד החדש לאישור הלקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ המועד שונה");
+  };
+  if (ask) press(ask.accept, () => move(appt.requested_starts_at));
+  press(go, async () => {
+    const v = f.read();
+    if (!v) return;
+    if (!v.kind) { showErrors([document.getElementById("rs-date")], [{ input: document.getElementById("rs-date"), message: "יש להזין תאריך ושעה" }]); return; }
+    await move(v.starts_at);
   });
   return dlg;
 }

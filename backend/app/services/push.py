@@ -1,0 +1,132 @@
+"""Web Push (RFC 8030 + RFC 8291 aes128gcm + VAPID RFC 8292) with the cryptography and PyJWT libraries already pinned: no new dependency.
+Keys come from VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT; without them push is simply off and nothing else changes.
+Sending is best effort and runs after the customer's request has been answered: a failure here never reaches the customer."""
+import base64
+import hashlib
+import json
+import logging
+import os
+import time
+from urllib.parse import urlparse
+from uuid import UUID
+
+import jwt
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from app.services.supabase import eq
+
+log = logging.getLogger("app")
+# the push services browsers use; a subscription to any other host is refused (the server would otherwise POST to an address the client chose)
+HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "push.services.mozilla.com", "push.apple.com", "notify.windows.com")
+MAX_DEVICES = 10
+
+
+def b64d(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def b64e(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def known_host(endpoint: str) -> bool:
+    u = urlparse(endpoint)
+    h = u.hostname or ""
+    return u.scheme == "https" and not u.username and not u.password and u.port in (None, 443) and any(h == d or h.endswith("." + d) for d in HOSTS)
+
+
+def endpoint_hash(endpoint: str) -> str:
+    return hashlib.sha256(endpoint.encode()).hexdigest()
+
+
+def encrypt(payload: bytes, p256dh: str, auth: str) -> bytes:
+    """RFC 8291 aes128gcm: one record, the body is salt | record size | key id (our ephemeral public key) | ciphertext."""
+    ua_pub, auth_secret = b64d(p256dh), b64d(auth)
+    eph = ec.generate_private_key(ec.SECP256R1())
+    as_pub = eph.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    shared = eph.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_pub))
+    ikm = HKDF(hashes.SHA256(), 32, auth_secret, b"WebPush: info\x00" + ua_pub + as_pub).derive(shared)
+    salt = os.urandom(16)
+    cek = HKDF(hashes.SHA256(), 16, salt, b"Content-Encoding: aes128gcm\x00").derive(ikm)
+    nonce = HKDF(hashes.SHA256(), 12, salt, b"Content-Encoding: nonce\x00").derive(ikm)
+    ct = AESGCM(cek).encrypt(nonce, payload + b"\x02", None)  # 0x02: the last (only) record
+    return salt + (4096).to_bytes(4, "big") + bytes([len(as_pub)]) + as_pub + ct
+
+
+def valid_keys(public: str, private: str) -> bool:
+    try:
+        key = ec.derive_private_key(int.from_bytes(b64d(private), "big"), ec.SECP256R1())
+        pub = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        return len(b64d(private)) == 32 and b64e(pub) == public
+    except ValueError:
+        return False
+
+
+class Push:
+    def __init__(self, public_key: str, private_key: str, subject: str, http):
+        self.public_key, self.subject, self.http = public_key, subject, http
+        self._key = ec.derive_private_key(int.from_bytes(b64d(private_key), "big"), ec.SECP256R1()) if public_key else None
+
+    @property
+    def enabled(self) -> bool:
+        return self._key is not None
+
+    async def send(self, sub: dict, payload: dict) -> int:
+        """Returns the push service's status (201 sent; 404 and 410: the subscription is gone). 0: could not reach it."""
+        if not known_host(sub["endpoint"]):  # checked again here: a row is never trusted to name the host
+            return 0
+        u = urlparse(sub["endpoint"])
+        token = jwt.encode({"aud": f"{u.scheme}://{u.netloc}", "exp": int(time.time()) + 12 * 3600, "sub": self.subject}, self._key, algorithm="ES256")
+        try:
+            body = encrypt(json.dumps(payload, ensure_ascii=False).encode(), sub["p256dh"], sub["auth"])  # a bad key fails this device only
+            r = await self.http.post(sub["endpoint"], content=body, timeout=10, follow_redirects=False, headers={
+                "Authorization": f"vapid t={token}, k={self.public_key}", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
+                "TTL": "86400", "Urgency": "normal"})
+            return r.status_code
+        except Exception:
+            return 0
+
+
+# the short Hebrew line for each customer action; the customer's first name is the only personal detail
+TEXT = {"approved": "אישר/ה את ההצעה", "rejected": "דחה/תה את ההצעה", "confirm": "אישר/ה את הביקור", "decline": "דחה/תה את הביקור",
+        "other_time": "ביקש/ה מועד אחר", "question": "שאל/ה שאלה", "feedback": "השאיר/ה משוב"}
+
+
+async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) -> None:
+    """Background task. Never raises."""
+    try:
+        push = state.push
+        if not push.enabled:
+            return
+        sv = state.sb.service()
+        subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null", "order": "created_at.desc", "limit": str(MAX_DEVICES)})
+        if not subs:
+            return
+        name = "לקוח"
+        wo = await sv.select("work_orders", {"id": eq(work_order_id), "select": "customer_id"})
+        if wo:
+            c = await sv.select("customers", {"id": eq(UUID(str(wo[0]["customer_id"]))), "select": "full_name"})
+            if c and c[0]["full_name"].strip():
+                name = c[0]["full_name"].split()[0][:30]
+        payload = {"title": "מה סיכמנו", "body": f"{name} {TEXT.get(kind, 'ענה/תה')}", "url": f"/pages/job.html?id={work_order_id}", "tag": str(work_order_id)}
+        for s in subs:
+            if await push.send(s, payload) in (404, 410):
+                await sv.update("push_subscriptions", {"id": eq(UUID(str(s["id"])))}, {"disabled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    except Exception as e:
+        log.warning("push failed: %s", type(e).__name__)  # the type only, never the subscription
+
+
+async def take_over(factory, owner_id: UUID, h: str, p256dh: str, auth: str) -> bool:
+    """A known browser (turned off before, or used by another account) now belongs to this owner again. False: it is a new browser."""
+    return bool(await factory.service().update("push_subscriptions", {"endpoint_hash": f"eq.{h}"},
+                                               {"owner_id": str(owner_id), "p256dh": p256dh, "auth": auth, "disabled_at": None}))  # h is a local sha256 hex digest
+
+
+def queue(request, owner_id, work_order_id, kind: str) -> None:
+    """Called by the portal services: runs after the response (the route's BackgroundTasks, attached by the attach_after dependency)."""
+    bg = getattr(request.state, "after", None)
+    if bg is not None:
+        bg.add_task(notify_owner, request.app.state, UUID(str(owner_id)), UUID(str(work_order_id)), kind)

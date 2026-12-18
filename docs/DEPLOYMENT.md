@@ -76,6 +76,8 @@
 | `A11Y_COORDINATOR_NAME`, `A11Y_COORDINATOR_EMAIL`, `A11Y_COORDINATOR_PHONE` | app | לא (ציבורי בהצהרה). רכז הנגישות של המפעיל. עד ההשקה נשארים ריקים וההצהרה מציגה מציין מקום מסומן |
 | `A11Y_AUDIT_DATE`, `A11Y_UPDATED_DATE`, `A11Y_RESPONSE_DAYS` (14) | app | לא. תאריך הבדיקה המקצועית, תאריך עדכון ההצהרה וזמן המענה בימים |
 | `OPERATOR_NAME`, `OPERATOR_EMAIL` | app | לא. שם המפעיל ואימייל לענייני פרטיות, במדיניות הפרטיות |
+| `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT` | app | לא (המפתח הציבורי נשלח לדפדפן). התראות לטלפון (Web Push). כולם ריקים: ההתראות כבויות והשאר עובד. `VAPID_SUBJECT` הוא `mailto:כתובת` או כתובת https |
+| `VAPID_PRIVATE_KEY` | app | **כן, סוד.** המפתח הפרטי של ההתראות. מייצרים זוג עם `python backend/tools/gen_vapid.py --show-private`, מגדרים ישר ב-Railway, ולא מדביקים בשום מקום. מפתח חדש מנתק את כל המכשירים הרשומים (צריך לכבות ולהדליק את המתג מחדש) |
 | `RETENTION_FILES_DAYS` | משימת purge | לא. ריק או 0: כבוי. מספר חיובי: הקלטות ותמונות ישנות מכך נמחקות מהאחסון |
 | `API_BASE_URL` | frontend | לא (לא בשימוש כשהשרת מגיש את הדפים) |
 

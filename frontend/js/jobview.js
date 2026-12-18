@@ -21,11 +21,13 @@ export function approvals(bill, agreements = []) {
 
 export const det = (title, kids, open = false) => el("details", { class: "disc", ...(open ? { open: true } : {}) }, el("summary", {}, title), el("div", { class: "disc-body" }, ...kids));
 
+// the database writes "סכום 1392.40 ILS" into approval events: shown as ₪1,392.40
+const shekel = (t) => t.replace(/(\d+(?:\.\d+)?) ILS\b/g, (_, n) => new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" }).format(+n));
 export function eventLine(e) {
   if (e.source_reference === "opening") return "נפתחה העבודה";
   if (e.source_reference?.startsWith("visit_note:")) return `מה היה בביקור${e.visibility === "internal" ? " (פנימי)" : ""}: ${e.description}`;
   const t = EVENT[e.event_type] || "עדכון";
-  return e.event_type === "approval" || e.event_type === "appointment" ? e.description : `${t}: ${e.description}`;
+  return e.event_type === "approval" || e.event_type === "appointment" ? shekel(e.description) : `${t}: ${e.description}`;
 }
 
 const statusTag = (a) => a.status === "draft" ? "עוד לא אושר על ידי הלקוח (טיוטה)" : a.status === "pending" ? "נשלח ללקוח, ממתין לאישור" : a.status === "approved" ? "אושר על ידי הלקוח" : "";

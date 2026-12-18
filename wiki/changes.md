@@ -1395,3 +1395,102 @@
 - עודכן: ` wiki/demo.md `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-18 12:17] feature/log-main-34
+- עודכן: ` wiki/log.md `
+
+## [2026-12-18 16:37] feature/owner-notes-18
+- עודכן: ` Dockerfile `
+- עודכן: ` README.md `
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- נוסף: ` backend/app/api/push.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/portal.py `
+- נוסף: ` backend/app/services/push.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_permissions.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- נוסף: ` backend/tools/gen_vapid.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/ACCESSIBILITY.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-ai-card.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- עודכן: ` docs/images/demo-final-bill.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-portal-estimate.png `
+- עודכן: ` docs/status.html `
+- נוסף: ` frontend/assets/icon-192.png `
+- נוסף: ` frontend/assets/icon-512.png `
+- נוסף: ` frontend/assets/icon-maskable-512.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/jobactions.js `
+- נוסף: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/profile.js `
+- נוסף: ` frontend/js/reqtime.js `
+- נוסף: ` frontend/manifest.webmanifest `
+- עודכן: ` frontend/pages/accessibility.html `
+- ועוד 21
+
+## [2026-12-18 19:26] feature/owner-notes-18
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-ai-card.png `
+- נוסף: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- נוסף: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-final-bill.png `
+- עודכן: ` docs/images/demo-home.png `
+- נוסף: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-landing.png `
+- נוסף: ` docs/images/demo-login.png `
+- עודכן: ` docs/images/demo-portal-estimate.png `
+- נוסף: ` docs/images/demo-profile.png `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/pages/accessibility.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/forgot.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/login.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/portal.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/pages/terms.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-18 19:29] feature/owner-notes-18
+- עודכן: ` backend/app/services/push.py `
+- נוסף: ` backend/tests/test_push_guard.py `
+- עודכן: ` supabase/migrations/20261218100000_owner_notes.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-18 20:21] feature/owner-notes-18
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-18 20:59] feature/owner-notes-18
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

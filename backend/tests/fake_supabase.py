@@ -18,13 +18,14 @@ MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "au
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
        "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs",
-       "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances"}
+       "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions"}
 CAL_FNS = {"create_calendar_state", "consume_calendar_state", "save_calendar_connection", "get_calendar_connection", "set_calendar_state",
            "disconnect_calendar", "claim_calendar_jobs", "finish_calendar_job"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances"}}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
-           "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set(), "terms_acceptances": {"select"}}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
+           "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set(), "terms_acceptances": {"select"},
+           "news_seen": {"select", "insert"}, "push_subscriptions": {"select", "insert", "update"}}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
@@ -41,6 +42,8 @@ INSERT_COLS = {
     "appointment_reminder_prefs": {"appointment_id", "owner_id", "work_order_id", "day_before", "hours_before"},
     "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status"},
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
+    "news_seen": {"owner_id", "event_id"},
+    "push_subscriptions": {"owner_id", "endpoint", "endpoint_hash", "p256dh", "auth"},
 }
 UPDATE_COLS = {
     "profiles": {"full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email", "news_seen_at"},
@@ -54,6 +57,7 @@ UPDATE_COLS = {
     "appointment_reminder_prefs": {"day_before", "hours_before"},
     "ai_tasks": {"work_order_id", "result", "confidence", "status"},
     "notifications": {"status", "sent_at"},
+    "push_subscriptions": {"disabled_at"},
 }
 NOT_NULL = {"profiles": {"full_name"}, "customers": {"full_name", "phone", "address"}, "work_orders": {"customer_id", "title"},
             "work_agreements": {"terms"}, "permissions": {"maximum_amount", "permitted_scope"},
@@ -438,7 +442,7 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": True, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
         if row["vat_mode"] not in ("add", "exempt"):
             raise Err(400, "23514")
 
@@ -580,6 +584,19 @@ class FakeSupabase:
             raise Err(400, "23514")
         if row["work_order_id"]:
             self.wo_fk(row)
+
+    def new_news_seen(self, row, role, sub):
+        if not self.exists("work_events", row["event_id"], owner_id=row["owner_id"]):
+            raise Err(403, "42501")  # the policy: only an event of the same owner
+        if any(r["owner_id"] == row["owner_id"] and r["event_id"] == row["event_id"] for r in self.tables["news_seen"]):
+            raise Err(409, "23505")
+
+    def new_push_subscriptions(self, row, role, sub):
+        if not row["endpoint"].startswith("https://") or not re.fullmatch("[0-9a-f]{64}", row["endpoint_hash"]):
+            raise Err(400, "23514")
+        if any(r["endpoint_hash"] == row["endpoint_hash"] for r in self.tables["push_subscriptions"]):
+            raise Err(409, "23505")
+        row.update({"disabled_at": None, **row})
 
     def new_notifications(self, row, role, sub):
         row.update({"status": "pending", "sent_at": None, **row})

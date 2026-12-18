@@ -66,7 +66,7 @@
     // today: three visits
     const ju = wo(uri, "החלפת דוד חשמלי", "in_progress", now - 6 * DAY); opened(ju, "דוד ישן מטפטף, צריך להחליף לדוד 50 ליטר.", now - 6 * DAY);
     const ua = ag(ju, items(["דוד חשמלי 50 ליטר", 850], ["עבודה", 330]), true, "approved", now - 5 * DAY); appt(ju, "work", at(0, 9, 0), "confirmed");
-    ev(ju, "approval", `הלקוח אישר: הצעת מחיר (סכום ${ua.total_amount} ILS)`, "customer_approved", "agreement v1", "customer", now - 5 * 36e5, null);
+    ev(ju, "approval", `הלקוח אישר: הצעת מחיר (סכום ₪${Number(ua.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", "agreement v1", "customer", now - 5 * 36e5, null);
     const jn = wo(noa, "בדיקת לחץ מים נמוך", "open", now - 3 * DAY); opened(jn, "לחץ המים במקלחת חלש, צריך לבדוק.", now - 3 * DAY);
     const na = appt(jn, "diagnosis", at(0, 15, 0), "change_requested", { net_amount: "150.00", add_vat: true, vat_rate: "18.00", fee_total: "177.00", requested_starts_at: iso(at(1, 11, 0)), last_actor: "customer", version: 2 });
     ev(jn, "appointment", `הלקוח ביקש מועד אחר: ${local(at(1, 11, 0))}`, "original", `appointment ${na.id} v2`, "customer", now - 2 * 36e5, null);
@@ -310,14 +310,20 @@
   R("POST", `/appointments/${ID}/cancel`, (m, b) => { const a = db.appts.find((x) => x.id === m[1]); if (!a) return NOT_FOUND; if (b.version !== a.version) return E(409, "stale_version", "הפגישה עודכנה. רעננו ונסו שוב"); a.status = "cancelled"; a.version++; return ok(apptOut(a)); });
 
   // news: what customers decided (customer-authored events), since the professional last marked it seen
+  const NEEDS = /^(הלקוח דחה|הלקוח ביקש מועד אחר)/;
   R("GET", "/customer-news", () => {
-    const seen = db.profile.news_seen_at ? ts(db.profile.news_seen_at) : 0;
-    const items = db.events.filter((e) => e.created_by === null && ["approval", "appointment", "customer_communication"].includes(e.event_type) && ["original", "customer_approved"].includes(e.source_type) && ts(e.created_at) > seen)
-      .sort((a, b) => ts(b.created_at) - ts(a.created_at)).slice(0, 20).map((e) => { const w = wo(e.work_order_id), c = cust(w.customer_id);
-        return { id: e.id, created_at: e.created_at, text: e.description, work_order_id: w.id, customer_id: c.id, customer_name: c.full_name, kind: e.source_reference === "feedback" ? "feedback" : "answer", needs_action: /^(הלקוח דחה|הלקוח ביקש מועד אחר)/.test(e.description) }; });
+    const seen = db.profile.news_seen_at ? ts(db.profile.news_seen_at) : 0, opened = db.newsSeen || (db.newsSeen = []);
+    const items = db.events.filter((e) => e.created_by === null && ["approval", "appointment", "customer_communication"].includes(e.event_type) && ["original", "customer_approved"].includes(e.source_type)).sort((a, b) => ts(b.created_at) - ts(a.created_at))
+      .map((e) => { const w = wo(e.work_order_id), c = cust(w.customer_id), needs = NEEDS.test(e.description), m = /^appointment (\S+) v(\d+)$/.exec(e.source_reference || "");
+        const a = m && db.appts.find((x) => x.id === m[1]), done = needs && (!!w.completed_at || w.status === "closed" || (!!m && (!a || a.version > +m[2])));
+        return { id: e.id, created_at: e.created_at, text: e.description, work_order_id: w.id, customer_id: c.id, customer_name: c.full_name, kind: e.source_reference === "feedback" ? "feedback" : "answer", needs_action: needs && !done, handled: !!done,
+          keep: (ts(e.created_at) > seen && !opened.includes(e.id)) || (needs && !done) }; })
+      .filter((i) => i.keep).slice(0, 20).map(({ keep, ...i }) => i);
     return ok({ items });
   });
   R("POST", "/customer-news/seen", (_m, b) => { const up = Math.min(ts(b.up_to), Date.now()); if (isNaN(up)) return body422; db.profile.news_seen_at = isoMs(up); return ok({ seen_at: db.profile.news_seen_at }); });
+  R("POST", `/customer-news/${ID}/seen`, (m) => { if (!db.events.some((e) => e.id === m[1])) return NOT_FOUND; (db.newsSeen || (db.newsSeen = [])).includes(m[1]) || db.newsSeen.push(m[1]); return ok({ seen: true }); });
+  R("GET", "/push/config", () => ok({ enabled: false, public_key: null })); // the demo has no push service: the switch explains it
 
   // the "AI": fixed, realistic answers
   R("POST", "/ai/propose-work-order", (_m, b) => { const t = String(b?.text || "").trim(); if (!t) return body422; return ok(task("propose_work_order", null, proposeWork(t)), 201); });
@@ -378,7 +384,7 @@
     const a = db.ags.find((y) => y.id === b.id && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
     if (a.status !== "pending" || a.version !== b.version || view(a) !== b.view_hash) return E(409, "stale_version", "הבקשה עודכנה");
     const yes = b.decision === "approved"; a.status = yes ? "approved" : "rejected";
-    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ${a.total_amount} ILS)`, "customer_approved", `agreement v${a.version}`, "customer", null);
+    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null);
     return ok({ type: "agreement", id: a.id, decision: b.decision, recorded: true });
   });
   R("POST", `/portal/appointments/${ID}/response`, (m, b, _q, h) => {

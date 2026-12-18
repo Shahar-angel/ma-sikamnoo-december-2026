@@ -221,17 +221,25 @@ await step('outside the flow: polite "בדמו לא זמין", nothing breaks (a
   await page.keyboard.press('Escape');
 });
 
+await step('the job screen of a finished job', async () => {
+  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#results a.item');
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/customer.html')), page.evaluate(() => document.querySelector('#results a.item').click())]);
+  await page.waitForSelector('#full-file');
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/job.html')), page.click('#full-file')]);
+  await page.waitForSelector('#h1'); await settle(); await shot('job'); await a11y('job');
+});
+
 await step('other screens load: customers, appointments, profile, an old link', async () => {
-  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#results a.item'); has(await body(), 'הלקוחות האחרונים', 'customers');
-  await go('/pages/appointments.html'); await page.waitForSelector('ul[aria-label="הפגישות הקרובות"] li'); has(await body(), 'נועה ברק', 'appointments');
-  await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); has(await page.$eval('#full_name', (n) => n.value), 'אבי מנשה', 'profile');
+  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#results a.item'); has(await body(), 'הלקוחות האחרונים', 'customers'); await shot('customers'); await a11y('customers');
+  await go('/pages/appointments.html'); await page.waitForSelector('ul[aria-label="הפגישות הקרובות"] li'); has(await body(), 'נועה ברק', 'appointments'); await shot('appointments'); await a11y('appointments');
+  await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); has(await page.$eval('#full_name', (n) => n.value), 'אבי מנשה', 'profile'); await shot('profile'); await a11y('profile');
   await go('/'); await go('/pages/portal.html#' + 'z'.repeat(43)); await waitBody('הקישור פג תוקף');
   await go('/'); await go('/pages/portal.html#short'); await waitBody('הקישור פג תוקף');
 });
 
 await step('reload keeps the state (sessionStorage), the sign-out goes to login, any credentials work', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#today-h'); await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#today-h');
-  await page.click('#menu-btn'); await page.click('#signout'); await page.waitForFunction(() => location.pathname.endsWith('/login.html'));
+  await page.click('#menu-btn'); await page.click('#signout'); await page.waitForFunction(() => location.pathname.endsWith('/login.html')); await shot('login'); await a11y('login');
   await type('#email', 'anyone@example.test'); await type('#password', 'whatever1'); await page.click('#submit');
   await page.waitForFunction(() => location.pathname.endsWith('/home.html'), { timeout: 10000 }); await page.waitForSelector('#today-h');
 });

@@ -39,6 +39,19 @@ def test_security_headers_on_static_pages(web):
         assert h["referrer-policy"] == "no-referrer" and h["x-content-type-options"] == "nosniff"
 
 
+def test_service_worker_and_manifest_are_served_from_the_root_under_the_strict_policy(web):
+    sw = web.get("/sw.js")
+    assert sw.status_code == 200 and sw.headers["content-type"].startswith("text/javascript") and sw.headers["cache-control"] == "no-store"
+    assert "caches." not in sw.text and "fetch" not in sw.text.replace("showNotification", "")  # no offline copy of the app, no request interception
+    m = web.get("/manifest.webmanifest")
+    assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
+    data = m.json()
+    assert data["dir"] == "rtl" and data["lang"] == "he" and data["start_url"] == "/pages/home.html" and data["display"] == "standalone"
+    for icon in data["icons"]:
+        assert web.get(icon["src"]).status_code == 200
+    assert "script-src" not in sw.headers["content-security-policy"] and "worker-src" not in sw.headers["content-security-policy"]  # falls back to default-src 'self'
+
+
 def test_root_redirects_to_home(web):
     r = web.get("/", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/pages/home.html"
