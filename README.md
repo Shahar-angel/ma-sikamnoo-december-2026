@@ -26,7 +26,7 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-18 · גרסת האפליקציה בדמו: `aaa6e6e`
+עודכן לאחרונה: 2026-12-18 · גרסת האפליקציה בדמו: `9b1f86e`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -290,12 +290,12 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-18` תיקון E2E, סבב 2: שורש אמיתי
 - `2026-12-18` תיקון E2E: אנימציית החלונית
 - `2026-12-18` עיצוב מחדש
 - `2026-12-18` הערות הבעלים 18.12
 - `2026-12-18` סבב ההשלמה והסרטון מוזגו ל-main
 - `2026-12-18` סרטון הצגה
-- `2026-12-17` E2E ב-CI: זמני המתנה ארוכים פי 3
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

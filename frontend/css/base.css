@@ -551,7 +551,7 @@ details.disc details.disc{box-shadow:none;background:var(--tint-2);border-radius
 dialog.sheet{border-radius:var(--r-hero);box-shadow:var(--sh-2);padding:var(--s4) var(--s5) var(--s5)}
 dialog.sheet::backdrop{background:rgba(22,33,43,.5)}
 dialog[open].sheet{animation:sheetin .22s var(--ease)}
-@keyframes sheetin{from{opacity:0}to{opacity:1}}
+@keyframes sheetin{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
 dialog.sheet .sheet-head h2{font-size:var(--t-title)}
 
 /* the customer header on a card and the profile blocks */

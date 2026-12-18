@@ -1105,7 +1105,7 @@ await step('set a visit later: the sheet (kind, date, time), the WhatsApp option
   const a0 = await count('appointments');
   await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date');
   eq(await page.$eval('#sv-wa', (n) => n.disabled), true, 'disabled until there is a time'); has(await text('#sv-wa-why'), 'אין ביקור', 'reason');
-  await setVal('#sv-date', '2020-01-01'); await setVal('#sv-time', '09:00'); await page.click('dialog button[type=submit]'); has(await text('#sv-date-err'), 'בעתיד', 'past refused'); eq(await count('appointments'), Number(a0), 'nothing saved');
+  await setVal('#sv-date', '2020-01-01'); await setVal('#sv-time', '09:00'); await page.click('dialog button[type=submit]'); has(await text('#sv-date-err'), 'בעתיד', 'past refused'); await waitText('dialog .sheet-live-alert', 'בעתיד'); eq(await count('appointments'), Number(a0), 'nothing saved');
   await setVal('#sv-date', tomorrowISO()); await setVal('#sv-time', '15:00'); eq(await page.$eval('#sv-wa', (n) => n.checked && !n.disabled), true, 'on by default once there is a time'); await shot('visit-sheet');
   await page.click('dialog button[type=submit]'); await waitText('dialog', '✓'); eq(await count('appointments'), Number(a0) + 1, 'one visit');
   const url = await opened(); has(url, 'https://wa.me/972509991111?text=', 'wa.me to the customer'); has(waText(url), '/portal.html#', 'the portal link in the message'); R3.token = /#([A-Za-z0-9_-]{43})/.exec(waText(url))[1];
@@ -1245,7 +1245,7 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   // 2. reschedule an upcoming visit
   const when = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 17) + '00Z'; const ap = (await apiPost(`/work-orders/${R4.wo}/appointments`, { kind: 'work', starts_at: when })).body;
   await go(`/pages/job.html?id=${R4.wo}`); await page.waitForSelector('[id^=move-]'); await page.click('[id^=move-]'); await page.waitForSelector('dialog[open] #rs-date');
-  await setVal('#rs-date', '2020-01-01'); await setVal('#rs-time', '09:00'); await page.click('#rs-save'); has(await text('#rs-date-err'), 'בעתיד', 'past refused');
+  await setVal('#rs-date', '2020-01-01'); await setVal('#rs-time', '09:00'); await page.click('#rs-save'); has(await text('#rs-date-err'), 'בעתיד', 'past refused'); await waitText('dialog .sheet-live-alert', 'בעתיד'); // the sheet's alert line appears 30 ms later and moves the button: wait for it before the next click
   await setVal('#rs-date', tomorrowISO()); await setVal('#rs-time', '11:00'); await page.click('#rs-save'); await waitText('dialog', '✓ המועד שונה');
   const moved = (await apiGet(`/work-orders/${R4.wo}/appointments`)).items.find((a) => a.id === ap.id); eq(moved.version > ap.version, true, 'rescheduled'); has(waText(await opened()), 'שינינו את מועד', 'wa text, new time'); await closeSheet();
   // 3. the estimate: offline first, then through the AI route (mock), edited card, saved and offered
