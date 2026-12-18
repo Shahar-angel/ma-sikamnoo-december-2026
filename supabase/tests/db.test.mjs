@@ -2223,15 +2223,19 @@ test('owner notes: news_seen is the professional\'s own, only for an event of th
 })
 
 test('owner notes: push_subscriptions are the owner\'s, https only, one per device; turning off only sets disabled_at, nothing is deleted', async () => {
-  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), hash = createHash('sha256').update('x').digest('hex')
-  const ins = (uid, ep, h = hash, owner = uid) => pro(uid, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,$2,$3,$4,$5)`, [owner, ep, h, p256dh, auth])
+  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), sha = (ep) => createHash('sha256').update(ep).digest('hex'), hash = sha('https://fcm.googleapis.com/fcm/send/abc123456789')
+  const ins = (uid, ep, h = sha(ep), owner = uid) => pro(uid, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,$2,$3,$4,$5)`, [owner, ep, h, p256dh, auth])
   await ins(A, 'https://fcm.googleapis.com/fcm/send/abc123456789')
   await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/abc123456789'), /duplicate key/) // one row per device
   await denied(ins(A, 'http://fcm.googleapis.com/fcm/send/xyz123456789', 'b'.repeat(64)), /check constraint/)
   await denied(ins(A, 'https://x', 'c'.repeat(64)), /check constraint/)
   await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/xyz123456789', 'NOTHEX'), /check constraint/)
   await denied(pro(A, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,'https://fcm.googleapis.com/fcm/send/q1234567890',$2,'short',$3)`, [A, 'd'.repeat(64), auth]), /check constraint/)
-  await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/o2345678901', 'f'.repeat(64), A), /row-level security/) // not for someone else
+  await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/o2345678901', undefined, A), /row-level security/) // not for someone else
+  // security review 18.12: a direct REST insert gets the backend's checks too
+  await denied(ins(A, 'https://internal.example:8443/x1234567890'), /check constraint/) // not a push service
+  await denied(ins(A, 'https://u@fcm.googleapis.com/fcm/send/x1234567890'), /check constraint/)
+  await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/h1234567890', 'f'.repeat(64)), /check constraint/) // the hash must be the endpoint's
   assert.equal((await pro(A, 'select * from push_subscriptions')).length, 1)
   assert.equal((await pro(B, 'select * from push_subscriptions')).length, 0)
   assert.equal((await pro(B, `update push_subscriptions set disabled_at = now() returning id`)).length, 0) // not another's
@@ -2244,6 +2248,9 @@ test('owner notes: push_subscriptions are the owner\'s, https only, one per devi
   assert.equal((await svc(`update push_subscriptions set owner_id = $2, disabled_at = null where endpoint_hash = $1 returning id`, [hash, B])).length, 1) // another account signs in on the same browser
   assert.equal((await pro(B, 'select * from push_subscriptions')).length, 1)
   assert.equal((await pro(B, `update push_subscriptions set disabled_at = now() returning id`)).length, 1) // the owner turns it off
+  for (let i = 1; i <= 10; i++) await ins(A, `https://fcm.googleapis.com/fcm/send/cap${i}abcdefgh`) // A has no active device left here
+  await denied(ins(A, 'https://fcm.googleapis.com/fcm/send/cap11abcdefgh'), /too many devices/) // at most 10 active devices
+  await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
 })
 
 test('owner notes: a new profile has diagnosis visits off, an explicit choice stays', async () => {

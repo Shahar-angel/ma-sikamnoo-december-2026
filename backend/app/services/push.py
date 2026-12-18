@@ -76,10 +76,12 @@ class Push:
 
     async def send(self, sub: dict, payload: dict) -> int:
         """Returns the push service's status (201 sent; 404 and 410: the subscription is gone). 0: could not reach it."""
+        if not known_host(sub["endpoint"]):  # checked again here: a row is never trusted to name the host
+            return 0
         u = urlparse(sub["endpoint"])
         token = jwt.encode({"aud": f"{u.scheme}://{u.netloc}", "exp": int(time.time()) + 12 * 3600, "sub": self.subject}, self._key, algorithm="ES256")
-        body = encrypt(json.dumps(payload, ensure_ascii=False).encode(), sub["p256dh"], sub["auth"])
         try:
+            body = encrypt(json.dumps(payload, ensure_ascii=False).encode(), sub["p256dh"], sub["auth"])  # a bad key fails this device only
             r = await self.http.post(sub["endpoint"], content=body, timeout=10, follow_redirects=False, headers={
                 "Authorization": f"vapid t={token}, k={self.public_key}", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
                 "TTL": "86400", "Urgency": "normal"})
@@ -100,7 +102,7 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
         if not push.enabled:
             return
         sv = state.sb.service()
-        subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null"})
+        subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null", "order": "created_at.desc", "limit": str(MAX_DEVICES)})
         if not subs:
             return
         name = "לקוח"

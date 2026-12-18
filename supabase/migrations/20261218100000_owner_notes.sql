@@ -22,14 +22,26 @@ grant select, insert (owner_id, event_id) on public.news_seen to authenticated;
 create table public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references auth.users (id) on delete cascade,
-  endpoint text not null check (length(endpoint) between 20 and 500 and endpoint like 'https://%'),
-  endpoint_hash text not null unique check (endpoint_hash ~ '^[0-9a-f]{64}$'),
+  -- the same push-service allow-list as the backend, here too: a direct REST insert must not point the server at another host
+  endpoint text not null check (length(endpoint) between 20 and 500
+    and endpoint ~ '^https://([a-z0-9-]+\.)*(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)(:443)?/[^\s@\\]*$'),
+  endpoint_hash text not null unique check (endpoint_hash = encode(sha256(convert_to(endpoint, 'UTF8')), 'hex')),
   p256dh text not null check (length(p256dh) between 80 and 100),
   auth text not null check (length(auth) between 20 and 30),
   disabled_at timestamptz,
   created_at timestamptz not null default now()
 );
 create index on public.push_subscriptions (owner_id);
+-- at most 10 active devices per account, also for a direct REST insert
+create function public.push_subscriptions_cap() returns trigger language plpgsql set search_path = pg_catalog, pg_temp as $$
+begin
+  if (select count(*) from public.push_subscriptions where owner_id = new.owner_id and disabled_at is null) >= 10 then
+    raise exception 'too many devices' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+revoke execute on function public.push_subscriptions_cap() from public, anon, authenticated, service_role;
+create trigger push_subscriptions_cap before insert on public.push_subscriptions for each row execute function public.push_subscriptions_cap();
 alter table public.push_subscriptions enable row level security;
 create policy own_select on public.push_subscriptions for select to authenticated using (owner_id = (select auth.uid()));
 create policy own_insert on public.push_subscriptions for insert to authenticated with check (owner_id = (select auth.uid()));

@@ -1478,3 +1478,10 @@
 - עודכן: ` frontend/pages/terms.html `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-18 19:29] feature/owner-notes-18
+- עודכן: ` backend/app/services/push.py `
+- נוסף: ` backend/tests/test_push_guard.py `
+- עודכן: ` supabase/migrations/20261218100000_owner_notes.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/security.md `
