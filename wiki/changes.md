@@ -1546,3 +1546,7 @@
 
 ## [2026-12-19 00:31] feature/guide-band
 - עודכן: ` docs/guide.html `
+
+## [2026-12-19 16:29] feature/wiki-guide
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
