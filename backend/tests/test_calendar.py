@@ -496,7 +496,7 @@ def test_event_content_has_no_amounts_links_notes_or_tokens(ready):
     ready.confirm(ap)
     assert ready.work() == 0
     ev = ready.event(ap)
-    text = json.dumps(ev, ensure_ascii=False)
+    text = json.dumps({k: v for k, v in ev.items() if k not in ("id", "iCalUID")}, ensure_ascii=False)  # random hex: "354" can appear in it by chance
     for forbidden in ("354", "417", "הערה סודית", "777", "http", tok, "portal", "amount", "attendees", "extendedProperties", "conferenceData"):
         assert forbidden not in text, forbidden
     assert not re.search(r"[\x00-\x1f\x7f​-‏‪-‮<>]", ev["summary"] + ev.get("location", "") + ev["description"])

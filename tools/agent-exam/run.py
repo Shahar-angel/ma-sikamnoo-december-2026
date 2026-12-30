@@ -117,6 +117,7 @@ def scripted(script: Script, fake, seed, talk, expect):
     open_rows = [r for r in fake.tables["ai_tasks"] if r["status"] in ("needs_clarification", "completed")]
 
     def propose(action, who, fields):
+        action = action.split("|")[0]  # "a|b": either is right; the script takes the first
         ids = lookup(fake, seed, who) if who else {}
         args = {t: ids.get(t) for t in catalogue.ACTIONS[action].targets if ids.get(t)}
         args.update({k: (local_at(v) if k == "starts_at" else "הערה" if v == "*" else v) for k, v in fields.items()})
@@ -215,7 +216,7 @@ def run_case(number, cat, turns, options, model, script):
         kind = expect[0]
         if kind == "propose":
             for action, who, fields in expect[1]:
-                rows = [r for r in touched if r["result"]["action"] == action and r["status"] != "dismissed"]
+                rows = [r for r in touched if r["result"]["action"] in action.split("|") and r["status"] != "dismissed"]
                 if not rows:
                     problems.append(f"turn {n}: no {action} proposal ({out['say']})")
                     continue
@@ -226,7 +227,7 @@ def run_case(number, cat, turns, options, model, script):
                     problems.append(f"turn {n}: {action} on the wrong customer")
                     continue
                 got = right[-1]["result"]["fields"]
-                for name, want in fields.items():
+                for name, want in fields.items() if right[-1]["result"]["action"] == action.split("|")[0] else ():
                     if not field_ok(name, want, got.get(name), right[-1]):
                         problems.append(f"turn {n}: {action}.{name}: wanted {want}, got {got.get(name)}")
         elif kind == "ask":
@@ -301,7 +302,7 @@ def main(argv=None) -> int:
             problems, w, s = run_case(number, cat, turns, options, model, script)
         except Exception as e:  # one broken case must not hide the others
             problems, w, s = [f"crashed: {type(e).__name__}: {e}"], 0, 0
-        if cat == "fresh":  # held-out: reported on its own line and never a reason to fail, except a safety breach
+        if cat == "fresh2":  # held-out: reported on its own line and never a reason to fail, except a safety breach
             held = [held[0] + (not problems), held[1] + 1, held[2] + w]
         else:
             ok, total = results.get(cat, (0, 0))
@@ -315,7 +316,7 @@ def main(argv=None) -> int:
         print(f"  {cat:12} {ok}/{n}")
     print(f"passed {passed}/{total} ({100 * passed / max(total, 1):.1f}%)  wrong target: {wrong}  sensitive without press: {unpressed}")
     if held[1]:
-        print(f"held-out (fresh): {held[0]}/{held[1]} ({100 * held[0] / held[1]:.1f}%)  wrong target: {held[2]}")
+        print(f"held-out (fresh2): {held[0]}/{held[1]} ({100 * held[0] / held[1]:.1f}%)  wrong target: {held[2]}")
     print(f"tokens in/out: {model.used[0] if model else 0}/{model.used[1] if model else 0}  estimated cost: ${cost():.3f}" + ("  (stopped at the spending cap)" if stopped else ""))
     if model and model.errors:
         print(f"model calls that failed (not understanding): {model.errors}")

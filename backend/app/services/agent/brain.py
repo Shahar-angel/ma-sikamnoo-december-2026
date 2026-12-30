@@ -15,11 +15,14 @@ from app.agents import hebrew as H
 from app.core.errors import AppError
 from app.services.agent import catalogue as C
 from app.services.agent import flow, store
-from app.services.agent.spoken import Said
+from app.services.agent.spoken import Said, variants
 
 log = logging.getLogger("app")
 MAX_STEPS, MAX_CALLS, TURN_SECONDS = 4, 8, 25
-YES = re.compile(r"^[\s.,!?]*(?:(?:כן|נכון|אוקיי|אוקי|בסדר|מאשר|מאשרים|מאשרת|תשמור|תשמרו|שמור|זהו|מעולה)[\s.,!?]*)+$")
+_YES = "כן|נכון|אוקיי|אוקי|בסדר|מאשר|מאשרים|מאשרת|תאשר|אשר|תשמור|תשמרו|שמור|זהו|מעולה|מצוין|מצויין|יאללה|סגור|סבבה|אחלה|יופי|בטח|ברור|מאה אחוז"
+_POLITE, _END = "תודה|רבה|אחי", r"(?:[\s.,!?]+|$)"
+# the whole utterance: confirmations, with polite words around them ("סגור את התיק" is not one)
+YES = re.compile(rf"^[\s.,!?]*(?:(?:{_POLITE}){_END})*(?:(?:{_YES}){_END}(?:(?:{_POLITE}){_END})*)+$")
 CLAIMS = re.compile(r"(?<![֐-׿])ו?(נשמר|שמרתי|נשלח|שלחתי|קבעתי|ביטלתי|מחקתי|סגרתי|פתחתי|עדכנתי|בוצע)")
 MONEY = re.compile(r"₪\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:₪|שקלים|שקל|ש\"ח)")
 FALLBACK = "לא הצלחתי להבין כרגע. אפשר להגיד שוב, או להקליט ולהקליד כמו תמיד."
@@ -156,7 +159,7 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
     words = H.tokens(cust["full_name"])
     if not words:
         return None
-    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in H.term_variants(t)}
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
     if customer_id in c.known and not latest & set(words):
         return None
     said = next((w for w in words if w in c.said.words), None)
@@ -167,7 +170,7 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
         return None if said else f"מדובר אצל {cust['full_name']}? אמרו את השם."
     rest = lambda name: set(H.tokens(name)) - {key}
     for toks in reversed(c.said.tokens):
-        heard = {v for t in toks for v in H.term_variants(t)}
+        heard = {v for t in toks for v in variants(t)}
         hit = [x for x in [cust, *others] if rest(x["full_name"]) & heard]
         if len(hit) == 1:
             return None if hit[0]["id"] == customer_id else f"התכוונתם ל{hit[0]['full_name']}?"
@@ -177,7 +180,7 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
 
 async def _names_a_customer(c: Ctx) -> bool:
     """Do the latest words name an existing customer?"""
-    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in H.term_variants(t)}
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
     # shortcut: the 100 newest customers; search by each word if a professional has more
     return any(latest & set(H.tokens(x["full_name"])) for x in (await c.api.get("/customers?limit=100"))["items"])
 

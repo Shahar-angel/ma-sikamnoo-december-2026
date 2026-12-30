@@ -260,7 +260,7 @@ async def _open_job(c, f):
     return Plan(f"עבודה חדשה{' אצל ' + name if name else ''}", steps, missing, _u("job"), sensitive=bool(f.get("items") or f.get("fee")), resume=True)
 
 
-@action("update_job", "internal", "Change a job's title, description or address.", targets=("work_order_id",), fields=("title", "description", "address"))
+@action("update_job", "internal", "Change a job's title, description or address. Only when asked to change one of them.", targets=("work_order_id",), fields=("title", "description", "address"))
 async def _update_job(c, f):
     wo, cust = await job(c, f)
     if not wo:
@@ -360,7 +360,7 @@ async def _reminders(c, f):
 
 
 # ---- what happened, the estimate, additions, permissions ----
-@action("record_note", "internal", "Write down what was found or done on a visit or a job. Internal unless the professional asks to show the customer.",
+@action("record_note", "internal", "Use when asked to write down or add a note about something seen or done on an existing job (not update_job or open_job). Internal unless the professional asks to show the customer.",
         targets=("work_order_id",), fields=("text", "show_customer"), required=("text",))
 async def _note(c, f):
     wo, cust = await job(c, f)

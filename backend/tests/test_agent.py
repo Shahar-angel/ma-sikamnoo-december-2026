@@ -9,6 +9,7 @@ import pytest
 
 from app.agents.hebrew import to_local
 from app.services.agent import brain, catalogue, flow
+from app.services.agent.spoken import Said
 from tests.agent_helpers import API, Script, Talk, call, live_on, text
 from tests.conftest import A, B, hdr
 
@@ -433,3 +434,48 @@ def test_fields_that_look_alike_are_described_to_the_model():
         assert tools[tool][field]["description"]
     kind = tools["propose_draft_estimate"]["items"]["items"]["properties"]["kind"]
     assert "labor" in kind["description"] and "part" in kind["description"]
+
+
+# ---- findings of the second real-model exam ----
+@pytest.mark.parametrize("said", ["יאללה", "סגור", "סבבה תודה", "אחלה אחי", "יופי, מצוין", "מאה אחוז", "בטח", "ברור", "כן כן", "תאשר", "אשר", "סגור, נכון", "יאללה כן", "תודה רבה, מאשר"])
+def test_common_confirmations(said):
+    assert brain.YES.match(said)
+
+
+@pytest.mark.parametrize("said", ["סגור את התיק", "כן אבל רגע", "לא נכון", "כן תשנה", "לא סגור", "תודה", "אחי", "מאה", "אשר לוי"])
+def test_what_is_not_a_confirmation(said):
+    assert not brain.YES.match(said)
+
+
+def said_now(*turns):
+    return Said(list(turns), datetime(2026, 12, 30, 8, 0, tzinfo=timezone.utc))
+
+
+@pytest.mark.parametrize("words,hour", [("מחר בעשר, לא, באחת עשרה בבוקר", "11:00"), ("מחר בעשר לא באחת עשרה בבוקר", "11:00"), ("מחר בתשע, סליחה, בעשר", "10:00"),
+                                        ("מחר בשמונה בערב, בעצם בתשע", "21:00"), ("היום, רגע, מחר ב-12:00", "12:00")])
+def test_a_correction_inside_one_utterance_wins(words, hour):
+    got, ask = said_now(words).when("2026-12-31T10:00")
+    assert not ask and to_local(datetime.fromisoformat(got)).strftime("%d %H:%M") == f"31 {hour}"
+
+
+def test_a_refused_hour_is_asked_again():
+    got, ask = said_now("מחר לא בעשר").when("2026-12-31T10:00")
+    assert not got and "שעה" in ask
+
+
+def test_a_corrected_phone_and_amount_win():
+    s = said_now("הטלפון 050-1111111, לא, 052-2222222")
+    assert s.phone("050-1111111") == "052-2222222"
+    s = said_now("ברז 200, לא, 300 ועוד צינור 50")
+    assert (s.amount("200"), s.amount("50")) == ("300.00", "50.00")
+    s = said_now("ברז 200, בעצם גם עבודה 150")  # an addition, not a correction
+    assert (s.amount("200"), s.amount("150")) == ("200.00", "150.00")
+
+
+@pytest.mark.parametrize("prefix", ["ול", "וב", "ומ", "וש", "וה"])
+def test_two_letter_prefixes_on_a_name(prefix):
+    assert said_now(f"תעדכן {prefix}משה את הכתובת").name("משה") == "משה"
+
+
+def test_a_note_and_a_change_to_the_job_are_told_apart():
+    assert "write down" in catalogue.ACTIONS["record_note"].description and "Only when asked to change" in catalogue.ACTIONS["update_job"].description

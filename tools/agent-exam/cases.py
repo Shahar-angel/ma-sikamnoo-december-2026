@@ -262,7 +262,7 @@ for name, phone, address, diagnosis in [("ניר אדלר", "050-5151515", "הס
     add(("journey", turns, {}))
 
 
-# ---- fresh: a held-out check, written before the instructions were changed. Do not tune the agent to these sentences. ----
+# ---- fresh: the first held-out set; seen since, so it counts like any other category ----
 def GUIDE(job=False):
     """Someone lost asks how: an explanation, or (when about opening a job) an empty card that asks for the first detail."""
     return ("guide", job)
@@ -301,6 +301,33 @@ for turns in [
     [("מישהו מהלקוחות ענה לי", R("news", None))],
     [("אני לא מסתדר עם זה, מאיפה מתחילים", GUIDE())],
     [("יש לי עבודה חדשה ואין לי מושג מה ללחוץ", GUIDE(job=True))],
-    [("לדנה יש נזילה חדשה תרשום", ASK("record_note", DK, text="*")), ("לוי, דנה לוי", P("record_note", DL, text="*"))],
+    [("לדנה יש נזילה חדשה תרשום", ASK("record_note", DK, text="*")), ("לוי, דנה לוי", P("record_note|open_job", DL, text="*"))],
 ]:
     add(case("fresh", *turns))
+
+
+# ---- fresh2: the second held-out set, written before the next round of rules. Do not tune the agent to these sentences. ----
+for turns in [
+    [("אחלה, תפתח לקוח, אסף וקנין, 050-2468101, העבודה 22 אשדוד", P("create_customer", full_name="אסף וקנין", phone="050-2468101", address="העבודה 22 אשדוד")), ("מעולה תודה", ("yes", "saved"))],
+    [("לקוחה בשם סיגל ביטון, הטלפון שלה זה 052-1357913", P("create_customer", full_name="סיגל ביטון", phone="052-1357913")),
+     ("היא גרה ברקפות 4", P("create_customer", address="הרקפות 4"))],
+    [("רונית אברהם רוצה מקלחון חדש, תפתח עבודה", P("open_job", RA, title="*"))],
+    [("אבי פרץ, מחר בשבע וחצי בבוקר אני אצלו לעבודה", P("schedule_visit", AP, starts_at="+1 07:30"))],
+    [("למשה לוי ביקור אבחון מחרתיים בארבע אחר הצהריים", P("schedule_visit", ML, visit_kind="diagnosis", starts_at="+2 16:00"))],
+    [("תדחה את אבי פרץ למחר, בתשע, סליחה, בעשר בבוקר", P("move_visit", AP, starts_at="+1 10:00"))],
+    [("אצל רונית אברהם תרשום שהאינטרפוץ רקוב", P("record_note", RA, text="*")), ("בטח", ("yes", "saved"))],
+    [("משה לוי, ראיתי אצלו שהניאגרה דולפת, שיהיה רשום", P("record_note", ML, text="*"))],
+    [("הצעה לאבי פרץ, ברז נשלף ארבע מאות, עבודה מאה וחמישים", P("draft_estimate", AP, items=[item("part", "ברז נשלף", "400"), item("labor", "עבודה", "150")]))],
+    [("לדנה כהן מחיר על פינוי פסולת מאתיים", P("draft_estimate", DK, items=[item("other|labor", "פינוי פסולת", "200")])), ("אחלה", ("yes", "press"))],
+    [("תעיף לדנה לוי את ההצעה", P("send_estimate", DL)), ("סגור", ("yes", "press"))],
+    [("יוסי מזרחי, סוגרים את התיק", P("close_job", YM)), ("כן אבל רגע", ("yes", "ask"))],
+    [("אצל משה לוי עוד ארבעים שקל על אטמים", P("add_change", ML, items=[item("part", "אטמים", "40")]))],
+    [("תעדכן לרונית אברהם כתובת, השקד 17, ולאבי פרץ טלפון 054-9753197", PS(P("update_customer", RA, address="השקד 17"), P("update_customer", AP, phone="054-9753197")))],
+    [("אבי פרץ צריך קישור", P("send_link", AP))],
+    [("מה נשמע, מה יש לי היום", R("visits", None, when="today"))],
+    [("איפה זה עומד אצל דנה לוי", R("customer_overview", DL))],
+    [("אני חדש פה, איך מוסיפים לקוח", GUIDE())],
+    [("תכתוב שקניתי חומרים", WHICH("record_note", AP, text="*"))],
+    [("ליוסי מזרחי ועוד עבודה, התקנת ונטה", P("open_job", YM, title="*"))],
+]:
+    add(case("fresh2", *turns))

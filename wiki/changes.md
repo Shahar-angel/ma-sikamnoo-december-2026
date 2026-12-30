@@ -1973,3 +1973,13 @@
 - עודכן: ` tools/agent-exam/run.py `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 21:20] feature/agent-core
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_calendar.py `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/run.py `
+- עודכן: ` wiki/log.md `
