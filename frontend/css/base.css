@@ -660,14 +660,33 @@ main h2,dialog.sheet h2{text-decoration:underline;text-decoration-color:var(--am
 
 
 /* the live conversation */
-.live-entry{display:grid;justify-items:center;gap:2px;text-align:center}
-.live-entry p{margin:0;font-size:15px}
-.live{display:grid;gap:10px;min-width:0}
-.live [hidden]{display:none}
-.live-state{font-weight:800;font-size:22px;text-align:center;margin:0}
-.live-end{min-height:72px;font-size:21px}
-.live-log{list-style:none;margin:0;padding:0;display:grid;gap:6px;overflow-wrap:anywhere}
-.live-log .who{font-weight:800}
-.live-log .agent{color:var(--mut)}
 .btn.cue{outline:4px solid var(--ai);outline-offset:3px;animation:cue 1s ease-in-out 3}
 @keyframes cue{50%{transform:scale(1.04)}}
+
+/* the voice agent (only with LIVE_VOICE): one bar at the bottom, the same everywhere. The page keeps room for it, so it covers nothing. */
+body.has-bar{padding-bottom:var(--bar-h,84px)}
+html:has(body.has-bar){scroll-padding-bottom:calc(var(--bar-h,84px) + 16px)}
+.agent-bar{position:fixed;inset-inline:0;bottom:0;z-index:10;background:var(--sf);box-shadow:0 -1px 0 var(--hair),0 -6px 18px rgba(22,33,43,.08);padding:var(--s2) max(var(--s4),calc((100% - 640px)/2 + var(--s4))) calc(var(--s2) + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:var(--s1);max-height:60vh;overflow-y:auto}
+.agent-row{display:flex;gap:var(--s2);align-items:center;justify-content:center;flex-wrap:wrap}
+.agent-start{flex:1;max-width:340px}
+.agent-state{font-weight:800;color:var(--pri);text-align:center}
+.agent-state[data-state=muted]{color:var(--mut)}
+.agent-said{text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* a phone keyboard: the bar gets out of the way of the field being typed in (only when no conversation is on) */
+body:has(textarea:focus,input:not([type=radio]):not([type=checkbox]):focus) .agent-bar.idle{display:none}
+body.framed .site-footer{padding-bottom:var(--s4)}
+/* while talking: the screens open in a frame of this site above the bar */
+body.in-shell{padding:0;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+body.in-shell>:not(.agent-bar):not(.agent-frame):not(dialog){display:none!important}
+.agent-frame{flex:1;width:100%;border:0;min-height:0}
+body.in-shell .agent-bar{position:static;flex:none}
+.agent-alt{justify-content:center}
+.agent-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.agent-log .who{font-weight:800}
+.agent-card .row .btn{flex:1 1 130px}
+.rrow.changed{background:var(--okbg);transition:background-color .25s var(--ease)}
+/* one agent button per screen: on home it is the big microphone, so the bar shows only in a conversation or when there is something to say */
+body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
+/* recording and typing: two small links, not a second card of buttons */
+#voice .agent-alt .link,#voice:has(>.mic) .agent-alt #typing{background:none;border:0;padding:0 var(--s3);font-weight:600;font-size:16px;text-decoration:underline;border-radius:0}
+.voice-compact:has(>.agent-alt){background:none;box-shadow:none;padding:0}

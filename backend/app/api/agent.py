@@ -1,0 +1,142 @@
+"""The app-wide voice agent's routes (docs/VOICE_AGENT_PLAN.md). With LIVE_VOICE off every one is 404 and the app is as before.
+/agent/turn understands one turn; /agent/approve carries out a card the professional approved; neither keeps what was said."""
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import Field
+
+from app.api.deps import db
+from app.api.live import enabled
+from app.core.auth import AuthUser
+from app.core.errors import AppError
+from app.core.exact import ExactRoute
+from app.schemas.base import In
+from app.services.agent import brain, catalogue, store
+from app.services.agent.api import Api
+from app.services.agent.spoken import Said
+from app.services.quota import daily_quota
+from app.services.supabase import Supabase
+
+router = APIRouter(prefix="/agent", tags=["agent"], route_class=ExactRoute)
+
+
+class Turn(In):
+    who: Literal["user", "agent"]
+    text: str = Field(min_length=1, max_length=1500)
+
+
+class Shown(In):
+    id: UUID
+    rev: int = Field(ge=1, le=2_000_000_000)
+
+
+class Ids(In):
+    customer_id: UUID | None = None
+    work_order_id: UUID | None = None
+
+
+class TurnIn(In):
+    request_id: UUID
+    transcript: list[Turn] = Field(default_factory=list, max_length=24)
+    screen: str = Field("home", pattern=r"^[a-z-]{1,20}$")
+    ids: Ids = Field(default_factory=Ids)
+    cards: list[Shown] = Field(default_factory=list, max_length=5)
+    start: bool = False
+
+
+class RevIn(In):
+    rev: int = Field(ge=1, le=2_000_000_000)
+
+
+class ApproveIn(RevIn):
+    id: UUID
+
+
+class CardIn(RevIn):
+    fields: dict = Field(max_length=30)
+
+
+async def _ctx(request: Request, user: AuthUser, sb: Supabase, turns=(), screen="home", ids=None) -> brain.Ctx:
+    api = Api(request)
+    return brain.Ctx(api, sb, str(user.id), datetime.now(timezone.utc), await api.maybe("/profile"), screen, ids or {}, list(turns))
+
+
+@router.post("/turn")
+async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    st = request.app.state
+    seen: dict = st.agent_replies
+    key = (str(user.id), str(body.request_id))
+    if key in seen:  # the same request again (a retry after a lost answer): the same answer, nothing runs twice
+        if seen[key] is None:
+            raise AppError(409, "in_progress", "עוד רגע")
+        return seen[key]
+    st.agent_limiters[0].hit(f"agent:{user.id}")
+    st.agent_limiters[1].hit(f"agent:{user.id}")
+    await daily_quota(request, f"agent:{user.id}", st.settings.agent_user_daily)
+    seen[key] = None
+    try:
+        c = await _ctx(request, user, sb, [t.model_dump() for t in body.transcript], body.screen,
+                       {k: str(v) for k, v in body.ids.model_dump().items() if v})
+        out = await brain.turn(c, st.agent_model, [{"id": str(s.id), "rev": s.rev} for s in body.cards], body.start)
+    except BaseException:
+        seen.pop(key, None)
+        raise
+    seen[key] = out
+    while len(seen) > 500:  # shortcut: in memory, one server process; a table when there are several
+        seen.pop(next(iter(seen)))
+    return out
+
+
+@router.post("/approve")
+async def approve(body: ApproveIn, request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    """A PRESS on a card. Voice approval goes through /turn and can never reach a sensitive card."""
+    c = await _ctx(request, user, sb)
+    row = await store.get(sb, body.id)
+    done = await brain.execute(c, row, body.rev, "press")
+    hint = ""
+    if not done["already"]:
+        if row["result"]["action"] == "set_profile":
+            c.profile = await c.api.maybe("/profile")
+        hint = await brain.next_hint(c, row["result"], done["page"])
+    return {**done, "say": f"{'כבר נשמר' if done['already'] else 'נשמר'}: {done['title']}. {hint}".strip(),
+            "items": [brain.summary(i) for i in await store.open_items(sb, str(user.id))]}
+
+
+@router.get("/items")
+async def items(user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    rows = await store.open_items(sb, str(user.id))
+    return {"items": [brain.summary(i) for i in rows], "cards": [brain.card_of(i) for i in rows]}
+
+
+@router.post("/items/{item_id}/drop")
+async def drop(item_id: UUID, body: RevIn, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    row = await store.get(sb, item_id)
+    if row["status"] in store.OPEN and (row["rev"] != body.rev or not await store.change(sb, row, "dismissed")):
+        raise AppError(409, "status_changed", "הנושא השתנה. רעננו ונסו שוב")
+    return {"dropped": True}
+
+
+@router.post("/card/{item_id}")
+async def edit_card(item_id: UUID, body: CardIn, request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    """A correction by hand. Typed values need not have been said; the form rules still apply."""
+    row = await store.get(sb, item_id)
+    if row["status"] not in store.OPEN or row["rev"] != body.rev:
+        raise AppError(409, "status_changed", "הכרטיס השתנה. בדקו אותו שוב")
+    c = await _ctx(request, user, sb)
+    action = catalogue.ACTIONS[row["result"]["action"]]
+    c.said = Said([], c.now)
+    new = {}
+    for k, v in body.fields.items():
+        if k not in action.fields:
+            raise AppError(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
+        if v in (None, "", []):
+            row["result"]["fields"].pop(k, None)
+            continue
+        value = catalogue.typed(k, v, c.now)
+        if value is None:
+            raise AppError(422, "validation_error", f"הערך בשדה \"{catalogue.FIELDS[k][1]}\" אינו תקין")
+        new[k] = value
+    saved = await brain.save_proposal(c, action, row, {}, new, [])
+    return {"card": brain.card_of(saved)}

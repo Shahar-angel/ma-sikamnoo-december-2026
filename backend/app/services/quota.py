@@ -18,3 +18,13 @@ async def daily_quota(request: Request, scope: str, limit: int) -> None:
         return
     if not ok:
         raise AppError(429, "rate_limited", "הגעתם למכסה היומית. נסו שוב מחר, או הקלידו", {"Retry-After": "3600"})
+
+
+async def voice_seconds(request: Request, user_id: str, add: int) -> int:
+    """This month's voice seconds of a professional, after adding `add` (negative gives back). Like daily_quota, an unreachable counter
+    does not block: the per-day caps in memory still apply."""
+    try:
+        return await request.app.state.sb.service().rpc_int("voice_seconds", {"p_owner": user_id, "p_add": add})
+    except AppError:
+        log.warning("voice minutes not counted (database)")
+        return 0

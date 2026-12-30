@@ -1,7 +1,7 @@
 // profile.html: the business details (name, business, phone, e-mail, website) and the accessibility contact. GET and PUT /profile. First login = no profile yet (404): empty form, then home.
 // One microphone per group (it fills the fields, which stay editable), the e-mails have their own English-only microphone, the website is typed only.
 import { goLogin, requireSession, signOut } from "./auth.js";
-import { focusIfNavigated } from "./ui.js";
+import { agentBoot, focusIfNavigated } from "./ui.js";
 import { initMenu } from "./menu.js";
 import { api } from "./api.js";
 import { termsGate } from "./terms.js";
@@ -87,6 +87,7 @@ if (requireSession("profile")) {
   termsGate("profile");
   initMenu();
   focusIfNavigated();
+  agentBoot(); // the agent is there from the first entry, before there is a profile
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   $("#why").addEventListener("click", (ev) => openSheet("למה מבקשים את הפרטים", el("p", {}, "השם והטלפון מופיעים ללקוחות שלכם כשהם מקבלים הצעה או חשבון. את שם העסק אפשר להשאיר ריק."), ev.currentTarget));
   load();

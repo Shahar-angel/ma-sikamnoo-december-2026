@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
+import { agentOn, framed, homeItems, talkToAgent } from "./agentbar.js";
 import { notifyState } from "./notify.js";
 import { reconnectBox } from "./gcal.js";
 import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
@@ -31,29 +32,16 @@ async function load() {
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
   const news = newsBox(p.notifications === true);
   const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
-  $("#content").replaceChildren(slot, cal, news.node, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  const open = el("div", { id: "open-items" }); // "עוד לא סיימנו": the agent's open subjects, only when there are any
+  $("#content").replaceChildren(slot, cal, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
   let broken = false;
   api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
-  const away = (h) => { todayCard.hidden = h; news.setAway(h); cal.hidden = h || !broken; if (talkRow) talkRow.hidden = h; };
-  const mount = () => mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
-  const talkRow = window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia ? liveEntry(slot, away, mount) : null;
-  mount();
+  const away = (h) => { todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
+  // in the agent's frame the home button presses the host's
+  const agent = framed && window.MS_CONFIG.live ? () => window.top.document.querySelector("#agent-start")?.click() : agentOn() ? talkToAgent : null;
+  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away, agent });
+  homeItems(open);
   news.start();
-}
-
-// The second way to open a job (only when LIVE_VOICE is on): a spoken conversation. Recording and typing above stay the default.
-function liveEntry(slot, away, mount) {
-  const btn = el("button", { type: "button", class: "btn secondary", id: "live-open" }, "שיחה עם הסוכן");
-  const row = el("div", { class: "live-entry" }, btn, el("p", { class: "mut" }, "פתיחת עבודה בדיבור הלוך ושוב (ניסיוני)"));
-  slot.after(row);
-  btn.addEventListener("click", async () => {
-    try {
-      const { openLive } = await import("./live.js");
-      away(true);
-      openLive(slot, { back: () => { mount(); away(false); $("#live-open").focus(); } });
-    } catch { announce("השיחה לא נפתחה. אפשר להקליט או להקליד", { error: true }); }
-  });
-  return row;
 }
 
 // "חדש מהלקוחות": what the customers decided and did not leave home yet. An item leaves when the professional opens it (it is marked seen on the server) or marks all as read.

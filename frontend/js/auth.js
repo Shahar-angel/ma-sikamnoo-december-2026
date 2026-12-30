@@ -82,7 +82,7 @@ export async function signOut() {
 }
 
 const PAGES = { home: "/pages/home.html", profile: "/pages/profile.html", customers: "/pages/customers.html", appointments: "/pages/appointments.html" }; // pages that need no query
-export const goLogin = (next = (location.pathname.match(/(\w+)\.html$/) || [])[1]) => location.replace("/pages/login.html" + (PAGES[next] ? `?next=${next}` : ""));
+export const goLogin = (next = (location.pathname.match(/(\w+)\.html$/) || [])[1]) => window.top.location.replace("/pages/login.html" + (PAGES[next] ? `?next=${next}` : ""));
 export const nextUrl = () => PAGES[new URLSearchParams(location.search).get("next")] || null; // whitelist: no open redirect
 
 // Guard for signed-in pages. Returns false after starting a redirect.

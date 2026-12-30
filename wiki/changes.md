@@ -1830,3 +1830,46 @@
 - נוסף: ` supabase/migrations/20261230120000_agent.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 17:09] feature/agent-core
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/agents/agent_model.py `
+- נוסף: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/agent/__init__.py `
+- נוסף: ` backend/app/services/agent/api.py `
+- נוסף: ` backend/app/services/agent/brain.py `
+- נוסף: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/flow.py `
+- נוסף: ` backend/app/services/agent/spoken.py `
+- נוסף: ` backend/app/services/agent/store.py `
+- עודכן: ` backend/app/services/live.py `
+- עודכן: ` backend/app/services/quota.py `
+- עודכן: ` backend/app/services/supabase.py `
+- עודכן: ` backend/run_local.py `
+- נוסף: ` backend/tests/agent_helpers.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_live.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- נוסף: ` frontend/js/agentbar.js `
+- נוסף: ` frontend/js/agentcard.js `
+- עודכן: ` frontend/js/auth.js `
+- עודכן: ` frontend/js/home.js `
+- נמחק: ` frontend/js/live.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/terms.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/tests/fixtures/stage_cases.json `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` frontend/tests/stage.test.mjs `
+- עודכן: ` wiki/decisions.md `
+- ועוד 1

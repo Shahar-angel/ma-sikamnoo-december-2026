@@ -40,7 +40,7 @@ INSERT_COLS = {
     "attachments": {"owner_id", "work_order_id", "event_id", "file_name", "file_type", "storage_path"},
     "appointments": {"owner_id", "work_order_id", "kind", "starts_at", "duration_minutes", "note", "net_amount", "add_vat"},
     "appointment_reminder_prefs": {"appointment_id", "owner_id", "work_order_id", "day_before", "hours_before"},
-    "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status"},
+    "ai_tasks": {"owner_id", "work_order_id", "task_type", "input_reference", "result", "confidence", "status", "expires_at"},
     "notifications": {"owner_id", "work_order_id", "notification_type", "destination", "status", "sent_at"},
     "news_seen": {"owner_id", "event_id"},
     "push_subscriptions": {"owner_id", "endpoint", "endpoint_hash", "p256dh", "auth"},
@@ -55,7 +55,7 @@ UPDATE_COLS = {
     "attachments": {"transcription_text"},
     "appointments": {"starts_at", "status"},
     "appointment_reminder_prefs": {"day_before", "hours_before"},
-    "ai_tasks": {"work_order_id", "result", "confidence", "status"},
+    "ai_tasks": {"work_order_id", "result", "confidence", "status", "rev", "expires_at"},
     "notifications": {"status", "sent_at"},
     "push_subscriptions": {"disabled_at"},
 }
@@ -146,6 +146,7 @@ class FakeSupabase:
         self.public_key, self.kid = public_key, kid
         self.tables = {t: [] for t in ALL}
         self.usage = {}  # usage_hit counters: scope -> hits today
+        self.voice = {}  # voice_seconds: owner -> seconds this month
         self.key_fingerprint = None  # message_key
         self.optouts = set()  # message_optouts: (channel, dest_hash)
         self.unsubscribe_tokens = {}  # token_hash -> (channel, dest_hash)
@@ -338,6 +339,9 @@ class FakeSupabase:
         if role == "service" and fn == "usage_hit":
             self.usage[body["p_scope"]] = self.usage.get(body["p_scope"], 0) + 1
             return self.ok(200, self.usage[body["p_scope"]] <= body["p_limit"])
+        if role == "service" and fn == "voice_seconds":
+            self.voice[body["p_owner"]] = max(self.voice.get(body["p_owner"], 0) + body["p_add"], 0)
+            return self.ok(200, self.voice[body["p_owner"]])
         if role == "service" and fn == "claim_reminders":
             return self.ok(200, self.claim_reminders(body["p_limit"]))
         if role == "service" and fn == "reminder_calendar":
@@ -610,7 +614,7 @@ class FakeSupabase:
             raise Err(409, "23503")
 
     def new_ai_tasks(self, row, role, sub):
-        row.update({"work_order_id": None, "input_reference": None, "result": None, "confidence": None, "status": "pending", **row})
+        row.update({"work_order_id": None, "input_reference": None, "result": None, "confidence": None, "status": "pending", "rev": 1, "expires_at": None, **row})
         if row["status"] not in ("pending", "completed", "failed", "needs_clarification", "confirmed", "dismissed"):
             raise Err(400, "23514")
         if row["work_order_id"]:
