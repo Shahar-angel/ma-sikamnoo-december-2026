@@ -1550,3 +1550,8 @@
 ## [2026-12-19 16:29] feature/wiki-guide
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 08:08] docs/status-30-12
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
