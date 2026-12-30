@@ -28,6 +28,8 @@ REQUIRED = ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY")
 
 def config_js(settings: Settings, supabase_url: str | None = None) -> str:
     cfg = {"apiBase": "/api/v1", "supabaseUrl": supabase_url or settings.supabase_url, "supabasePublishableKey": settings.publishable_key, "site": settings.site}
+    if settings.live_voice and settings.openai_api_key:
+        cfg["live"] = {"maxSeconds": settings.live_max_seconds}  # the page shows the conversation button only then
     return "window.MS_CONFIG=" + json.dumps(cfg) + ";\n"
 
 

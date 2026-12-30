@@ -30,8 +30,26 @@ async function load() {
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
   const news = newsBox();
   $("#content").replaceChildren(slot, news.node, todayCard); // the mic first, then what is new (only when there is something), then the quiet "today" box
-  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.setAway(h); } });
+  const away = (h) => { todayCard.hidden = h; news.setAway(h); if (talkRow) talkRow.hidden = h; };
+  const mount = () => mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
+  const talkRow = window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia ? liveEntry(slot, away, mount) : null;
+  mount();
   news.start();
+}
+
+// The second way to open a job (only when LIVE_VOICE is on): a spoken conversation. Recording and typing above stay the default.
+function liveEntry(slot, away, mount) {
+  const btn = el("button", { type: "button", class: "btn secondary", id: "live-open" }, "שיחה עם הסוכן");
+  const row = el("div", { class: "live-entry" }, btn, el("p", { class: "mut" }, "פתיחת עבודה בדיבור הלוך ושוב (ניסיוני)"));
+  slot.after(row);
+  btn.addEventListener("click", async () => {
+    try {
+      const { openLive } = await import("./live.js");
+      away(true);
+      openLive(slot, { back: () => { mount(); away(false); $("#live-open").focus(); } });
+    } catch { announce("השיחה לא נפתחה. אפשר להקליט או להקליד", { error: true }); }
+  });
+  return row;
 }
 
 // "חדש מהלקוחות": what the customers decided and did not leave home yet. An item leaves when the professional opens it (it is marked seen on the server) or marks all as read.

@@ -87,7 +87,8 @@ function notFound(box, cfg, task, said) {
   box.replaceChildren(form); announce(task.question, { error: true }); input.focus(); input.select();
 }
 
-function proposal(box, cfg, task, said) {
+// cfg.inline (the live conversation): the card is drawn into `box` without taking focus or a history entry, and update(task) refills it
+export function proposal(box, cfg, task, said) {
   const cands = cfg.candidates?.(task) || null;
   const many = cands && cands.length > 1;
   const err = el("span", { class: "error", id: "pick-err" });
@@ -100,9 +101,13 @@ function proposal(box, cfg, task, said) {
     el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
     !form && task.result.engine === "rules" ? el("p", { class: "warn", id: "ai-fallback" }, "הובן בכללים (הבינה המלאכותית לא זמינה)") : null, fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
-  base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
-  const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
-  const cardId = step(showCard);
+  let cardId = null;
+  if (cfg.inline) put(box, card);
+  else {
+    base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
+    const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
+    cardId = step(showCard);
+  }
   // announced from a hidden live region inside the card: a visible message above it would push the "נכון" button down 30 ms after it appeared, under the finger
   const live = el("span", { class: "sr-only", role: "status" }); card.append(live);
   setTimeout(() => { live.textContent = "הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
@@ -115,6 +120,7 @@ function proposal(box, cfg, task, said) {
     if (form && !edited) return; // an error is shown on the field
     err.textContent = ""; busy = true; yes.setAttribute("aria-disabled", "true"); clearAnnounce();
     try {
+      cfg.confirming?.();
       const out = await post(`/ai/tasks/${task.id}/confirm`, pick ? { customer_id: pick } : undefined);
       try { sessionStorage.removeItem(draftKey(cfg.kind)); } catch { /* ignore */ }
       await cfg.done(task, out, pick, edited);
@@ -123,8 +129,13 @@ function proposal(box, cfg, task, said) {
   });
   fix.addEventListener("click", async () => {
     post(`/ai/tasks/${task.id}/dismiss`).catch(() => {}); // housekeeping only: the proposal is dropped
-    if (history.state?.ms === cardId) history.back(); else talk(box, cfg, { text: said }); // the browser's back is the same step
+    if (cfg.inline) cfg.fix();
+    else if (history.state?.ms === cardId) history.back(); else talk(box, cfg, { text: said }); // the browser's back is the same step
   });
+  return { card, yes, form, update(next) {
+    post(`/ai/tasks/${task.id}/dismiss`).catch(() => {});
+    task = next; form.update(next.result.data);
+  } };
 }
 
 // ---- the flows ----

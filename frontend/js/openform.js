@@ -30,6 +30,7 @@ const noDiagnosis = (d) => ({ ...d, diagnosis: null, work: d.work || (d.diagnosi
 
 export function openForm(d) {
   if (!diagOn()) d = noDiagnosis(d);
+  const dirty = new Set(); // what was changed by hand: a later voice correction never overwrites it (update below)
   const field = (input, label, hint, kind, micLabel) => el("div", { class: "field" }, el("label", { for: input.id }, label), hint, input, kind ? micFor(input, micLabel || label, kind) : null, el("span", { class: "error", id: input.id + "-err" }));
   const text = (id, label, v, extra = {}, kind = "text") => { const i = el("input", { id, name: id, type: "text", maxlength: 300, autocomplete: "off", value: v || "", ...extra }); return { i, node: field(i, label, null, kind) }; };
   const name = text("f-name", "שם הלקוח", d.customer_name.value, { maxlength: 120 });
@@ -53,25 +54,26 @@ export function openForm(d) {
     const row = { kind, desc, amount, box };
     rows.push(row); list.append(box);
     rm.addEventListener("click", () => {
+      dirty.add("items");
       const at = rows.indexOf(row); rows.splice(at, 1); box.remove();
       (rows[at] || rows[at - 1])?.desc.focus() ?? addBtn.focus();
     });
   }
   for (const it of d.items) addItem(it);
   const addBtn = el("button", { type: "button", class: "btn secondary" }, "הוספת פריט");
-  addBtn.addEventListener("click", () => { addItem(); rows[rows.length - 1].desc.focus(); });
+  addBtn.addEventListener("click", () => { dirty.add("items"); addItem(); rows[rows.length - 1].desc.focus(); });
 
-  const said = d.add_vat_source === "original", exempt = vatMode() === "exempt"; // words in the text beat the profile's default
-  const start = said ? d.add_vat : !exempt && d.add_vat;
+  let said = d.add_vat_source === "original"; const exempt = vatMode() === "exempt"; // words in the text beat the profile's default
+  let start = said ? d.add_vat : !exempt && d.add_vat;
   const vat = el("input", { type: "checkbox", id: "f-vat", name: "f-vat", ...(start ? { checked: true } : {}) });
   const vatNode = el("div", { class: "opt" }, vat, el("label", { for: "f-vat" }, "להוסיף מע\"מ" + (d.items.length && !said && !exempt ? " (לא נאמר, בדקו)" : "")),
     ...(exempt && !said ? [el("p", { class: "mut", id: "f-vat-note" }, "עוסק פטור, בלי מע\"מ")] : []));
 
   // Diagnosis visits OFF: no choice at all, only "קביעת מועד לעבודה". ON: exactly two, "ביקור אבחון" or "מעבר ישיר לעבודה". (No "בלי ביקור": an empty date is allowed, with the warning.)
   const diag = diagOn();
-  const visit = visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o", none: false, only: diag ? null : "work", labels: { work: diag ? "מעבר ישיר לעבודה" : "קביעת מועד לעבודה" } });
-  const fee = feeFields({ net: d.diagnosis?.net_amount || "", vat: d.diagnosis ? !!d.diagnosis.add_vat : null, id: "f-fee" }); // free until "בתשלום" is chosen: a price never appears by itself
-  const feeNode = fee.node;
+  const makeVisit = () => visitFields({ kind: d.diagnosis ? "diagnosis" : d.work ? "work" : d.visit_kind || null, iso: (d.diagnosis || d.work)?.starts_at, id: "o", none: false, only: diag ? null : "work", labels: { work: diag ? "מעבר ישיר לעבודה" : "קביעת מועד לעבודה" } });
+  const makeFee = () => feeFields({ net: d.diagnosis?.net_amount || "", vat: d.diagnosis ? !!d.diagnosis.add_vat : null, id: "f-fee" }); // free until "בתשלום" is chosen: a price never appears by itself
+  let visit = makeVisit(), fee = makeFee(), feeNode = fee.node;
   const syncFee = () => { feeNode.hidden = visit.kind !== "diagnosis"; };
   visit.node.addEventListener("change", syncFee); syncFee();
 
@@ -83,6 +85,31 @@ export function openForm(d) {
   const unsure = d.unsure_note ? el("p", { class: "warn", id: "ai-unsure" }, d.unsure_note) : null;
   const node = el("div", { class: "open-form" }, notice, unsure, name.node, phone.node, addr.node, title.node, noteNode,
     el("h3", {}, "פריטים ומחירים"), el("p", { class: "mut" }, "הצעת המחיר תישמר כטיוטה, עוד לא אושרה על ידי הלקוח."), list, addBtn, vatNode, visit.node, feeNode);
+
+  for (const type of ["input", "change"]) node.addEventListener(type, (ev) => {
+    const t = ev.target;
+    dirty.add(t.closest(".items-edit") ? "items" : t.closest(".visit-fields") ? "visit" : feeNode.contains(t) ? "fee" : t.id);
+  });
+  // a newer proposal of the same job (a spoken correction): fills everything that was not changed by hand
+  function update(next) {
+    d = diagOn() ? next : noDiagnosis(next);
+    const put = (i, v) => { if (!dirty.has(i.id)) i.value = v || ""; };
+    put(name.i, d.customer_name.value); put(phone.i, d.customer_phone.value); put(addr.i, d.address.value); put(title.i, d.title.value); put(note, d.internal_note);
+    if (!dirty.has("items")) { rows.length = 0; list.replaceChildren(); for (const it of d.items) addItem(it); }
+    said = d.add_vat_source === "original"; start = said ? d.add_vat : !exempt && d.add_vat;
+    if (!dirty.has("f-vat")) vat.checked = !!start;
+    if (!dirty.has("visit")) { const v = makeVisit(); visit.node.replaceWith(v.node); visit = v; visit.node.addEventListener("change", syncFee); }
+    if (!dirty.has("fee")) { const f = makeFee(); feeNode.replaceWith(f.node); fee = f; feeNode = f.node; }
+    syncFee();
+    setError(phone.i, badPhone() ? "הטלפון לא נראה תקין (מספר ספרות שגוי). תקנו אותו" : "");
+  }
+  // what is on the card now, for the spoken summary (no validation, no error marks)
+  function peek() {
+    const date = visit.node.querySelector("input[type=date]").value, time = visit.node.querySelector("input[type=time]").value;
+    return { name: name.i.value.trim(), phone: phone.i.value.trim(), address: addr.i.value.trim(), title: title.i.value.trim(),
+      when: date && time ? `${date.split("-").reverse().join(".")} בשעה ${time}` : "", question: d.question || "",
+      items: rows.map((r) => ({ description: r.desc.value.trim(), amount: money(r.amount.value.trim().replace(",", ".")) })).filter((i) => i.description && i.amount).slice(0, 50) };
+  }
 
   function read() {
     const errors = [], all = [name.i, phone.i, addr.i, title.i, note, fee.input, ...rows.flatMap((r) => [r.desc, r.amount])];
@@ -108,5 +135,5 @@ export function openForm(d) {
       work: v.kind === "work" ? { kind: "work", ...when } : null,
     };
   }
-  return { node, read };
+  return { node, read, update, peek };
 }

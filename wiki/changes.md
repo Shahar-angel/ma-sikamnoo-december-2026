@@ -1664,3 +1664,35 @@
 ## [2026-12-30 11:55] feature/messaging
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 15:02] feature/voice-agent
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/live.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- נוסף: ` backend/tests/test_live.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- נוסף: ` docs/VOICE_TRIAL.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/api.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/live.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
