@@ -2,9 +2,9 @@
 
 נקרא ראשון. כללי הניהול ב-`CLAUDE.md` סעיף 5.
 
-## שיחה קולית (30.12.2026)
+## הסוכן הקולי (30.12.2026)
 
-בענף `feature/voice-agent`: "שיחה עם הסוכן" לפתיחת עבודה, כבוי (`LIVE_VOICE`), נבדק עם ספק מדומה בלבד. ממתין לניסוי (`docs/VOICE_TRIAL.md`) ולסקירת אבטחה לפני `main`. ראו [[decisions]], [[security]].
+בענף `feature/agent-core`: סוכן אחד לכל האפליקציה (שלבים 1 עד 3 ב-`docs/VOICE_AGENT_PLAN.md`), כבוי (`LIVE_VOICE`), נבדק עם תחליפים בלבד. ממתין לניסוי (`docs/VOICE_TRIAL.md`), למבחן מול המודל האמיתי (`tools/agent-exam`) ולסקירת אבטחה לפני `main`. ראו [[decisions]], [[security]], [[database]].
 
 ## מצב ב-30.11.2026
 

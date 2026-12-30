@@ -1910,3 +1910,23 @@
 - עודכן: ` video/compositions/voice.html `
 - עודכן: ` video/index.html `
 - עודכן: ` video/prepare.mjs `
+
+## [2026-12-30 17:55] feature/agent-core
+- עודכן: ` README.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/VOICE_AGENT_PLAN.md `
+- עודכן: ` docs/VOICE_TRIAL.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/promo-poster.jpg `
+- עודכן: ` docs/status.html `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

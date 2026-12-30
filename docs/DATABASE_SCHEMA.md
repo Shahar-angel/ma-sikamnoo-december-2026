@@ -135,3 +135,10 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 ## עדכון 12.12.2026
 
 מיגרציה `20261212100000_diagnosis_switch.sql`: העמודה `profiles.diagnosis_enabled boolean not null default true` (הרשאת insert/update לבעל הפרופיל), ועדכון `appointment_log()` כך שהיומן אומר "ביקור אבחון" / "ביקור לעבודה".
+
+## הסוכן הקולי (migration `20261230120000_agent`, לא הוחלה)
+
+- `profiles.notifications` (כן / לא / עוד לא נשאל): בחירת ההתראות של החשבון. מי שכבר רשום להתראות מקבל "כן".
+- עניינים פתוחים = שורות `ai_tasks` מסוג `agent`, עם `rev`, `expires_at` (7 ימים), `updated_at` ותקרת גודל. הבעלים מקושר ל-`auth.users` (הפרופיל הראשון נמלא בשיחה). RLS ללא שינוי.
+- `voice_usage` (שניות לכל חודש למשתמש) ופונקציה `voice_seconds`, לשרת בלבד.
+- `anonymise_customer` מנקה גם עניינים פתוחים של הלקוח.
