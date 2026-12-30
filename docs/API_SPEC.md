@@ -103,7 +103,8 @@
 
 - `GET /appointments/{id}/reminders` ← `{prefs, items[], copy_text}`. `copy_text` רק לפגישה מאושרת ועתידית.
 - `PUT /appointments/{id}/reminders` `{day_before, hours_before: 1..23|null}`.
-- אין נתיב ששולח. `backend/run_reminders.py` הוא משימה מתוזמנת. `MESSAGING=simulated` בלבד.
+- אין נתיב ששולח. `backend/run_reminders.py` הוא משימה מתוזמנת. `MESSAGING=simulated` (ברירת מחדל) או `live`.
+- `POST /unsubscribe` `{token}` (22 תווים, בלי התחברות, מוגבל לפי IP) ← `{result: done|already}`; אסימון לא מוכר: 404. אין GET. לא מוחזר דבר על הנמען.
 
 ## Google Calendar (P4b סבב 4)
 

@@ -36,7 +36,8 @@ async function step(name, fn, limit = 90) {
   if (name.startsWith('seed:')) seeded = true; else if (process.env.ONLY && seeded && !new RegExp(process.env.ONLY).test(name)) return;
   const t0 = Date.now();
   try { await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('step timed out after ' + limit + 's')), limit * 1000))]); console.log(`ok   [${((Date.now() - t0) / 1000).toFixed(1)}s] ` + name); } catch (e) { failures.push(name); console.log('FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]);
-    if (process.env.E2E_DEBUG) console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
+    console.log('       ' + (/e2e\.mjs:\d+:\d+/.exec(e.stack || '') || ['no line'])[0]); // where it stopped, and what the page showed (made-up data only)
+    console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
 }
 const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const has = (s, sub, what) => { if (!String(s).includes(sub)) throw new Error(`${what}: ${JSON.stringify(s)} lacks ${JSON.stringify(sub)}`); };
@@ -504,13 +505,13 @@ await step('opening card: re-record ONE field (phone words -> digits, price word
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'הוספת פריט').click()); // the sentence had no item
   for (const l of ['שם הלקוח', 'טלפון', 'כתובת', 'הבעיה', 'הערה פנימית', 'תיאור פריט 1', 'מחיר פריט 1']) await page.waitForSelector(mic(l));
   await page.evaluate(() => { window.__say = 'אפס חמש שתיים אחד שתיים שלוש ארבע חמש שש שבע'; }); await page.click(mic('טלפון'));
-  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 });
-  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 }); eq((await active()).id, 'f-phone', 'focus back on the field');
-  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 * SLOW });
+  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 * SLOW }); eq((await active()).id, 'f-phone', 'focus back on the field');
+  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = 'מאה וחמישים'; }); await page.click(mic('מחיר פריט 1'));
-  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = '<b>דן</b> כהן'; }); await page.click(mic('שם הלקוח'));
-  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 }); await waitText('.mic-state', 'נקלט');
+  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 * SLOW }); await waitText('.mic-state', 'נקלט');
   eq(await page.$eval('#f-addr', (n) => n.value), before, 'other fields untouched'); eq(await page.$eval('#f-title', (n) => n.value), title0, 'title untouched');
   await type('#f-name', 'דנה כהן'); await type('#f-note', 'לא לשכוח מברגה'); await nav(() => page.click('#yes'));
   has(await text('#content'), 'הערה פנימית', 'note row'); has(await text('#content'), 'לא לשכוח מברגה', 'note text');
@@ -1431,13 +1432,14 @@ await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200%
   const at = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 17) + '00Z';
   const w3 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקת מועד' })).body.id; await apiCall('PATCH', `/work-orders/${w3}`, { status: 'open' });
   const ap3 = (await apiPost(`/work-orders/${w3}/appointments`, { kind: 'work', starts_at: at(5) })).body; const tk3 = await linkOf(w3); const pv = (await portalGet(tk3)).appointments[0];
-  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: at(8), note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
+  const asked = at(8); // once: a second reading of the clock can fall in the next minute
+  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: asked, note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
   await go(`/pages/job.html?id=${w3}`); await page.waitForSelector(`#move-${ap3.id}`); await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-asked-when');
-  has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(at(8)).getFullYear()), 'the date is shown');
+  has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(asked).getFullYear()), 'the date is shown');
   eq(await page.$eval('#rs-edit', (n) => n.hidden), true, 'editing is hidden until "להציע מועד אחר"');
   await page.click('#rs-other'); eq(await page.$eval('#rs-edit', (n) => n.hidden), false, 'the edit controls appear'); await page.keyboard.press('Escape'); await sleep(200);
   await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-accept'); await page.click('#rs-accept'); await waitText('dialog', 'המועד שונה');
-  const moved = (await apiGet(`/work-orders/${w3}/appointments`)).items[0]; eq(new Date(moved.starts_at).toISOString().slice(0, 16), at(8).slice(0, 16), 'one tap moved it to the time the customer asked for');
+  const moved = (await apiGet(`/work-orders/${w3}/appointments`)).items[0]; eq(new Date(moved.starts_at).toISOString().slice(0, 16), asked.slice(0, 16), 'one tap moved it to the time the customer asked for');
   await page.setViewport(PHONE);
 });
 
@@ -1705,6 +1707,32 @@ await step('axe: flow focus screens (the card per stage, home with news, the por
   const t4 = await linkOf(w3); await A(`/pages/portal.html#${t4}`); await A(`/pages/portal.html#${t4}`, ['feedback empty error', clickAll('#fb-send') + ';' + wait(300)]);
   await A(`/pages/customer.html?id=${F.customer.id}`); await A(`/pages/job.html?id=${F.wo}`);
 });
+
+await step('messaging: the removal page (no token, bad token, success, used token, offline) and the reminders screen says why a message was not sent', async () => {
+  const stop = (t) => `/pages/stop.html${t ? '#' + t : ''}`, tok = 'e2eStopToken_123456789', bad = 'x'.repeat(22);
+  const press = 'document.querySelector("#stop").click();await new Promise(r=>setTimeout(r,900));';
+  await ctl('stoptoken', tok);
+  const open = async (t) => { await page.goto('about:blank'); await go(stop(t)); }; // a hash-only change would not reload the page
+  await open(''); await waitText('#alert', 'הקישור אינו תקין'); eq(await page.$eval('#content', (n) => n.hidden), true, 'no button without a token');
+  await open(bad); await page.click('#stop'); await waitText('#alert', 'הקישור אינו תקין');
+  await open(tok); eq(new URL(page.url()).hash, '', 'token removed from the address bar');
+  rules.abortApi = true; await page.click('#stop'); await waitText('#alert', 'אין'); rules.abortApi = false; eq(await page.$eval('#content', (n) => n.hidden), false, 'can retry');
+  await page.click('#stop'); await waitText('#status', 'ההודעות הופסקו'); await shot('stop-done'); eq((await active()).id === '' && (await active()).tag, 'H1', 'focus on the heading');
+  await open(tok); await page.click('#stop'); await waitText('#status', 'כבר הופסקו');
+  await page.goto('about:blank'); await A(stop(''));
+  for (const [name, t] of [['bad link', bad], ['used link', tok]]) { await page.goto('about:blank'); await A(stop(t), [name, press]); }
+  const fresh = 'e2eStopToken_abcdefghi'; await ctl('stoptoken', fresh);
+  await page.goto('about:blank'); await A(stop(fresh)); await page.goto('about:blank'); await A(stop(fresh), ['success', press]);
+  await ctl('skipped', 'blocked');
+  await go('/pages/login.html'); await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html');
+  await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
+  const sheet = 'document.querySelectorAll("#content li button")[1].click();await new Promise(r=>setTimeout(r,300));for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();await new Promise(r=>setTimeout(r,900));';
+  await A('/pages/appointments.html', ['reminders skipped', sheet]);
+  await go('/pages/appointments.html'); await page.waitForSelector('#content li button'); await page.evaluate(`(async()=>{${sheet}})()`);
+  await waitText('dialog', 'לא נשלחה: אי אפשר לשלוח ללקוח הזה הודעות'); await shot('reminders-skipped');
+  has(await text('dialog'), 'לא תישלח: מסרון אליכם עוד לא פעיל', 'a waiting SMS to the professional is not promised'); has(await text('#remind-pro'), 'באימייל', 'the preferences do not promise SMS');
+  eq(/blocked|skipped|pending/.test(await text('dialog')), false, 'no raw codes'); eq(/[A-Za-z]{3,}/.test((await text('dialog ul'))), false, 'no English words in the list');
+}, 300);
 
 const { text: axeText, total } = report(results);
 console.log('\n' + axeText);

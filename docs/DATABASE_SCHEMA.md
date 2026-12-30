@@ -92,6 +92,20 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 שעות שקט 21:00 עד 07:00 (ישראל): תזכורת עוברת ל-20:00 בערב שלפני. לקוח שלא הגיב אף פעם לפגישה לא מקבל הודעות. אימייל לבעל מקצוע רק אם אומת.
 
+## הודעות אמיתיות (migration `20261230100000_messaging`, לא הוחלה)
+
+| | |
+|---|---|
+| `message_optouts` | `(channel, dest_hash)`: מי ביקש להפסיק. HMAC תחת `MESSAGE_HASH_KEY`, בלי מספר או כתובת. נשמר גם אחרי אנונימיזציה |
+| `unsubscribe_tokens` | sha256 של האסימון → ערוץ וגיבוב יעד. נמחק אחרי 90 יום (`message_housekeeping`) |
+| `message_gate` | לפני כל שליחה אמיתית: תור תפוס, גרסה/ביטול/מחיקה (`stale`), הסרה, מכסות (בדיקה ואז ספירה), רישום האסימון |
+| `anonymise_customer` | מבטלת גם את ההודעות שבתור |
+| `message_key`, `message_key_check` | טביעת אצבע של `MESSAGE_HASH_KEY` (שורה אחת, `service_role` בלבד); מפתח אחר עוצר את השליחה |
+| `unsubscribe`, `response_pushed` | דף ההסרה; התראה שנמסרה מבטלת את ההודעה לבעל המקצוע |
+| `finish_reminder` | מקבלת גם `skipped` ו-`defer` (חזרה לתור למחר) |
+
+לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; הפונקציות `security definer` ל-`service_role` בלבד.
+
 ## Google Calendar (P4b סבב 4, migration `20261201090000_google_calendar`)
 
 | | |

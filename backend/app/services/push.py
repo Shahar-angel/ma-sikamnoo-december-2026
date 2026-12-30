@@ -102,6 +102,7 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
         if not push.enabled:
             return
         sv = state.sb.service()
+        delivered = False
         subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null", "order": "created_at.desc", "limit": str(MAX_DEVICES)})
         if not subs:
             return
@@ -113,8 +114,13 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
                 name = c[0]["full_name"].split()[0][:30]
         payload = {"title": "מה סיכמנו", "body": f"{name} {TEXT.get(kind, 'ענה/תה')}", "url": f"/pages/job.html?id={work_order_id}", "tag": str(work_order_id)}
         for s in subs:
-            if await push.send(s, payload) in (404, 410):
+            status = await push.send(s, payload)
+            delivered = delivered or 200 <= status < 300
+            if status in (404, 410):
                 await sv.update("push_subscriptions", {"id": eq(UUID(str(s["id"])))}, {"disabled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        if delivered and kind in ("confirm", "decline", "other_time"):  # an appointment answer: its queued e-mail is not needed
+            # shortcut: a sender run in the second between the answer and this call still e-mails too; delay 'response' rows if that shows up
+            await sv.rpc("response_pushed", {"p_owner_id": str(owner_id), "p_work_order_id": str(work_order_id)})
     except Exception as e:
         log.warning("push failed: %s", type(e).__name__)  # the type only, never the subscription
 
