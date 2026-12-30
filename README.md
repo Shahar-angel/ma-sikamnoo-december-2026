@@ -26,11 +26,14 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-30 · גרסת האפליקציה בדמו: `694233d`
+עודכן לאחרונה: 2026-12-30 · גרסת האפליקציה בדמו: `5bb191f`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
 <img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום וחדש מהלקוחות">
+<img src="docs/images/demo-agent-card.png" width="180" alt="שיחה לדוגמה עם הסוכן: כרטיס לפתיחת עבודה">
+<img src="docs/images/demo-agent-send.png" width="180" alt="שליחה ללקוח רק בלחיצה">
+<img src="docs/images/demo-agent-transcript.png" width="180" alt="כל השיחה בכתב">
 <img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;הסוכן הבין&quot;">
 <img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
 <img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">

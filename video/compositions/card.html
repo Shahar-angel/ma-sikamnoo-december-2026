@@ -16,21 +16,22 @@
   </style>
   <div id="root" data-composition-id="card" data-width="1080" data-height="1920">
     <div class="bg"></div>
-    <div id="card-t" class="clip t" data-start="0" data-duration="7.5" style="top:310px" >הכול בכרטיס אחד</div>
-    <div id="card-s" class="clip s" data-start="0.5" data-duration="7" style="top:420px" >מה סוכם, מה השתנה, איפה אנחנו</div>
-    <div id="card-p" class="clip phone" data-start="0.2" data-duration="7.3" style="" ><div class="scr"><img id="card-img" src="assets/shots/customer-card.png" alt=""></div></div>
-    <div id="card-c" class="clip chip" data-start="3.2" data-duration="4.3" style="left:170px;top:1180px" >השלבים ברורים לכולם</div>
+    <div id="card-t" class="clip t" data-start="0" data-duration="8" style="top:310px" >מחיר ושליחה</div>
+    <div id="card-s" class="clip s" data-start="0.5" data-duration="7.5" style="top:420px" >הסוכן מכין. אתם מחליטים</div>
+    <div id="card-p" class="clip phone" data-start="0.2" data-duration="7.8" style="" ><div class="scr"><img id="card-img" src="assets/shots/agent-send.png" alt=""></div></div>
+    <div id="card-c" class="clip chip" data-start="3.2" data-duration="4.8" style="left:170px;top:1180px" >ללקוח רק בלחיצה</div>
+    <div id="card-x" class="clip s" data-start="1" data-duration="7" style="top:1680px;font-size:34px">השיחה המוצגת היא דוגמה</div>
   </div>
   <script>
     const tl = gsap.timeline({ paused: true });
     const IN = (sel, t, y) => tl.fromTo(sel, { opacity: 0, y: y ?? 40 }, { opacity: 1, y: 0, duration: 0.5, ease: 'power3.out' }, t);
 
-    IN('#card-t', 0, 50); IN('#card-s', 0.5);
+    IN('#card-t', 0, 50); IN('#card-s', 0.5); IN('#card-x', 1, 0);
     tl.fromTo('#card-p', { opacity: 0, y: 120 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power3.out' }, 0.2);
-    tl.fromTo('#card-img', { scale: 1 }, { scale: 1.05, duration: 7, ease: 'none' }, 0.5);
+    tl.fromTo('#card-img', { scale: 1 }, { scale: 1.05, duration: 7.5, ease: 'none' }, 0.5);
     tl.fromTo('#card-c', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'back.out(2)' }, 3.2);
     
-    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 7.2);
+    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 7.7);
     window.__timelines['card'] = tl;
   </script>
 </template>

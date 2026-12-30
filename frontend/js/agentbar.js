@@ -30,6 +30,13 @@ function context() {
   return { screen: page, ids: id && page === "customer" ? { customer_id: id } : id && page === "job" ? { work_order_id: id } : {} };
 }
 
+// The bar has room for a line or two: a long sentence is cut after a whole word; the transcript has all of it.
+function showSaid(text) {
+  saidEl.textContent = text; saidEl.hidden = !call || !text;
+  const words = text.split(" ");
+  while (words.length > 1 && saidEl.scrollHeight > saidEl.clientHeight + 1) { words.pop(); saidEl.textContent = `${words.join(" ").replace(/[.,:?]+$/, "")}…`; }
+}
+
 // ---- the bar ----
 export function mountBar() {
   if (bar || framed || !agentOn()) return;
@@ -101,8 +108,8 @@ const hooks = {
   async stale(c) { await loadItems(); const next = cards.find((x) => x.id === c.id); if (next) placeCard(next, true); },
   async saved(done, node, card) {
     forget(card.id);
-    saidEl.textContent = done.say; turns.push({ who: "agent", text: done.say });
-    if (call) tell(call, done.say, null);
+    showSaid(done.say);
+    if (call) tell(call, done.say, null); else turns.push({ who: "agent", text: done.say }); // in a call, its spoken transcript is the line
     if (done.after) { const box = messageBox(done.after); node.replaceWith(box); box.querySelector("button").focus(); announce(done.say); return; }
     if (call) { announce(done.say); node.remove(); go(done.page || here(), true); return; }
     try { sessionStorage.setItem(MSG, done.say); sessionStorage.setItem("ms.nav", "1"); } catch { /* the page still shows it */ }
@@ -123,6 +130,7 @@ function placeCard(card, focus = false) {
   const content = d.querySelector("#content");
   if (content) content.before(node); else main.prepend(node);
   if (focus) node.focus(); else node.scrollIntoView({ block: "nearest" });
+  node.querySelector(".row")?.scrollIntoView({ block: "nearest" }); // a tall card on a small phone: the two buttons are what must be seen
 }
 
 // ---- the frame: screens change, the conversation stays ----
@@ -169,7 +177,7 @@ async function turn(c, delegation, start = false) {
 
 function apply(c, out, delegation) {
   problem.hidden = true;
-  saidEl.textContent = out.say; saidEl.hidden = !call;
+  showSaid(out.say);
   items = out.items || items;
   if (out.done) { forget(out.done); doc()?.querySelector(".agent-card")?.remove(); }
   tell(c, out.say, delegation);
@@ -212,7 +220,7 @@ function heard(who, ev) {
   let b = turns.at(-1);
   if (!b || b.who !== who || at - b.end > 1500) { b = { who, text: "", end: at }; turns.push(b); }
   b.text += delta; b.end = Number(ev.end_ms) || at;
-  if (who === "agent") { saidEl.textContent = b.text.slice(-200); saidEl.hidden = !call; }
+  if (who === "agent") showSaid(b.text);
   drawLog();
 }
 function drawLog() {
@@ -228,7 +236,7 @@ function openTranscript() {
 // ---- one call ----
 function quiet(c) {
   clearTimeout(c.silence);
-  c.silence = setTimeout(() => { if (busy || c.muted) quiet(c); else finish("silence"); }, SILENCE_MS);
+  c.silence = setTimeout(() => { if (busy || c.muted) quiet(c); else finish("silence"); }, window.MS_CONFIG.live.silenceMs || SILENCE_MS);
 }
 function onEvent(c, data) {
   let ev;

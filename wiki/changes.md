@@ -1881,3 +1881,32 @@
 - נוסף: ` backend/tests/test_agent_exam.py `
 - נוסף: ` tools/agent-exam/cases.py `
 - נוסף: ` tools/agent-exam/run.py `
+
+## [2026-12-30 17:38] feature/agent-core
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/demo.css `
+- עודכן: ` demo/index.html `
+- עודכן: ` demo/mock.js `
+- נוסף: ` demo/sim.js `
+- עודכן: ` demo/test.mjs `
+- נוסף: ` docs/images/demo-agent-card.png `
+- נוסף: ` docs/images/demo-agent-send.png `
+- נוסף: ` docs/images/demo-agent-transcript.png `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-profile.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` video/compositions/approve.html `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/intro.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` video/index.html `
+- עודכן: ` video/prepare.mjs `

@@ -671,7 +671,7 @@ html:has(body.has-bar){scroll-padding-bottom:calc(var(--bar-h,84px) + 16px)}
 .agent-start{flex:1;max-width:340px}
 .agent-state{font-weight:800;color:var(--pri);text-align:center}
 .agent-state[data-state=muted]{color:var(--mut)}
-.agent-said{text-align:center;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.agent-said{text-align:center;line-height:1.5;max-height:3em;overflow:hidden}
 /* a phone keyboard: the bar gets out of the way of the field being typed in (only when no conversation is on) */
 body:has(textarea:focus,input:not([type=radio]):not([type=checkbox]):focus) .agent-bar.idle{display:none}
 body.framed .site-footer{padding-bottom:var(--s4)}
@@ -684,6 +684,10 @@ body.in-shell .agent-bar{position:static;flex:none}
 .agent-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
 .agent-log .who{font-weight:800}
 .agent-card .row .btn{flex:1 1 130px}
+.agent-card .row{scroll-margin-block:var(--s2) calc(var(--bar-h,0px) + var(--s2))}
+.list button.item{width:100%}
+.agent-bar .btn{min-height:48px}
+@media (max-width:400px){.agent-bar{gap:0;padding-block:var(--s1)}.agent-said{max-height:1.5em}.agent-row{flex-wrap:nowrap}.agent-row .btn{padding-inline:var(--s3)}}
 .rrow.changed{background:var(--okbg);transition:background-color .25s var(--ease)}
 /* one agent button per screen: on home it is the big microphone, so the bar shows only in a conversation or when there is something to say */
 body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}

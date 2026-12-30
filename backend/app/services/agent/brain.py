@@ -106,7 +106,7 @@ def spoken(card: dict) -> str:
     """What is said about a card. Built here, never by the model: no amounts."""
     if card["missing"]:
         return f"{card['title']}. {card['missing'][0]['question']}"
-    parts = [f"{line['label']}: {line['value']}" for line in card["lines"] if not line["money"] and line.get("type") not in ("phone", "email")][:4]
+    parts = [f"{line['label']}: {line['value']}" for line in card["lines"] if not line["money"] and line.get("type") != "email"][:5]
     head = card["title"] + (". " + ". ".join(parts) if parts else "") + "."
     if any(line["money"] for line in card["lines"]):
         head += " המחיר על המסך."

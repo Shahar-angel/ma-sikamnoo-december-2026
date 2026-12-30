@@ -6,7 +6,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const shots = process.argv[2] || join(root, 'docs/images'); // CI passes the folder the demo test just wrote
 const copies = [
-  ...['landing', 'home', 'ai-card', 'customer-card', 'portal-estimate', 'final-bill'].map((n) => [join(shots, `demo-${n}.png`), `video/assets/shots/${n}.png`]),
+  ...['home', 'agent-card', 'agent-send', 'portal-estimate', 'final-bill'].map((n) => [join(shots, `demo-${n}.png`), `video/assets/shots/${n}.png`]),
   ['frontend/assets/logo.svg', 'video/assets/logo.svg'],
   ['frontend/assets/heebo-hebrew-wght-normal.woff2', 'video/assets/fonts/heebo-hebrew.woff2'],
   ['frontend/assets/heebo-latin-wght-normal.woff2', 'video/assets/fonts/heebo-latin.woff2'],

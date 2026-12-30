@@ -70,7 +70,7 @@ await page.evaluateOnNewDocument(() => {
     createDataChannel() {
       const dc = live.dc = new EventTarget();
       dc.readyState = 'open';
-      dc.send = (d) => live.sent.push(JSON.parse(d));
+      dc.send = (d) => { const m = JSON.parse(d); live.sent.push(m); if (m.type === 'session.commentary.append') real(() => live.say('agent', m.content), 10); }; // the voice says it, and its words come back as text
       dc.close = () => { dc.readyState = 'closed'; };
       return dc;
     }
@@ -171,6 +171,14 @@ await step('a new customer: card in the page, the missing phone asked, nothing s
   await waitApp('.agent-card', '054-3334444'); await waitApp('.rrow.changed', 'טלפון');
   eq(await count('customers'), 26, 'nothing saved yet');
   await axe('card-to-approve');
+  // a small phone: when the card is drawn again, its two buttons are wholly above the bar, and the bar stays short
+  await page.setViewport({ width: 320, height: 640 });
+  await script([{ name: 'propose_create_customer', args: { address: 'הנביאים 5' } }]);
+  await speak('הכתובת הנביאים 5'); await waitApp('.agent-card', 'הנביאים 5'); await sleep(300);
+  eq(await inApp((d) => { const r = d.querySelector('.agent-card .row').getBoundingClientRect(); return r.top >= 0 && r.bottom <= d.documentElement.clientHeight + 1; }), true, 'the buttons are fully visible');
+  eq(await live(() => document.querySelector('.agent-bar').offsetHeight <= 130), true, 'a compact bar');
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'card-small-phone-320.png') });
+  await page.setViewport({ width: 390, height: 760 });
   await speak('נכון');
   await waitSent('נשמר'); eq(await count('customers'), 27, 'saved by voice (internal)');
   await page.waitForFunction(() => location.pathname === '/pages/customer.html'); // the address bar follows the frame
@@ -185,7 +193,12 @@ await step('jumping between subjects in a job: two open items, a sensitive one o
   has((await sent()).at(-1), 'נתחיל בראשון', 'one at a time');
   await axe('conversation-in-a-job');
   await page.click('#agent-more'); await page.waitForSelector('#agent-log');
-  has(await text('#agent-log'), 'להביא אטם', 'transcript'); eq(await page.$$eval('dialog [data-item]', (n) => n.length), 2, 'open items');
+  has(await text('#agent-log'), 'להביא אטם', 'transcript');
+  const lines = await page.$$eval('#agent-log li', (n) => n.map((x) => [x.className, x.textContent]));
+  eq(lines[0][0], 'agent', 'the greeting is first'); has(lines[0][1], 'שלום יוסי', 'greeting in the transcript');
+  const mine = lines.findIndex(([who, t]) => who === 'user' && t.includes('להביא אטם'));
+  has(lines.slice(mine + 1).filter(([who]) => who === 'agent').map(([, t]) => t).join(' '), 'רשמתי:', 'the answer follows what was said'); eq(await page.$$eval('dialog [data-item]', (n) => n.length), 2, 'open items');
+  eq(await page.$$eval('dialog [data-item]', (n) => n.every((b) => Math.abs(b.offsetWidth - b.closest('ul').clientWidth) <= 1)), true, 'open items are full width rows');
   await axe('transcript');
   await page.click('dialog .sheet-head button');
   await speak('נכון'); await waitApp('.agent-card', 'הצעת מחיר');

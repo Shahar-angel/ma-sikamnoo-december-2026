@@ -16,11 +16,11 @@
   </style>
   <div id="root" data-composition-id="approve" data-width="1080" data-height="1920">
     <div class="bg"></div>
-    <div id="approve-t" class="clip t" data-start="0" data-duration="10" style="top:310px" >הלקוח מאשר בקישור</div>
-    <div id="approve-s" class="clip s" data-start="0.5" data-duration="4.8" style="top:420px" >גרסה מדויקת, בלי להתקין כלום</div>
-    <div id="approve-p" class="clip phone" data-start="0.2" data-duration="9.8" style="" ><div class="scr"><img id="approve-img" src="assets/shots/portal-estimate.png" alt=""></div></div>
-    <div id="approve-c" class="clip chip" data-start="2.6" data-duration="7.4" style="left:330px;top:1130px" >הצעה על ₪413</div>
-    <div id="approve-s2" class="clip s" data-start="5.5" data-duration="4.5" style="top:420px" >תוספת מחיר? גם היא דורשת אישור</div>
+    <div id="approve-t" class="clip t" data-start="0" data-duration="8" style="top:310px" >הלקוח מאשר בקישור</div>
+    <div id="approve-s" class="clip s" data-start="0.5" data-duration="3.8" style="top:420px" >גרסה מדויקת, בלי להתקין כלום</div>
+    <div id="approve-p" class="clip phone" data-start="0.2" data-duration="7.8" style="" ><div class="scr"><img id="approve-img" src="assets/shots/portal-estimate.png" alt=""></div></div>
+    <div id="approve-c" class="clip chip" data-start="2.6" data-duration="5.4" style="left:330px;top:1130px" >הצעה על ₪413</div>
+    <div id="approve-s2" class="clip s" data-start="4.5" data-duration="3.5" style="top:420px" >תוספת מחיר? גם היא דורשת אישור</div>
   </div>
   <script>
     const tl = gsap.timeline({ paused: true });
@@ -28,12 +28,12 @@
 
     IN('#approve-t', 0, 50); IN('#approve-s', 0.5);
     tl.fromTo('#approve-p', { opacity: 0, y: 120 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power3.out' }, 0.2);
-    tl.fromTo('#approve-img', { scale: 1 }, { scale: 1.05, duration: 9.5, ease: 'none' }, 0.5);
+    tl.fromTo('#approve-img', { scale: 1 }, { scale: 1.05, duration: 7.5, ease: 'none' }, 0.5);
     tl.fromTo('#approve-c', { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.45, ease: 'back.out(2)' }, 2.6);
     
-    IN('#approve-s2', 5.5);
-    tl.fromTo('#approve-s', { opacity: 1 }, { opacity: 0, duration: 0.3 }, 5.0);
-    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 9.7);
+    IN('#approve-s2', 4.5);
+    tl.fromTo('#approve-s', { opacity: 1 }, { opacity: 0, duration: 0.3 }, 4.0);
+    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 7.7);
     window.__timelines['approve'] = tl;
   </script>
 </template>

@@ -16,9 +16,9 @@
   </style>
   <div id="root" data-composition-id="intro" data-width="1080" data-height="1920">
     <div class="bg"></div>
-    <div id="intro-t" class="clip t" data-start="0" data-duration="5" style="top:310px" >יש דרך אחרת</div>
-    <div id="intro-s" class="clip s" data-start="0.5" data-duration="4.5" style="top:420px" >מה סיכמנו: האפליקציה לבעלי מקצוע</div>
-    <div id="intro-p" class="clip phone" data-start="0.2" data-duration="4.8" style="" ><div class="scr"><img id="intro-img" src="assets/shots/landing.png" alt=""></div></div>
+    <div id="intro-t" class="clip t" data-start="0" data-duration="6" style="top:310px" >מדברים עם הסוכן</div>
+    <div id="intro-s" class="clip s" data-start="0.5" data-duration="5.5" style="top:420px" >מה סיכמנו: האפליקציה לבעלי מקצוע</div>
+    <div id="intro-p" class="clip phone" data-start="0.2" data-duration="5.8" style="" ><div class="scr"><img id="intro-img" src="assets/shots/home.png" alt=""></div></div>
   </div>
   <script>
     const tl = gsap.timeline({ paused: true });
@@ -26,10 +26,10 @@
 
     IN('#intro-t', 0, 50); IN('#intro-s', 0.5);
     tl.fromTo('#intro-p', { opacity: 0, y: 120 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power3.out' }, 0.2);
-    tl.fromTo('#intro-img', { scale: 1 }, { scale: 1.05, duration: 4.5, ease: 'none' }, 0.5);
+    tl.fromTo('#intro-img', { scale: 1 }, { scale: 1.05, duration: 5.5, ease: 'none' }, 0.5);
     
     
-    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 4.7);
+    tl.fromTo('#root', { opacity: 1 }, { opacity: 0, duration: 0.3, ease: 'power1.in' }, 5.7);
     window.__timelines['intro'] = tl;
   </script>
 </template>
