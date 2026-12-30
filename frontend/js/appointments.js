@@ -100,7 +100,8 @@ function cancelSheet(a, opener) {
 }
 
 const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני", response: "תשובת הלקוח", changed: "שינוי מועד", cancelled: "ביטול" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
-const R_STATUS = { pending: "ממתינה", sent: "נשלחה", failed: "נכשלה", cancelled: "בוטלה", skipped: "דולגה" };
+const R_STATUS = { pending: "ממתינה", sending: "בשליחה", sent: "נשלחה", failed: "נכשלה", unknown: "לא ידוע אם נשלחה", cancelled: "בוטלה", skipped: "דולגה" };
+const R_SKIP = { opted_out: "הלקוח ביקש להפסיק", channel_off: "ערוץ כבוי", not_allowed: "מצב בדיקה, הנמען לא ברשימה", no_destination: "אין טלפון או אימייל", push_delivered: "קיבלתם התראה", email_only: "תשובת לקוח נשלחת באימייל", cap_appointment: "מכסת ההודעות לפגישה מלאה", cap_destination: "המכסה היומית לנמען מלאה", cap_owner: "המכסה היומית שלכם מלאה", cap_global: "המכסה היומית מלאה" };
 async function remindersSheet(a, opener) {
   const body = el("div", { class: "form" }, stateBox("loading", "טוענים…"));
   openSheet("תזכורות", body, opener);
@@ -110,7 +111,7 @@ async function remindersSheet(a, opener) {
     const send = r.copy_text ? (link ? el("a", { class: "btn secondary block", id: "remind-wa", href: link, target: "_blank", rel: "noopener" }, "שליחת התזכורת ללקוח בוואטסאפ", newWindow()) : el("p", { class: "warn" }, "אין טלפון תקין ללקוח, ולכן אי אפשר לשלוח בוואטסאפ.")) : null;
     put(body,
       el("p", {}, `יום לפני: ${r.prefs.day_before ? "כן" : "לא"} · שעות לפני: ${r.prefs.hours_before ? r.prefs.hours_before : "כבוי"}`),
-      r.items.length ? el("ul", { class: "list" }, ...r.items.map((i) => el("li", { class: "item" }, `${R_WHO[i.audience] || i.audience}, ${R_KIND[i.kind] || i.kind}: `, bdi(fmtDT(i.send_at)), ` · ${R_STATUS[i.status] || i.status}${i.simulated ? " (הדמיה)" : ""}`))) : el("p", { class: "mut" }, "אין תזכורות בתור."),
+      r.items.length ? el("ul", { class: "list" }, ...r.items.map((i) => el("li", { class: "item" }, `${R_WHO[i.audience] || i.audience}, ${R_KIND[i.kind] || i.kind}: `, bdi(fmtDT(i.send_at)), ` · ${(i.status === "skipped" && R_SKIP[i.error_code] && "לא נשלחה: " + R_SKIP[i.error_code]) || R_STATUS[i.status] || i.status}${i.simulated ? " (הדמיה)" : ""}`))) : el("p", { class: "mut" }, "אין תזכורות בתור."),
       r.copy_text ? el("div", { class: "card" }, el("span", { class: "tag" }, "הודעה לשליחה ללקוח"), el("p", {}, r.copy_text)) : null, send);
   } catch (e) { if (e.status !== 401) body.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message)); }
 }

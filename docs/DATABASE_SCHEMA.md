@@ -92,6 +92,18 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 שעות שקט 21:00 עד 07:00 (ישראל): תזכורת עוברת ל-20:00 בערב שלפני. לקוח שלא הגיב אף פעם לפגישה לא מקבל הודעות. אימייל לבעל מקצוע רק אם אומת.
 
+## הודעות אמיתיות (migration `20261230100000_messaging`, לא הוחלה)
+
+| | |
+|---|---|
+| `message_optouts` | `(channel, dest_hash)`: מי ביקש להפסיק. גיבוי sha256 בלבד, בלי מספר או כתובת. נוספות בלבד |
+| `unsubscribe_tokens` | `token_hash` → ערוץ וגיבוב יעד |
+| `message_gate` | לפני כל שליחה אמיתית: תור תפוס, הסרה, מכסות (`usage_hit`), רישום האסימון |
+| `unsubscribe`, `response_pushed` | דף ההסרה; התראה שנמסרה מבטלת את ההודעה לבעל המקצוע |
+| `finish_reminder` | מקבלת גם `skipped` |
+
+לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; שלוש הפונקציות `security definer` ל-`service_role` בלבד.
+
 ## Google Calendar (P4b סבב 4, migration `20261201090000_google_calendar`)
 
 | | |

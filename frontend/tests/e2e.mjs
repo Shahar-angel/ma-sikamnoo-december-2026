@@ -1641,6 +1641,31 @@ await step('axe: flow focus screens (the card per stage, home with news, the por
   await A(`/pages/customer.html?id=${F.customer.id}`); await A(`/pages/job.html?id=${F.wo}`);
 });
 
+await step('messaging: the removal page (no token, bad token, success, used token, offline) and the reminders screen says why a message was not sent', async () => {
+  const stop = (t) => `/pages/stop.html${t ? '#' + t : ''}`, tok = 'e2eStopToken_123456789', bad = 'x'.repeat(22);
+  const press = 'document.querySelector("#stop").click();await new Promise(r=>setTimeout(r,900));';
+  await ctl('stoptoken', tok);
+  const open = async (t) => { await page.goto('about:blank'); await go(stop(t)); }; // a hash-only change would not reload the page
+  await open(''); await waitText('#alert', 'הקישור אינו תקין'); eq(await page.$eval('#content', (n) => n.hidden), true, 'no button without a token');
+  await open(bad); await page.click('#stop'); await waitText('#alert', 'הקישור אינו תקין');
+  await open(tok); eq(new URL(page.url()).hash, '', 'token removed from the address bar');
+  rules.abortApi = true; await page.click('#stop'); await waitText('#alert', 'אין'); rules.abortApi = false; eq(await page.$eval('#content', (n) => n.hidden), false, 'can retry');
+  await page.click('#stop'); await waitText('#status', 'ההודעות הופסקו'); await shot('stop-done'); eq((await active()).id === '' && (await active()).tag, 'H1', 'focus on the heading');
+  await open(tok); await page.click('#stop'); await waitText('#status', 'כבר הופסקו');
+  await page.goto('about:blank'); await A(stop(''));
+  for (const [name, t] of [['bad link', bad], ['used link', tok]]) { await page.goto('about:blank'); await A(stop(t), [name, press]); }
+  const fresh = 'e2eStopToken_abcdefghi'; await ctl('stoptoken', fresh);
+  await page.goto('about:blank'); await A(stop(fresh)); await page.goto('about:blank'); await A(stop(fresh), ['success', press]);
+  await ctl('skipped', 'opted_out');
+  await go('/pages/login.html'); await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html');
+  await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
+  const sheet = 'document.querySelectorAll("#content li button")[1].click();await new Promise(r=>setTimeout(r,300));for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();await new Promise(r=>setTimeout(r,900));';
+  await A('/pages/appointments.html', ['reminders skipped', sheet]);
+  await go('/pages/appointments.html'); await page.waitForSelector('#content li button'); await page.evaluate(`(async()=>{${sheet}})()`);
+  await waitText('dialog', 'לא נשלחה: הלקוח ביקש להפסיק'); await shot('reminders-skipped');
+  eq(/opted_out|skipped/.test(await text('dialog')), false, 'no raw codes');
+}, 300);
+
 const { text: axeText, total } = report(results);
 console.log('\n' + axeText);
 if (total) failures.push(`axe: ${total} violations`);

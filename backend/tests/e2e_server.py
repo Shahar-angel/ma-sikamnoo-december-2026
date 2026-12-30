@@ -4,6 +4,7 @@ with the in-memory fake Supabase behind both the backend and, under /_sb, the Au
     python -m tests.e2e_server          # prints "READY http://127.0.0.1:<port>" and serves until killed
 
 Control routes (/_ctl/...) exist only here, never in run_local.py."""
+import hashlib
 import socket
 import sys
 import uuid
@@ -119,6 +120,13 @@ def build(port: int):
             for t in fake.tables["portal_tokens"]:
                 if t["work_order_id"] == value:
                     t["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        elif what == "stoptoken":  # a removal link as a sent message would carry it
+            fake.unsubscribe_tokens[hashlib.sha256(value.encode()).hexdigest()] = ("sms", "e2e-" + value)
+        elif what == "skipped":  # every appointment has a customer message that was not sent, for this reason
+            for a in fake.tables["appointments"]:
+                fake._add_reminder(a, "customer", "sms", "changed", datetime.now(timezone.utc))
+            for r in fake.tables["reminders"]:
+                r.update(status="skipped", error_code=value)
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":

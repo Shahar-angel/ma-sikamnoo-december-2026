@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 27) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 29) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -458,7 +458,7 @@ const ins = async (table, obj) => {
 }
 const J = JSON.stringify
 const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
@@ -1514,7 +1514,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 21) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit
+  assert.equal(defs.length, 24) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2260,4 +2260,40 @@ test('owner notes: a new profile has diagnosis visits off, an explicit choice st
   await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
   assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
   assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
+})
+
+test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {
+  const wo = await newWO('open')
+  const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
+  const pushed = (owner, w) => svc('select response_pushed($1,$2) ok', [owner, w]).then(r => r[0].ok)
+  assert.equal(await pushed(B, wo), false) // another owner's work order
+  assert.equal(await pushed(A, wo), true)
+  assert.deepEqual((await q(`select distinct status, error_code c from reminders where work_order_id=$1 and audience='professional' and kind='response'`, [wo])), [{ status: 'skipped', c: 'push_delivered' }])
+  await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer'`, [a])
+  const [r1, r2] = await claim(100).then(r => r.filter(x => x.audience === 'customer' && x.channel === 'sms'))
+  const h = s => createHash('sha256').update(s).digest('hex')
+  const gate = (id, dest, token = null, caps = [20, 6, 100, 300]) => svc('select code from message_gate($1,$2,$3,$4,$5,$6,$7)', [id, dest, token, ...caps]).then(r => r[0].code)
+  const stop = t => svc('select result from unsubscribe($1)', [t]).then(r => r[0].result)
+  assert.equal(await gate(r1.id, h('d1'), h('t1')), 'ok')
+  assert.equal(await gate(r1.id, h('d1'), h('t1')), 'ok') // a retry keeps the same token
+  assert.equal(await gate(randomUUID(), h('d1')), 'not_claimed')
+  assert.equal(await gate(r2.id, h('d2'), null, [20, 0, 100, 300]).catch(e => e.code), '22023') // usage_hit refuses a zero limit
+  assert.equal(await gate(r2.id, h('d3'), null, [20, 1, 100, 300]), 'ok')
+  assert.equal(await gate(r2.id, h('d3'), null, [20, 1, 100, 300]), 'cap_destination')
+  assert.equal(await gate(r2.id, h('d4'), null, [0, 6, 100, 300]), 'cap_appointment')
+  assert.equal(await gate(r2.id, h('d5'), null, [20, 6, 1, 300]), 'cap_owner')
+  assert.equal(await gate(r2.id, h('d6'), null, [20, 6, 100, 1]), 'cap_global')
+  assert.equal(await stop(h('nope')), 'unknown')
+  assert.equal(await stop(h('t1')), 'done')
+  assert.equal(await stop(h('t1')), 'already')
+  assert.equal(await gate(r1.id, h('d1')), 'opted_out')
+  assert.equal(await finish(r1.id, 'skipped', 'opted_out', null, false), true)
+  assert.deepEqual((await q('select status, error_code c, provider_message_id p from reminders where id=$1', [r1.id]))[0], { status: 'skipped', c: 'opted_out', p: null })
+  for (const t of ['message_optouts', 'unsubscribe_tokens'])
+    for (const run of [s => pro(A, s), s => pro(B, s), s => svc(s), s => as('anon', null, s)])
+      for (const s of [`select * from ${t}`, `delete from ${t}`, `update ${t} set channel='sms'`]) await denied(run(s), /permission denied/)
+  for (const s of ['select unsubscribe(\'x\')', 'select response_pushed(gen_random_uuid(), gen_random_uuid())', 'select message_gate(gen_random_uuid(), \'x\', null, 1,1,1,1)']) {
+    await denied(pro(A, s), /permission denied/)
+    await denied(as('anon', null, s), /permission denied/)
+  }
 })

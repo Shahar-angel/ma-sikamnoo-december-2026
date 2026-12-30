@@ -23,7 +23,14 @@ class Settings:
     openai_stt_model: str = "gpt-4o-mini-transcribe"  # OPENAI_STT_MODEL (short fields)
     openai_stt_model_long: str = "gpt-4o-transcribe"  # OPENAI_STT_MODEL_LONG (the opening and the visit notes)
     openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
-    messaging: str = "simulated"  # the only sender until a provider is chosen; anything else fails at startup
+    messaging: str = "simulated"  # "live": TextMe and Resend (services/providers.py checks the rest, at startup); anything else fails at startup
+    textme_username: str = ""  # the three TEXTME_ settings: all blank = no SMS
+    textme_token: str = field(default="", repr=False)
+    textme_source: str = ""
+    resend_api_key: str = field(default="", repr=False)  # with EMAIL_FROM; both blank = no e-mail
+    email_from: str = ""
+    messaging_allowlist: str = field(default="", repr=False)  # while MESSAGING_OPEN is not "true", live sending goes only to these
+    messaging_open: bool = False
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
     # Google Calendar: all four blank = the feature is off. TOKEN_ENCRYPTION_KEY: Fernet keys, comma separated, the first encrypts.
     google_client_id: str = ""
@@ -154,4 +161,6 @@ class Settings:
             openai_stt_model=stt_model,
             openai_stt_model_long=stt_long,
             messaging=opt("MESSAGING", "simulated").lower(),
+            **{n.lower(): env.get(n, "").strip() for n in ("TEXTME_USERNAME", "TEXTME_TOKEN", "TEXTME_SOURCE", "RESEND_API_KEY", "EMAIL_FROM", "MESSAGING_ALLOWLIST")},
+            messaging_open=env.get("MESSAGING_OPEN", "").strip().lower() == "true",
         )

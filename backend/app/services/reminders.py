@@ -2,6 +2,7 @@
 builds the text at send time, sends it through the one Sender interface and records the result (finish_reminder).
 A destination and a text exist only inside this loop: never stored, never logged. Logs carry ids, counters and codes.
 Rule that matters most: once a send was attempted, it is never repeated unless the sender said so explicitly (retry)."""
+import hashlib
 import logging
 import re
 import unicodedata
@@ -18,6 +19,9 @@ log = logging.getLogger("app")
 BATCH = 50
 MAX_BATCHES = 20  # one run sends at most 1000; the schedule runs again
 SMS_MAX = 300
+SMS_ONE = 201  # a Hebrew SMS of up to 201 characters is billed as one
+# live sending only (the database counts them): messages per appointment ever, and per destination / professional / everyone per day
+CAPS = {"p_per_appointment": 20, "p_per_destination": 6, "p_per_owner": 100, "p_global": 300}
 _KIND = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  <>]+")
 
@@ -87,18 +91,65 @@ def build_text(row: dict) -> str:
     return (PREFIX + text)[:SMS_MAX]
 
 
-async def _send(sender, row: dict) -> messaging.Result:
+def sms_text(row: dict, link: str | None = None) -> str:
+    """build_text, fitted with the removal link into one SMS: names are shortened, then dropped, then the phone and the advice.
+    The first sentence (what, date, time) and the link are never cut."""
+    tail = f"\nלהסרה: {link}" if link else ""
+    room = SMS_ONE - len(tail)
+    text = build_text(row)
+    if len(text) <= room:
+        return text + tail
+    short = {**row, **{k: clean(row.get(k), 15) for k in ("business_name", "professional_name", "customer_name")}}
+    text = build_text(short)
+    if len(text) <= room:
+        return text + tail
+    core = build_text({**row, "business_name": "", "professional_name": "", "customer_name": "", "professional_phone": None})
+    # core is the prefix, "שלום <word>," and the sentences: keep the first sentence only
+    first = PREFIX + re.split(r"(?<=[0-9])\. ", core.split(", ", 1)[1] if row["audience"] == "customer" else core.removeprefix(PREFIX))[0].rstrip(".") + "."
+    biz = clean(row.get("business_name"), 15)
+    for extra in (f" ({biz})" if biz else "", ""):
+        if len(first + extra) <= room:
+            return first + extra + tail
+    return first + tail
+
+
+async def _deliver(sv, sender, row: dict) -> messaging.Result:
+    """The text, then (live only) the gate: channel on, allowed destination, not removed, under the caps. Then the send."""
+    live = not getattr(sender, "simulated", False)
+    channel, customer = row.get("channel"), row.get("audience") == "customer"
+    if live and row.get("kind") == "response" and channel == "sms":
+        return messaging.skipped("email_only")  # the professional hears of an answer by push, or by e-mail
+    link = sender.link(row["id"]) if live and customer and hasattr(sender, "link") else None
     try:
-        text = build_text(row)
+        text = sms_text(row, link) if live and channel == "sms" else build_text(row)
     except (KeyError, ValueError):
         return messaging.failed("bad_data")  # nothing was sent
+    if live:
+        dest, why = sender.check(channel, row["destination"])
+        if why:
+            return why
+        try:
+            answer = await sv.rpc_rows("message_gate", {
+                "p_id": row["id"], "p_dest_hash": hashlib.sha256(f"{channel}:{dest}".encode()).hexdigest(),
+                "p_token_hash": hashlib.sha256(link.rsplit("#", 1)[1].encode()).hexdigest() if link else None, **CAPS})
+            code = answer[0]["code"]
+        except (AppError, LookupError, TypeError):
+            return messaging.retry("gate_unavailable")  # not checked, so not sent
+        if code != "ok":
+            return messaging.skipped(code)
     try:
-        res = await sender.send(row["channel"], row["destination"], text)
+        res = await sender.send(channel, row["destination"], text, row["id"], link if channel == "email" else None)
         if not isinstance(res, messaging.Result):
             raise TypeError
         return res
     except Exception:  # the send may have happened: never repeat it on a guess
         return messaging.unknown("sender_error")
+
+
+async def stop_messages(factory, token: str) -> str:
+    """The removal link was confirmed: 'done', 'already' or 'unknown'."""
+    rows = await factory.service().rpc_rows("unsubscribe", {"p_token_hash": hashlib.sha256(token.encode()).hexdigest()})
+    return rows[0]["result"] if rows else "unknown"
 
 
 async def run_once(factory, sender, limit: int = BATCH) -> Counter:
@@ -112,7 +163,7 @@ async def run_once(factory, sender, limit: int = BATCH) -> Counter:
         empty = 0 if rows else empty + 1  # rows skipped inside the database are not returned: stop only after two empty batches
         for row in rows:
             n["claimed"] += 1
-            res = await _send(sender, row)
+            res = await _deliver(sv, sender, row)
             n[res.outcome] += 1
             log.info("reminder %s %s %s", row.get("id"), res.outcome, res.code or "-")
             try:

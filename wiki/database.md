@@ -29,3 +29,7 @@
 - `news_seen` (owner_id, event_id): הודעת בית שנפתחה. RLS של הבעלים; הכנסה רק על אירוע של אותו בעלים. בלי מפתח זר לאירוע (האירועים נוספים בלבד).
 - `push_subscriptions`: מנוי התראות לכל דפדפן; endpoint רק https, `endpoint_hash` ייחודי. בעלים: קריאה, הכנסה, עדכון `disabled_at` בלבד. שירות: קריאה ועדכון בעלות/מפתחות/`disabled_at`. בלי מחיקה.
 - `profiles.diagnosis_enabled`: ברירת המחדל עברה ל-false; בחירות שמורות לא משתנות.
+
+## 30.12.2026 (לא הוחל) – הודעות אמיתיות
+
+`20261230100000_messaging.sql`, תוספתית: `message_optouts`, `unsubscribe_tokens` (RLS, בלי הרשאות), `message_gate`, `unsubscribe`, `response_pushed` (ל-`service_role` בלבד), ו-`finish_reminder` שמקבלת `skipped`. בדיקות מסד: 108/108.

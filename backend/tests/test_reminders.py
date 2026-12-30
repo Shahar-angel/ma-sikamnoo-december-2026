@@ -58,7 +58,10 @@ class Spy:
     def __init__(self, result=None, boom=None):
         self.calls, self.result, self.boom = [], result, boom
 
-    async def send(self, channel, to, text):
+    def check(self, channel, to):  # everything is allowed: the live gate's local half is tested in test_providers.py
+        return to, None
+
+    async def send(self, channel, to, text, ref, link=None):
         self.calls.append((channel, to, text))
         if self.boom:
             raise self.boom
