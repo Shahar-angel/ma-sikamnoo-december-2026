@@ -1989,3 +1989,6 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 21:30] feature/agent-core
+- עודכן: ` docs/status.html `
