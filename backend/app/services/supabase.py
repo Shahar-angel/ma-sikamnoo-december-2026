@@ -1,6 +1,4 @@
 """Thin PostgREST client. The user client carries the publishable key plus the request's own JWT, so RLS applies."""
-import hashlib
-import hmac
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -177,12 +175,6 @@ class SupabaseFactory:
 
     def for_user(self, jwt: str) -> Supabase:
         return Supabase(self.http, self.s.supabase_url, self.s.publishable_key, jwt)
-
-    def mac(self, data: bytes) -> bytes:
-        """HMAC-SHA256 under the server's secret key (the removal links of the messages)."""
-        if not self.s.secret_key:
-            raise RuntimeError("SUPABASE_SECRET_KEY is required for MESSAGING=live")
-        return hmac.new(self.s.secret_key.encode(), data, hashlib.sha256).digest()
 
     def service(self) -> Supabase:
         """Only services/portal, permissions, audit, reminders and calendar_sync may call this. Never falls back to the publishable key."""

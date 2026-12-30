@@ -1431,13 +1431,14 @@ await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200%
   const at = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 17) + '00Z';
   const w3 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקת מועד' })).body.id; await apiCall('PATCH', `/work-orders/${w3}`, { status: 'open' });
   const ap3 = (await apiPost(`/work-orders/${w3}/appointments`, { kind: 'work', starts_at: at(5) })).body; const tk3 = await linkOf(w3); const pv = (await portalGet(tk3)).appointments[0];
-  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: at(8), note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
+  const asked = at(8); // once: a second reading of the clock can fall in the next minute
+  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: asked, note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
   await go(`/pages/job.html?id=${w3}`); await page.waitForSelector(`#move-${ap3.id}`); await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-asked-when');
-  has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(at(8)).getFullYear()), 'the date is shown');
+  has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(asked).getFullYear()), 'the date is shown');
   eq(await page.$eval('#rs-edit', (n) => n.hidden), true, 'editing is hidden until "להציע מועד אחר"');
   await page.click('#rs-other'); eq(await page.$eval('#rs-edit', (n) => n.hidden), false, 'the edit controls appear'); await page.keyboard.press('Escape'); await sleep(200);
   await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-accept'); await page.click('#rs-accept'); await waitText('dialog', 'המועד שונה');
-  const moved = (await apiGet(`/work-orders/${w3}/appointments`)).items[0]; eq(new Date(moved.starts_at).toISOString().slice(0, 16), at(8).slice(0, 16), 'one tap moved it to the time the customer asked for');
+  const moved = (await apiGet(`/work-orders/${w3}/appointments`)).items[0]; eq(new Date(moved.starts_at).toISOString().slice(0, 16), asked.slice(0, 16), 'one tap moved it to the time the customer asked for');
   await page.setViewport(PHONE);
 });
 
@@ -1721,14 +1722,15 @@ await step('messaging: the removal page (no token, bad token, success, used toke
   for (const [name, t] of [['bad link', bad], ['used link', tok]]) { await page.goto('about:blank'); await A(stop(t), [name, press]); }
   const fresh = 'e2eStopToken_abcdefghi'; await ctl('stoptoken', fresh);
   await page.goto('about:blank'); await A(stop(fresh)); await page.goto('about:blank'); await A(stop(fresh), ['success', press]);
-  await ctl('skipped', 'opted_out');
+  await ctl('skipped', 'blocked');
   await go('/pages/login.html'); await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html');
   await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
   const sheet = 'document.querySelectorAll("#content li button")[1].click();await new Promise(r=>setTimeout(r,300));for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();await new Promise(r=>setTimeout(r,900));';
   await A('/pages/appointments.html', ['reminders skipped', sheet]);
   await go('/pages/appointments.html'); await page.waitForSelector('#content li button'); await page.evaluate(`(async()=>{${sheet}})()`);
-  await waitText('dialog', 'לא נשלחה: הלקוח ביקש להפסיק'); await shot('reminders-skipped');
-  eq(/opted_out|skipped/.test(await text('dialog')), false, 'no raw codes');
+  await waitText('dialog', 'לא נשלחה: אי אפשר לשלוח ללקוח הזה הודעות'); await shot('reminders-skipped');
+  has(await text('dialog'), 'לא תישלח: מסרון אליכם עוד לא פעיל', 'a waiting SMS to the professional is not promised'); has(await text('#remind-pro'), 'באימייל', 'the preferences do not promise SMS');
+  eq(/blocked|skipped|pending/.test(await text('dialog')), false, 'no raw codes'); eq(/[A-Za-z]{3,}/.test((await text('dialog ul'))), false, 'no English words in the list');
 }, 300);
 
 const { text: axeText, total } = report(results);

@@ -2,6 +2,8 @@
 and nothing sensitive (destination, text, token, provider answer) is ever logged or kept: only codes leave this module.
 TextMe has no duplicate protection (a repeated call is sent and billed again), so an ambiguous outcome is never resent."""
 import base64
+import hashlib
+import hmac
 import html
 import json
 import re
@@ -13,7 +15,6 @@ import httpx
 from app.agents.hebrew import to_local
 from app.services import messaging
 from app.services.messaging import Result, failed, retry, sent, unknown
-from app.services.supabase import SupabaseFactory
 
 TEXTME_URL = "https://my.textme.co.il/api"
 RESEND_URL = "https://api.resend.com/emails"
@@ -62,8 +63,10 @@ class LiveSender:
         base = urlparse(s.portal_base_url)
         if not base.hostname or len(s.portal_base_url) > MAX_BASE:
             raise RuntimeError("PORTAL_BASE_URL is required for MESSAGING=live, at most 90 characters")
-        self.s, self.mac = s, SupabaseFactory(http, s).mac
-        self.mac(b"")  # no server key: refuse now, not at the first message
+        if len(s.message_hash_key) < 32:
+            raise RuntimeError("MESSAGE_HASH_KEY of at least 32 characters is required for MESSAGING=live")
+        self.s = s
+        self.caps = {"p_per_owner": s.messaging_owner_cap, "p_global": s.messaging_global_cap}
 
     # ---- the gate's local half ----
     def check(self, channel: str, to: str) -> tuple[str | None, Result | None]:
@@ -77,9 +80,16 @@ class LiveSender:
             return None, messaging.skipped("not_allowed")
         return dest, None
 
+    def _mac(self, label: str) -> bytes:
+        return hmac.new(self.s.message_hash_key.encode(), label.encode(), hashlib.sha256).digest()
+
+    def dest_hash(self, channel: str, dest: str) -> str:
+        """What the database keeps instead of a number or an address: without the key it cannot be matched back."""
+        return self._mac(f"dest:{channel}:{dest}").hex()
+
     def token(self, ref: str) -> str:
         """The removal token of one message: unguessable, and the same on a retry (the e-mail body stays identical under its idempotency key)."""
-        return base64.urlsafe_b64encode(self.mac(b"unsubscribe:" + ref.encode())[:16]).decode().rstrip("=")
+        return base64.urlsafe_b64encode(self._mac("unsubscribe:" + ref)[:16]).decode().rstrip("=")
 
     def link(self, ref: str) -> str:
         return f"{self.s.portal_base_url}/stop.html#{self.token(ref)}"

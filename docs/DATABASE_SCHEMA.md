@@ -96,13 +96,14 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 | | |
 |---|---|
-| `message_optouts` | `(channel, dest_hash)`: מי ביקש להפסיק. גיבוי sha256 בלבד, בלי מספר או כתובת. נוספות בלבד |
-| `unsubscribe_tokens` | `token_hash` → ערוץ וגיבוב יעד |
-| `message_gate` | לפני כל שליחה אמיתית: תור תפוס, הסרה, מכסות (`usage_hit`), רישום האסימון |
+| `message_optouts` | `(channel, dest_hash)`: מי ביקש להפסיק. HMAC תחת `MESSAGE_HASH_KEY`, בלי מספר או כתובת. נשמר גם אחרי אנונימיזציה |
+| `unsubscribe_tokens` | sha256 של האסימון → ערוץ וגיבוב יעד. נמחק אחרי 90 יום (`message_housekeeping`) |
+| `message_gate` | לפני כל שליחה אמיתית: תור תפוס, גרסה/ביטול/מחיקה (`stale`), הסרה, מכסות (בדיקה ואז ספירה), רישום האסימון |
+| `anonymise_customer` | מבטלת גם את ההודעות שבתור |
 | `unsubscribe`, `response_pushed` | דף ההסרה; התראה שנמסרה מבטלת את ההודעה לבעל המקצוע |
-| `finish_reminder` | מקבלת גם `skipped` |
+| `finish_reminder` | מקבלת גם `skipped` ו-`defer` (חזרה לתור למחר) |
 
-לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; שלוש הפונקציות `security definer` ל-`service_role` בלבד.
+לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; הפונקציות `security definer` ל-`service_role` בלבד.
 
 ## Google Calendar (P4b סבב 4, migration `20261201090000_google_calendar`)
 

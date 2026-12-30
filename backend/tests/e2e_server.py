@@ -127,6 +127,8 @@ def build(port: int):
                 fake._add_reminder(a, "customer", "sms", "changed", datetime.now(timezone.utc))
             for r in fake.tables["reminders"]:
                 r.update(status="skipped", error_code=value)
+            for a in fake.tables["appointments"]:  # and a waiting text message to the professional
+                fake._add_reminder(a, "professional", "sms", "changed", datetime.now(timezone.utc))
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":

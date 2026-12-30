@@ -2,10 +2,12 @@
 length, the e-mail's safety and the removal route. No test reaches a real provider."""
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import re
 from collections import Counter
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -16,7 +18,7 @@ from app.services import messaging, reminders
 from app.services.messaging import get_sender
 from app.services.providers import email_html
 from app.services.push import notify_owner
-from app.services.reminders import build_text, run_once, sms_text
+from app.services.reminders import build_text, clean, run_once, sms_text
 from app.services.supabase import SupabaseFactory
 from tests.conftest import A, SECRET_VALUE, settings
 from tests.helpers import link, open_wo
@@ -25,13 +27,14 @@ from tests.test_reminders import ROW, changed, rows
 
 SMS = {"textme_username": "user-x", "textme_token": "TEXTME-TOKEN-VALUE", "textme_source": "Sikamnoo"}
 MAIL = {"resend_api_key": "RESEND-KEY-VALUE", "email_from": "Ma <no-reply@example.test>"}
+HASH_KEY = "HASH-KEY-VALUE-" + "k" * 32
 BASE = "https://ma-sikamnoo.example.test/pages"
 CUSTOMER_MAIL, PRO_MAIL, PRO_PHONE = "customer@example.test", "pro@example.test", "052-000-0000"
 OK = {"status": 0, "message": "SMS will be sent", "shipment_id": "777"}
 
 
 def cfg(**kw):
-    return settings(**{"messaging": "live", "portal_base_url": BASE, "messaging_open": True, **SMS, **MAIL, **kw})
+    return settings(**{"messaging": "live", "portal_base_url": BASE, "messaging_open": True, "message_hash_key": HASH_KEY, **SMS, **MAIL, **kw})
 
 
 class Net:
@@ -182,10 +185,149 @@ def test_partial_or_bad_settings_refuse_to_start_naming_only_the_setting(kw, nam
     assert not [v for v in (*SMS.values(), *MAIL.values(), "03-1234567", "not an address", "too long") if v in str(e.value)]
 
 
-def test_live_without_the_server_key_refuses_to_start():
-    from dataclasses import replace
-    with pytest.raises(RuntimeError, match="SUPABASE_SECRET_KEY"):
-        get_sender("live", replace(cfg(), secret_key=""))
+# ---- security review 30.12 ----
+@pytest.mark.parametrize("key", ["", "short" * 6])
+def test_b1_live_needs_its_own_hash_key(key):
+    with pytest.raises(RuntimeError, match="MESSAGE_HASH_KEY") as e:
+        get_sender("live", cfg(message_hash_key=key))
+    assert key == "" or key not in str(e.value)
+
+
+def test_b1_destination_hashes_are_keyed_and_removal_works_without_the_key(client, fake):
+    moved_with_contacts(client, fake)
+    net = Net()
+    live(fake, net)
+    plain = {hashlib.sha256(v.encode()).hexdigest() for v in ("sms:+972501234567", f"email:{CUSTOMER_MAIL}")}
+    stored = {d for _, d in fake.unsubscribe_tokens.values()}
+    assert len(stored) == 2 and not stored & plain
+    assert stored == {hmac.new(HASH_KEY.encode(), f"dest:{c}:{d}".encode(), hashlib.sha256).hexdigest()
+                      for c, d in (("sms", "+972501234567"), ("email", CUSTOMER_MAIL))}
+    assert client.post("/api/v1/unsubscribe", json={"token": token_of(net)}).json() == {"result": "done"}  # the web app has no key
+
+
+def test_b1_old_tokens_are_deleted_by_the_run(fake):
+    live(fake, Net())
+    assert any(entry[1] == "rpc/message_housekeeping" for entry in fake.log)
+
+
+def test_b2_a_professional_gets_no_sms_live(client, fake):
+    w = open_wo(client)
+    tok = link(client, w)
+    ap = mk_ap(client, w)
+    respond(client, tok, item(client, tok, ap["id"]), "confirm")
+    contacts(fake)
+    for r in fake.tables["reminders"]:
+        r["send_at"] = "2020-01-01T00:00:00+00:00" if r["kind"] != "response" else r["send_at"]
+    net = Net()
+    live(fake, net)
+    assert not [s for s in net.of("sms") if s[3]["sms"]["destinations"]["phone"][0]["_"] == "0520000000"]
+    pro_sms = rows(fake, audience="professional", channel="sms")
+    assert pro_sms and {(r["status"], r["error_code"]) for r in pro_sms if r["status"] != "pending"} <= {("skipped", "phone_unverified")}
+    assert [s for s in net.of("email") if s[3]["to"] == [PRO_MAIL]]
+
+
+def test_b3_a_refused_message_uses_up_no_counter(client, fake):
+    moved_with_contacts(client, fake)
+    live(fake, Net(), messaging_global_cap=0)
+    assert not [k for k, n in fake.usage.items() if k.startswith("msg:") and n]
+
+
+def test_b3_owner_cap_is_asked_before_the_destination_cap(client, fake, monkeypatch):
+    moved_with_contacts(client, fake)
+    monkeypatch.setitem(reminders.CAPS, "p_per_destination", 0)
+    live(fake, Net(), messaging_owner_cap=0)
+    assert {r["error_code"] for r in rows(fake, kind="changed", audience="customer")} == {"cap_owner"}
+
+
+def test_b3_default_caps_and_their_settings(monkeypatch):
+    from app.core.config import Settings
+    assert (cfg().messaging_owner_cap, cfg().messaging_global_cap) == (30, 300)
+    for k, v in {"SUPABASE_URL": "https://p.supabase.test", "SUPABASE_PUBLISHABLE_KEY": "d", "MESSAGING_OWNER_DAILY_CAP": "7", "MESSAGING_GLOBAL_DAILY_CAP": "9"}.items():
+        monkeypatch.setenv(k, v)
+    s = Settings.from_env()
+    assert (s.messaging_owner_cap, s.messaging_global_cap) == (7, 9)
+    monkeypatch.setenv("MESSAGING_GLOBAL_DAILY_CAP", "0")
+    with pytest.raises(RuntimeError, match="MESSAGING_GLOBAL_DAILY_CAP"):
+        Settings.from_env()
+
+
+def test_b3_the_global_cap_is_loud_and_the_message_waits_for_tomorrow(client, fake, caplog_all):
+    moved_with_contacts(client, fake)
+    net = Net()
+    n = live(fake, net, messaging_global_cap=0)
+    assert net.seen == [] and n["cap_global"] == 2
+    assert [r for r in caplog_all.records if r.levelno == logging.ERROR and "global daily cap" in r.getMessage()]
+    later = rows(fake, kind="changed", audience="customer")
+    assert {(r["status"], r["error_code"], r["attempts"]) for r in later} == {("pending", "cap_global", 0)}
+    assert all(r["send_at"] > r["created_at"] for r in later)
+
+
+@pytest.mark.parametrize("change", ["version", "cancelled", "anonymised"])
+def test_b4_the_gate_rechecks_what_changed_since_the_claim(client, fake, monkeypatch, change):
+    w, ap = moved_with_contacts(client, fake)
+    real = fake.claim_reminders
+
+    def claim_then_change(limit):
+        out = real(limit)
+        a = fake.by_id("appointments", ap["id"])
+        if change == "version":
+            a["version"] += 1
+        elif change == "cancelled":
+            a["status"] = "cancelled"
+        else:
+            fake.tables["customers"][0].update(full_name="לקוח שנמחק", phone="-", email=None, address="-")
+        return out
+
+    monkeypatch.setattr(fake, "claim_reminders", claim_then_change)
+    net = Net()
+    live(fake, net)
+    assert net.seen == [] and codes(fake) == [("email", "skipped", "stale"), ("sms", "skipped", "stale")]
+
+
+def test_b4_live_claims_ten_at_a_time(fake):
+    live(fake, Net())
+    assert {e[3]["p_limit"] for e in fake.log if e[1] == "rpc/claim_reminders"} == {10}
+
+
+@pytest.mark.parametrize("name", ["חייגו 0501234567", "חייגו 050-123 45.67", "חייגו ٠٥٠١٢٣٤٥٦٧", "חייגו ０５０１２３４５６７", "05\u200b0 1-2-3-4",
+                                  "evil。example", "evil．example", "evil｡example", "evil․example", "evil·example", "אתר.קום"])
+def test_b5_names_carry_no_numbers_or_dots_live(client, fake, name):
+    moved_with_contacts(client, fake)
+    fake.tables["customers"][0]["full_name"] = name
+    fake.tables["profiles"][0].update(business_name=name, full_name=name)
+    net = Net()
+    live(fake, net)
+    texts = [net.of("sms")[0][3]["sms"]["message"], net.of("email")[0][3]["text"]]
+    for t in texts:
+        t = re.split("\n(?:טלפון|להסרה|להפסקת)", t)[0]  # the phone line and the link are ours
+        t = re.sub(r"\d\d\.\d\d\.\d{4} בשעה \d\d:\d\d", "", t)  # and the date
+        assert not re.search(r"\d(?:[\W_]*\d){4}", t), t
+        assert not re.search("\\S[.。．｡․·]\\S", t), t
+
+
+@pytest.mark.parametrize("name", ["מוסך 24", "אבי ובניו 1988", "דוד 24/7", "י. כהן ושות'"])
+def test_b5_ordinary_business_names_survive(client, fake, name):
+    moved_with_contacts(client, fake)
+    fake.tables["profiles"][0].update(business_name=name, full_name="דוד")
+    net = Net()
+    live(fake, net, portal_base_url="https://a.test/p")
+    assert clean(name) in net.of("email")[0][3]["text"]
+
+
+def test_b6_the_reason_the_professional_sees_is_neutral(client, fake):
+    moved_with_contacts(client, fake)
+    net = Net()
+    live(fake, net)
+    client.post("/api/v1/unsubscribe", json={"token": token_of(net)})
+    for row in rows(fake, kind="changed", audience="customer"):
+        row.update(status="pending")
+    live(fake, Net())
+    assert [r["error_code"] for r in rows(fake, kind="changed", audience="customer", channel="sms")] == ["blocked"]
+    pages = Path(__file__).parents[2] / "frontend"
+    assert "מכל בעלי המקצוע" in (pages / "pages" / "stop.html").read_text(encoding="utf-8")
+    js = (pages / "js" / "appointments.js").read_text(encoding="utf-8")
+    assert 'blocked: "אי אפשר לשלוח ללקוח הזה הודעות"' in js and "ביקש להפסיק" not in js
+    assert "TextMe" in (pages / "pages" / "privacy.html").read_text(encoding="utf-8") and "Resend" in (pages / "pages" / "privacy.html").read_text(encoding="utf-8")
 
 
 def test_settings_come_from_the_environment(monkeypatch):
@@ -287,12 +429,12 @@ def test_an_off_channel_is_skipped_never_marked_sent_or_simulated(client, fake):
 
 
 @pytest.mark.parametrize("cap,code", [("p_per_appointment", "cap_appointment"), ("p_per_destination", "cap_destination"),
-                                      ("p_per_owner", "cap_owner"), ("p_global", "cap_global")])
+                                      ("p_per_owner", "cap_owner")])
 def test_over_a_cap_is_skipped_for_good(client, fake, monkeypatch, cap, code):
     moved_with_contacts(client, fake)
     monkeypatch.setitem(reminders.CAPS, cap, 0)
     net = Net()
-    n = live(fake, net)
+    n = live(fake, net, **{"p_per_owner": {"messaging_owner_cap": 0}}.get(cap, {}))
     assert net.seen == [] and n["sent"] == 0 and codes(fake) == [("email", "skipped", code), ("sms", "skipped", code)]
     assert live(fake, net) == Counter()  # not queued again
 
@@ -333,7 +475,7 @@ def test_removal_stops_that_channel_only_and_says_nothing_about_whose_it_was(cli
     net2 = Net()
     live(fake, net2)
     assert net2.of("sms") == [] and len(net2.of("email")) == 1
-    assert codes(fake) == [("email", "sent", None), ("sms", "skipped", "opted_out")]
+    assert codes(fake) == [("email", "sent", None), ("sms", "skipped", "blocked")]
 
 
 def test_the_removal_route_is_rate_limited(make_client):
@@ -358,7 +500,7 @@ def test_an_answer_reaches_the_professional_by_email_only(client, fake):
     answered(client, fake)
     net = Net()
     live(fake, net)
-    assert response_rows(fake) == [("email", "sent", None), ("sms", "skipped", "email_only")]
+    assert response_rows(fake) == [("email", "sent", None), ("sms", "skipped", "phone_unverified")]
     [(_, _, _, body)] = net.of("email")
     assert body["to"] == [PRO_MAIL] and "headers" not in body and "stop.html" not in body["html"]
 

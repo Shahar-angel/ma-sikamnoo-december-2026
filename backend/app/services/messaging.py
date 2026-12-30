@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-Outcome = Literal["sent", "retry", "failed", "unknown", "skipped"]
+Outcome = Literal["sent", "retry", "failed", "unknown", "skipped", "defer"]
 
 
 @dataclass(frozen=True)

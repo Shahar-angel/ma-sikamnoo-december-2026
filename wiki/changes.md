@@ -1619,3 +1619,27 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 11:15] feature/messaging
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/services/messaging.py `
+- עודכן: ` backend/app/services/providers.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/app/services/supabase.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/stop.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` supabase/migrations/20261230100000_messaging.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

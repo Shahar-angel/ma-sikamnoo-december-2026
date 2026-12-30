@@ -121,6 +121,11 @@ def _shift(d):
     return d
 
 
+def _next_morning():
+    t = datetime.now(timezone.utc)
+    return _from_local((t + timedelta(hours=_off(t)) + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0, tzinfo=None))
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -332,6 +337,8 @@ class FakeSupabase:
             return self.ok(200, self.finish_reminder(body))
         if role == "service" and fn == "message_gate":
             return self.ok(200, [{"code": self.message_gate(body)}])
+        if role == "service" and fn == "message_housekeeping":
+            return self.ok(200, True)
         if role == "service" and fn == "unsubscribe":
             return self.ok(200, [{"result": self.unsubscribe(body["p_token_hash"])}])
         if role == "service" and fn == "response_pushed":
@@ -1004,17 +1011,23 @@ class FakeSupabase:
         r = self.by_id("reminders", b["p_id"])
         if not r or r["status"] != "sending":
             return "not_claimed"
+        a = self.by_id("appointments", r["appointment_id"])
+        c = self.by_id("customers", self.by_id("work_orders", a["work_order_id"])["customer_id"])
+        if a["version"] != r["appointment_version"] or (a["status"] == "cancelled" and r["kind"] != "cancelled") or (c["phone"], c["full_name"]) == ("-", "לקוח שנמחק"):
+            return "stale"
         dest = (r["channel"], b["p_dest_hash"])
         if dest in self.optouts:
-            return "opted_out"
+            return "blocked"
         if sum(x["appointment_id"] == r["appointment_id"] and x["status"] in ("sent", "unknown") and not x["simulated"]
                for x in self.tables["reminders"]) >= b["p_per_appointment"]:
             return "cap_appointment"
-        for scope, limit, code in ((f"msg:{r['channel']}:{b['p_dest_hash']}", b["p_per_destination"], "cap_destination"),
-                                   (f"msg:owner:{r['owner_id']}", b["p_per_owner"], "cap_owner"), ("msg:all", b["p_global"], "cap_global")):
-            self.usage[scope] = self.usage.get(scope, 0) + 1
-            if self.usage[scope] > limit:
+        caps = ((f"msg:owner:{r['owner_id']}", b["p_per_owner"], "cap_owner"), (f"msg:{r['channel']}:{b['p_dest_hash']}", b["p_per_destination"], "cap_destination"),
+                ("msg:all", b["p_global"], "cap_global"))
+        for scope, limit, code in caps:
+            if self.usage.get(scope, 0) >= limit:
                 return code
+        for scope, _, _ in caps:
+            self.usage[scope] = self.usage.get(scope, 0) + 1
         if b["p_token_hash"]:
             self.unsubscribe_tokens.setdefault(b["p_token_hash"], dest)
         return "ok"
@@ -1028,7 +1041,7 @@ class FakeSupabase:
         return "already" if already else "done"
 
     def finish_reminder(self, b):
-        if b["p_result"] not in ("sent", "retry", "failed", "unknown", "skipped"):
+        if b["p_result"] not in ("sent", "retry", "failed", "unknown", "skipped", "defer"):
             raise Err(400, "22023")
         r = self.by_id("reminders", b["p_id"])
         if not r or r["status"] != "sending":
@@ -1036,14 +1049,16 @@ class FakeSupabase:
         a = self.by_id("appointments", r["appointment_id"])
         newer = any((x["appointment_id"], x["audience"], x["channel"], x["kind"]) == (r["appointment_id"], r["audience"], r["channel"], r["kind"])
                     and x["appointment_version"] > r["appointment_version"] and x["status"] != "cancelled" for x in self.tables["reminders"])
-        if b["p_result"] == "retry" and (a["version"] != r["appointment_version"] or newer):
+        if b["p_result"] in ("retry", "defer") and (a["version"] != r["appointment_version"] or newer):
             r.update(status="cancelled", finished_at=now(), error_code=b["p_code"], simulated=bool(b["p_simulated"]))
+        elif b["p_result"] == "defer" and _dt(r["starts_at"]) > _next_morning():
+            r.update(status="pending", send_at=_iso(_next_morning()), claimed_at=None, attempts=r["attempts"] - 1, error_code=b["p_code"])
         elif b["p_result"] == "retry" and r["attempts"] < 3:
             r.update(status="pending", send_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=5 * r["attempts"])), claimed_at=None,
                      error_code=b["p_code"], simulated=bool(b["p_simulated"]))
         else:
             sent = b["p_result"] == "sent"
-            r.update(status={"sent": "sent", "unknown": "unknown", "skipped": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
+            r.update(status={"sent": "sent", "unknown": "unknown", "skipped": "skipped", "defer": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
                      provider_message_id=b["p_provider_id"] if sent else None, error_code=None if sent else b["p_code"],
                      simulated=bool(b["p_simulated"]))
         return True
@@ -1198,7 +1213,7 @@ class FakeSupabase:
             j.update(status="pending", claimed_at=None, error_code=b["p_code"],
                      next_attempt_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=2 ** j["attempts"])))
         else:
-            j.update(status={"done": "done", "skipped": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
+            j.update(status={"done": "done", "skipped": "skipped", "defer": "skipped"}.get(b["p_result"], "failed"), finished_at=now(),
                      error_code=None if b["p_result"] == "done" else b["p_code"])
         return True
 

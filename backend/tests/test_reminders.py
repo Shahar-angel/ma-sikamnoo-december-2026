@@ -61,6 +61,9 @@ class Spy:
     def check(self, channel, to):  # everything is allowed: the live gate's local half is tested in test_providers.py
         return to, None
 
+    def dest_hash(self, channel, dest):
+        return "a" * 64
+
     async def send(self, channel, to, text, ref, link=None):
         self.calls.append((channel, to, text))
         if self.boom:

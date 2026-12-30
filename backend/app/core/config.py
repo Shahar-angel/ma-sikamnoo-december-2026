@@ -31,6 +31,9 @@ class Settings:
     email_from: str = ""
     messaging_allowlist: str = field(default="", repr=False)  # while MESSAGING_OPEN is not "true", live sending goes only to these
     messaging_open: bool = False
+    message_hash_key: str = field(default="", repr=False)  # MESSAGE_HASH_KEY, 32+ characters, reminders job only, never rotated: it keys the opt-out list
+    messaging_owner_cap: int = 30  # MESSAGING_OWNER_DAILY_CAP: live messages per professional per day
+    messaging_global_cap: int = 300  # MESSAGING_GLOBAL_DAILY_CAP: live messages per day, everyone together
     ai_min_confidence: float = 0.5  # below it the task asks a question instead of guessing
     # Google Calendar: all four blank = the feature is off. TOKEN_ENCRYPTION_KEY: Fernet keys, comma separated, the first encrypts.
     google_client_id: str = ""
@@ -110,6 +113,12 @@ class Settings:
         days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
+        caps = {}
+        for name, default in (("MESSAGING_OWNER_DAILY_CAP", 30), ("MESSAGING_GLOBAL_DAILY_CAP", 300)):
+            value = opt(name, str(default))
+            if not re.fullmatch(r"[1-9][0-9]{0,5}", value):
+                raise RuntimeError(f"{name} must be a positive number")
+            caps[name] = int(value)
         g = {n: env.get(n, "").strip() for n in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI", "TOKEN_ENCRYPTION_KEY")}
         if any(g.values()):
             missing = [n for n, v in g.items() if not v]
@@ -161,6 +170,7 @@ class Settings:
             openai_stt_model=stt_model,
             openai_stt_model_long=stt_long,
             messaging=opt("MESSAGING", "simulated").lower(),
-            **{n.lower(): env.get(n, "").strip() for n in ("TEXTME_USERNAME", "TEXTME_TOKEN", "TEXTME_SOURCE", "RESEND_API_KEY", "EMAIL_FROM", "MESSAGING_ALLOWLIST")},
+            **{n.lower(): env.get(n, "").strip() for n in ("TEXTME_USERNAME", "TEXTME_TOKEN", "TEXTME_SOURCE", "RESEND_API_KEY", "EMAIL_FROM", "MESSAGING_ALLOWLIST", "MESSAGE_HASH_KEY")},
             messaging_open=env.get("MESSAGING_OPEN", "").strip().lower() == "true",
+            messaging_owner_cap=caps["MESSAGING_OWNER_DAILY_CAP"], messaging_global_cap=caps["MESSAGING_GLOBAL_DAILY_CAP"],
         )

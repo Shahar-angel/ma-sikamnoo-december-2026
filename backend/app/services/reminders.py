@@ -17,11 +17,16 @@ from app.services.wrap import opening
 log = logging.getLogger("app")
 
 BATCH = 50
-MAX_BATCHES = 20  # one run sends at most 1000; the schedule runs again
+LIVE_BATCH = 10  # a claimed row waits for the ones before it: fewer at a time, so what was checked at the claim is still true
+MAX_ROWS = 1000  # one run; the schedule runs again
 SMS_MAX = 300
 SMS_ONE = 201  # a Hebrew SMS of up to 201 characters is billed as one
-# live sending only (the database counts them): messages per appointment ever, and per destination / professional / everyone per day
-CAPS = {"p_per_appointment": 20, "p_per_destination": 6, "p_per_owner": 100, "p_global": 300}
+# live sending only (the database counts them): messages per appointment ever, and per destination / professional / everyone per day.
+# The last two come from the settings (MESSAGING_OWNER_DAILY_CAP, MESSAGING_GLOBAL_DAILY_CAP).
+CAPS = {"p_per_appointment": 20, "p_per_destination": 6, "p_per_owner": 30, "p_global": 300}
+_NAMES = ("business_name", "professional_name", "customer_name")
+_DIGITS = re.compile(r"\d(?:[\W_]{0,3}\d){4,}")  # five digits or more, however they are spaced: a number to call
+_DOTS = re.compile("(?<=\\S)[.\u00b7\u0387\u05c5\u06d4\u0701\u0702\u2022\u2024\u2027\u2219\u22c5\u2e31\u2e33\u3002\u30fb\ua4f8\ufe52\uff0e\uff61\uff65]+(?=\\S)")
 _KIND = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  <>]+")
 
@@ -39,6 +44,13 @@ def clean(value, limit: int = 60) -> str:
     s = re.sub(r"(?<=[A-Za-z0-9])\.(?=[A-Za-z0-9])", " ", s)
     s = re.sub(r"\.(?=" + _TLD + r"\b)", " ", s, flags=re.I)
     return re.sub(r"\s+", " ", s).strip()[:limit]
+
+
+def live_name(value) -> str:
+    """A name inside a message that is really sent: no phone-like numbers and no dot a phone could read as an address. "מוסך 24" stays."""
+    s = unicodedata.normalize("NFKC", str(value or ""))  # full-width digits and dots become the ordinary ones
+    s = "".join(" " if unicodedata.category(c) == "Cf" else c for c in s)
+    return _DOTS.sub(" ", _DIGITS.sub(" ", s))
 
 
 def local_text(value: datetime) -> str:
@@ -117,8 +129,11 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
     """The text, then (live only) the gate: channel on, allowed destination, not removed, under the caps. Then the send."""
     live = not getattr(sender, "simulated", False)
     channel, customer = row.get("channel"), row.get("audience") == "customer"
-    if live and row.get("kind") == "response" and channel == "sms":
-        return messaging.skipped("email_only")  # the professional hears of an answer by push, or by e-mail
+    if live and not customer and channel == "sms":
+        # the professional's phone was never verified: no SMS to it (push and e-mail reach them). Phone verification would lift this.
+        return messaging.skipped("phone_unverified")
+    if live:
+        row = {**row, **{k: live_name(row.get(k)) for k in _NAMES}}
     link = sender.link(row["id"]) if live and customer and hasattr(sender, "link") else None
     try:
         text = sms_text(row, link) if live and channel == "sms" else build_text(row)
@@ -130,11 +145,14 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
             return why
         try:
             answer = await sv.rpc_rows("message_gate", {
-                "p_id": row["id"], "p_dest_hash": hashlib.sha256(f"{channel}:{dest}".encode()).hexdigest(),
-                "p_token_hash": hashlib.sha256(link.rsplit("#", 1)[1].encode()).hexdigest() if link else None, **CAPS})
+                "p_id": row["id"], "p_dest_hash": sender.dest_hash(channel, dest),
+                "p_token_hash": hashlib.sha256(link.rsplit("#", 1)[1].encode()).hexdigest() if link else None,
+                **CAPS, **getattr(sender, "caps", {})})
             code = answer[0]["code"]
         except (AppError, LookupError, TypeError):
             return messaging.retry("gate_unavailable")  # not checked, so not sent
+        if code == "cap_global":
+            return messaging.Result("defer", code)  # tried again tomorrow while the visit is still ahead
         if code != "ok":
             return messaging.skipped(code)
     try:
@@ -152,13 +170,19 @@ async def stop_messages(factory, token: str) -> str:
     return rows[0]["result"] if rows else "unknown"
 
 
-async def run_once(factory, sender, limit: int = BATCH) -> Counter:
+async def run_once(factory, sender, limit: int | None = None) -> Counter:
     """claim -> send -> finish, in batches until the queue has nothing due. Returns counters only."""
     sv = factory.service()
     n: Counter = Counter()
     simulated = bool(getattr(sender, "simulated", False))
     empty = 0
-    for _ in range(MAX_BATCHES):
+    limit = limit or (BATCH if simulated else LIVE_BATCH)
+    if not simulated:
+        try:
+            await sv.rpc("message_housekeeping", {})  # removal tokens older than 90 days
+        except AppError:
+            log.warning("messaging: old removal tokens not deleted")
+    for _ in range(MAX_ROWS // limit):
         rows = await sv.rpc_rows("claim_reminders", {"p_limit": limit})
         empty = 0 if rows else empty + 1  # rows skipped inside the database are not returned: stop only after two empty batches
         for row in rows:
@@ -166,6 +190,12 @@ async def run_once(factory, sender, limit: int = BATCH) -> Counter:
             res = await _deliver(sv, sender, row)
             n[res.outcome] += 1
             log.info("reminder %s %s %s", row.get("id"), res.outcome, res.code or "-")
+            if res.code == "cap_global":
+                if not n["cap_global"]:
+                    log.error("messaging: global daily cap reached")
+                n["cap_global"] += 1
+            if res.code == "not_claimed":
+                continue  # cancelled since the claim (an anonymised customer): there is no result to record
             try:
                 recorded = await sv.rpc("finish_reminder", {"p_id": row["id"], "p_result": res.outcome, "p_code": res.code,
                                                             "p_provider_id": res.provider_id, "p_simulated": simulated})
