@@ -83,6 +83,10 @@ class LiveSender:
     def _mac(self, label: str) -> bytes:
         return hmac.new(self.s.message_hash_key.encode(), label.encode(), hashlib.sha256).digest()
 
+    def fingerprint(self) -> str:
+        """Kept in the database at the first live run; says whether the key is still the same, and not what it is."""
+        return self._mac("fingerprint").hex()
+
     def dest_hash(self, channel: str, dest: str) -> str:
         """What the database keeps instead of a number or an address: without the key it cannot be matched back."""
         return self._mac(f"dest:{channel}:{dest}").hex()

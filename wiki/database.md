@@ -32,4 +32,4 @@
 
 ## 30.12.2026 (לא הוחל) – הודעות אמיתיות
 
-`20261230100000_messaging.sql`, תוספתית: `message_optouts`, `unsubscribe_tokens` (RLS, בלי הרשאות), `message_gate`, `unsubscribe`, `response_pushed`, `message_housekeeping` (ל-`service_role` בלבד), `finish_reminder` שמקבלת `skipped` ו-`defer`, ו-`anonymise_customer` שמבטלת הודעות בתור. בדיקות מסד: 112/112.
+`20261230100000_messaging.sql`, תוספתית: `message_optouts`, `unsubscribe_tokens` (RLS, בלי הרשאות), `message_gate`, `unsubscribe`, `response_pushed`, `message_housekeeping`, `message_key_check` עם הטבלה `message_key` (ל-`service_role` בלבד), `finish_reminder` שמקבלת `skipped` ו-`defer`, ו-`anonymise_customer` שמבטלת הודעות בתור. בדיקות מסד: 114/114.

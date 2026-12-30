@@ -23,9 +23,11 @@ SMS_MAX = 300
 SMS_ONE = 201  # a Hebrew SMS of up to 201 characters is billed as one
 # live sending only (the database counts them): messages per appointment ever, and per destination / professional / everyone per day.
 # The last two come from the settings (MESSAGING_OWNER_DAILY_CAP, MESSAGING_GLOBAL_DAILY_CAP).
-CAPS = {"p_per_appointment": 20, "p_per_destination": 6, "p_per_owner": 30, "p_global": 300}
+CAPS = {"p_per_appointment": 20, "p_per_destination": 6, "p_per_owner": 60, "p_global": 300}
 _NAMES = ("business_name", "professional_name", "customer_name")
-_DIGITS = re.compile(r"\d(?:[\W_]{0,3}\d){4,}")  # five digits or more, however they are spaced: a number to call
+# five digits or more with any run of separators or single letters between them (a number to call), and star codes ("*6050")
+_DIGITS = re.compile(r"\d(?:(?:[\W_]|(?<![^\W\d_])[^\W\d_](?![^\W\d_]))*\d){4,}")
+_STAR = re.compile("[*\u204e\u2217\u2731] ?\\d+")
 _DOTS = re.compile("(?<=\\S)[.\u00b7\u0387\u05c5\u06d4\u0701\u0702\u2022\u2024\u2027\u2219\u22c5\u2e31\u2e33\u3002\u30fb\ua4f8\ufe52\uff0e\uff61\uff65]+(?=\\S)")
 _KIND = {"diagnosis": "ביקור אבחון", "work": "ביקור לעבודה"}
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  <>]+")
@@ -50,7 +52,7 @@ def live_name(value) -> str:
     """A name inside a message that is really sent: no phone-like numbers and no dot a phone could read as an address. "מוסך 24" stays."""
     s = unicodedata.normalize("NFKC", str(value or ""))  # full-width digits and dots become the ordinary ones
     s = "".join(" " if unicodedata.category(c) == "Cf" else c for c in s)
-    return _DOTS.sub(" ", _DIGITS.sub(" ", s))
+    return _DOTS.sub(" ", _DIGITS.sub(" ", _STAR.sub(" ", re.sub(r"\s+", " ", s))))
 
 
 def local_text(value: datetime) -> str:
@@ -133,7 +135,8 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
         # the professional's phone was never verified: no SMS to it (push and e-mail reach them). Phone verification would lift this.
         return messaging.skipped("phone_unverified")
     if live:
-        row = {**row, **{k: live_name(row.get(k)) for k in _NAMES}}
+        # the professional's phone is free text nobody verified: no phone line in a live message. Phone verification would lift this.
+        row = {**row, **{k: live_name(row.get(k)) for k in _NAMES}, "professional_phone": None}
     link = sender.link(row["id"]) if live and customer and hasattr(sender, "link") else None
     try:
         text = sms_text(row, link) if live and channel == "sms" else build_text(row)
@@ -151,7 +154,7 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
             code = answer[0]["code"]
         except (AppError, LookupError, TypeError):
             return messaging.retry("gate_unavailable")  # not checked, so not sent
-        if code == "cap_global":
+        if code in ("cap_global", "cap_owner"):
             return messaging.Result("defer", code)  # tried again tomorrow while the visit is still ahead
         if code != "ok":
             return messaging.skipped(code)
@@ -178,6 +181,11 @@ async def run_once(factory, sender, limit: int | None = None) -> Counter:
     empty = 0
     limit = limit or (BATCH if simulated else LIVE_BATCH)
     if not simulated:
+        # another key would hash every destination differently, so nobody who opted out would be found: send nothing
+        if await sv.rpc("message_key_check", {"p_fingerprint": sender.fingerprint()}) is not True:
+            log.error("messaging: MESSAGE_HASH_KEY differs from the one in use; nothing sent")
+            n["key_mismatch"] += 1
+            return n
         try:
             await sv.rpc("message_housekeeping", {})  # removal tokens older than 90 days
         except AppError:

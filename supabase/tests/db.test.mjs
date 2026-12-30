@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 29) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 30) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -458,7 +458,7 @@ const ins = async (table, obj) => {
 }
 const J = JSON.stringify
 const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'message_key_check', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
@@ -1514,7 +1514,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 25) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping
+  assert.equal(defs.length, 26) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2289,9 +2289,9 @@ test('messaging: the gate, removal, caps, skipped result and push-delivered answ
   assert.equal(await gate(r1.id, h('d1')), 'blocked')
   assert.equal(await finish(r1.id, 'skipped', 'blocked', null, false), true)
   assert.deepEqual((await q('select status, error_code c, provider_message_id p from reminders where id=$1', [r1.id]))[0], { status: 'skipped', c: 'blocked', p: null })
-  for (const t of ['message_optouts', 'unsubscribe_tokens'])
+  for (const t of ['message_optouts', 'unsubscribe_tokens', 'message_key'])
     for (const run of [s => pro(A, s), s => pro(B, s), s => svc(s), s => as('anon', null, s)])
-      for (const s of [`select * from ${t}`, `delete from ${t}`, `update ${t} set channel='sms'`]) await denied(run(s), /permission denied/)
+      for (const s of [`select * from ${t}`, `delete from ${t}`, `update ${t} set created_at=now()`]) await denied(run(s), /permission denied/)
   for (const s of ['select unsubscribe(\'x\')', 'select response_pushed(gen_random_uuid(), gen_random_uuid())', 'select message_gate(gen_random_uuid(), \'x\', null, 1,1,1,1)']) {
     await denied(pro(A, s), /permission denied/)
     await denied(as('anon', null, s), /permission denied/)
@@ -2362,4 +2362,25 @@ test('review B1/B4: anonymising cancels the queued messages and keeps the remova
   assert.deepEqual((await q('select token_hash t from unsubscribe_tokens where token_hash = any($1)', [[h256('tok-gone'), h256('young')]])).map(r => r.t), [h256('young')])
   await denied(pro(A, 'select message_housekeeping()'), /permission denied/)
   await denied(as('anon', null, 'select message_housekeeping()'), /permission denied/)
+})
+
+// ---- second review ----
+test('review N2: the first key fingerprint is kept; another one is refused; only the job may ask', async () => {
+  const check = f => svc('select message_key_check($1) ok', [h256(f)]).then(r => r[0].ok)
+  assert.equal(await check('one'), true)
+  assert.equal(await check('two'), false)
+  assert.equal(await check('one'), true)
+  assert.deepEqual((await q('select fingerprint from message_key')).map(r => r.fingerprint), [h256('one')])
+  await denied(pro(A, `select message_key_check('${h256('one')}')`), /permission denied/)
+  await denied(as('anon', null, `select message_key_check('${h256('one')}')`), /permission denied/)
+})
+
+test('review N4: a deferred day_before is skipped when the hours_before is due by then', async () => {
+  for (const [name, send, want] of [['ד1', `now() - interval '1 minute'`, 'skipped'], ['ד2', `now() + interval '100 days'`, 'pending']]) {
+    const x = await claimedSms(name)
+    await raw(`update reminders set send_at = ${send}, status = 'pending' where appointment_id = '${x.a}' and kind = 'hours_before' and audience = 'customer' and channel = 'sms'`)
+    assert.equal((await q(`select count(*)::int n from reminders where appointment_id=$1 and kind='hours_before' and audience='customer' and channel='sms' and status='pending'`, [x.a]))[0].n, 1)
+    assert.equal(await finish(x.id, 'defer', 'cap_owner', null, false), true)
+    assert.equal((await q('select status from reminders where id=$1', [x.id]))[0].status, want)
+  }
 })

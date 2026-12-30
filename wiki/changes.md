@@ -1643,3 +1643,20 @@
 - עודכן: ` wiki/database.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-30 11:37] feature/messaging
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/services/providers.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/run_reminders.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` supabase/migrations/20261230100000_messaging.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

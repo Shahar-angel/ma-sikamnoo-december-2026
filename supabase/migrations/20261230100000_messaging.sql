@@ -15,10 +15,17 @@ create table public.unsubscribe_tokens (
   created_at timestamptz not null default now()
 );
 create index on public.unsubscribe_tokens (created_at);
+-- One row: the fingerprint (an HMAC of a fixed label, never the key) of the MESSAGE_HASH_KEY the opt-outs were hashed with.
+create table public.message_key (
+  only_one boolean primary key default true check (only_one),
+  fingerprint text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now()
+);
 -- Append-only, and only through the definer functions below: no role has a table privilege.
 alter table public.message_optouts enable row level security;
 alter table public.unsubscribe_tokens enable row level security;
-revoke all on public.message_optouts, public.unsubscribe_tokens from anon, authenticated, service_role;
+alter table public.message_key enable row level security;
+revoke all on public.message_optouts, public.unsubscribe_tokens, public.message_key from anon, authenticated, service_role;
 
 -- The gate of one claimed row, right before it is sent: 'ok', or why not. What may have changed since the claim is read again.
 -- Every cap is checked first and counted only when all of them allow it, so a refusal uses up nothing.
@@ -76,6 +83,14 @@ begin
   return true;
 end $$;
 
+-- The first live run keeps its fingerprint; 'false' means this run holds another key. Two first runs: one insert wins.
+create function public.message_key_check(p_fingerprint text)
+returns boolean language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  insert into public.message_key (fingerprint) values (p_fingerprint) on conflict do nothing;
+  return exists (select 1 from public.message_key k where k.fingerprint = p_fingerprint);
+end $$;
+
 -- The removal page: 'done', 'already' or 'unknown'. It never says which number or address.
 create function public.unsubscribe(p_token_hash text)
 returns table (result text) language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
@@ -109,6 +124,7 @@ returns boolean language plpgsql security definer set search_path = pg_catalog, 
 declare
   v_att integer;
   v_old boolean;
+  v_covered boolean;
   v_starts timestamptz;
   v_next constant timestamptz := (date_trunc('day', now() at time zone 'Asia/Jerusalem') + interval '1 day 7 hours') at time zone 'Asia/Jerusalem';
 begin
@@ -124,9 +140,13 @@ begin
                      where r.id = p_id and (a.version <> r.appointment_version or exists (
                        select 1 from public.reminders x where x.appointment_id = r.appointment_id and x.audience = r.audience
                          and x.channel = r.channel and x.kind = r.kind and x.appointment_version > r.appointment_version and x.status <> 'cancelled')));
+  -- a day_before moved to tomorrow is not wanted when the hours_before of the same visit is due by then
+  v_covered := exists (select 1 from public.reminders r join public.reminders h on h.appointment_id = r.appointment_id
+                         and h.audience = r.audience and h.channel = r.channel and h.kind = 'hours_before'
+                         where r.id = p_id and r.kind = 'day_before' and h.status in ('pending', 'sending', 'sent') and h.send_at <= v_next);
   if p_result in ('retry', 'defer') and v_old then
     update public.reminders r set status = 'cancelled', finished_at = now(), error_code = p_code, simulated = coalesce(p_simulated, false) where r.id = p_id;
-  elsif p_result = 'defer' and v_starts > v_next then
+  elsif p_result = 'defer' and v_starts > v_next and not v_covered then
     update public.reminders r set status = 'pending', send_at = v_next, claimed_at = null, attempts = v_att - 1,
            error_code = p_code, simulated = coalesce(p_simulated, false) where r.id = p_id;
   elsif p_result = 'retry' and v_att < 3 then
@@ -169,5 +189,7 @@ revoke execute on function public.response_pushed(uuid, uuid) from public, anon,
 grant execute on function public.message_gate(uuid, text, text, integer, integer, integer, integer) to service_role;
 grant execute on function public.unsubscribe(text) to service_role;
 grant execute on function public.response_pushed(uuid, uuid) to service_role;
+revoke execute on function public.message_key_check(text) from public, anon, authenticated;
+grant execute on function public.message_key_check(text) to service_role;
 revoke execute on function public.message_housekeeping() from public, anon, authenticated;
 grant execute on function public.message_housekeeping() to service_role;
