@@ -2,7 +2,8 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
-import { notifyCard } from "./notify.js";
+import { agentOn, framed, homeItems, talkToAgent } from "./agentbar.js";
+import { notifyState } from "./notify.js";
 import { reconnectBox } from "./gcal.js";
 import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
 
@@ -29,44 +30,31 @@ async function load() {
     today.length ? el("ul", { class: "list", "aria-label": "הביקורים של היום" }, ...today.map(visit)) : el("p", { id: "today-empty" }, "אין ביקורים היום"),
     !today.length && later ? el("p", { class: "mut", id: "today-next" }, "הביקור הבא: ", bdi(fmtDT(later.starts_at)), `, ${later.customer_name || "לקוח"}`) : null,
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
-  const news = newsBox();
+  const news = newsBox(p.notifications === true);
   const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
-  $("#content").replaceChildren(slot, cal, news.node, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  const open = el("div", { id: "open-items" }); // "עוד לא סיימנו": the agent's open subjects, only when there are any
+  $("#content").replaceChildren(slot, cal, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
   let broken = false;
   api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
-  const away = (h) => { todayCard.hidden = h; news.setAway(h); cal.hidden = h || !broken; if (talkRow) talkRow.hidden = h; };
-  const mount = () => mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
-  const talkRow = window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia ? liveEntry(slot, away, mount) : null;
-  mount();
+  const away = (h) => { todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
+  // in the agent's frame the home button presses the host's
+  const agent = framed && window.MS_CONFIG.live ? () => window.top.document.querySelector("#agent-start")?.click() : agentOn() ? talkToAgent : null;
+  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away, agent });
+  homeItems(open);
   news.start();
-}
-
-// The second way to open a job (only when LIVE_VOICE is on): a spoken conversation. Recording and typing above stay the default.
-function liveEntry(slot, away, mount) {
-  const btn = el("button", { type: "button", class: "btn secondary", id: "live-open" }, "שיחה עם הסוכן");
-  const row = el("div", { class: "live-entry" }, btn, el("p", { class: "mut" }, "פתיחת עבודה בדיבור הלוך ושוב (ניסיוני)"));
-  slot.after(row);
-  btn.addEventListener("click", async () => {
-    try {
-      const { openLive } = await import("./live.js");
-      away(true);
-      openLive(slot, { back: () => { mount(); away(false); $("#live-open").focus(); } });
-    } catch { announce("השיחה לא נפתחה. אפשר להקליט או להקליד", { error: true }); }
-  });
-  return row;
 }
 
 // "חדש מהלקוחות": what the customers decided and did not leave home yet. An item leaves when the professional opens it (it is marked seen on the server) or marks all as read.
 // An item that needs him (the customer asked for another time, or rejected) stays until it is handled; the server derives that from the data and then sends handled: true, shown as "טופל".
-// While the page is open and visible it is checked about once a minute; a new decision is announced. The phone notification switch (notify.js) sits in the card; with Web Push on,
-// the system shows the notification, otherwise the app itself shows one while it is open (when the professional allowed it).
-function newsBox() {
+// While the page is open and visible it is checked about once a minute; a new decision is announced. Phone notifications follow the one choice in settings (notify.js).
+function newsBox(wanted) {
   const list = el("ul", { class: "list", "aria-label": "החלטות חדשות של לקוחות" });
   const seenBtn = el("button", { type: "button", class: "btn secondary", id: "news-seen" }, "סימון הכול כנקרא");
-  const push = notifyCard();
-  const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn), push.node);
+  let inPage = false; // the app itself shows a notification while open: only when the account said "yes", this device allows it and Web Push is not doing it
+  if (wanted) notifyState().then((st) => { inPage = st.mode === "page" && st.on; }).catch(() => {});
+  const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn));
   let items = [], known = null, busy = false, away = false;
-  const sync = () => { node.hidden = away || !items.length; }; // the card shows only while there is news; the switch also lives on the profile
+  const sync = () => { node.hidden = away || !items.length; }; // the card shows only while there is news
   const tag = (n) => n.kind === "feedback" ? stateTag("ok", "משוב") : n.handled ? stateTag("ok", "טופל") : n.needs_action ? stateTag("act", "דרושה תגובה שלך") : stateTag("ok", "הלקוח ענה");
   const render = () => {
     list.replaceChildren(...items.map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}`, "data-news": n.id },
@@ -84,8 +72,7 @@ function newsBox() {
       if (!initial && added.length) {
         announce(added.map((n) => `${n.customer_name}: ${n.text}`).join(". "));
         // the system notification never carries customer-written text (it would look like it comes from the app); the page shows it. Not when Web Push does it already.
-        const st = push.state;
-        if (st && st.mode === "page" && st.on && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
+        if (inPage && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
       }
     } catch { /* a missed poll is fine: the next one tries again */ } finally { busy = false; }
   }

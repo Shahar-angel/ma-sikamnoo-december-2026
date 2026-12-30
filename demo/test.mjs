@@ -237,6 +237,32 @@ await step('other screens load: customers, appointments, profile, an old link', 
   await go('/'); await go('/pages/portal.html#short'); await waitBody('הקישור פג תוקף');
 });
 
+await step('the agent: a labelled sample conversation (new customer, topic jump, "נכון", a press), no microphone request, nothing leaves the browser', async () => {
+  const outside = [];
+  const watch = (r) => { if (!r.url().startsWith(ORIGIN) && !r.url().startsWith('data:')) outside.push(r.url()); };
+  page.on('request', watch);
+  await go('/'); await page.click('#reset'); await page.click('#enter-agent'); await page.waitForFunction(() => location.pathname.endsWith('/home.html'));
+  await page.waitForSelector('#mic'); await shot('home'); await page.click('#mic');
+  await page.waitForSelector('#demo-say'); has(await text('.demo-sim'), 'הדגמה: שיחה לדוגמה', 'label');
+  await page.waitForFunction(() => document.querySelector('.agent-frame')?.contentDocument?.querySelector('#mic'));
+  const screen = () => page.frames().find((f) => f !== page.mainFrame());
+  const inFrame = (sel) => page.waitForFunction((s) => document.querySelector('.agent-frame')?.contentDocument?.querySelector(s), {}, sel);
+  const say = async () => { await page.waitForSelector('#demo-say:not([aria-disabled])'); await page.click('#demo-say'); };
+  await say(); await inFrame('.agent-card [data-yes]'); await settle(); await shot('agent-card');
+  await say(); await inFrame('ul[aria-label="הפגישות הקרובות"] li'); await inFrame('.agent-card');
+  await say(); await inFrame('ol.stages'); await settle();
+  await say(); await inFrame('.agent-card[data-card="sim-estimate"] [data-yes]'); await page.waitForSelector('#demo-note'); has(await text('#demo-note'), 'שמירת ההצעה', 'press hint');
+  await a11y('agent: card to press');
+  await (await screen().$('.agent-card [data-yes]')).click();
+  await say(); await inFrame('.agent-card[data-card="sim-send"] [data-yes]'); await settle(); await shot('agent-send');
+  await (await screen().$('.agent-card [data-yes]')).click(); await inFrame('.agent-message [data-wa]');
+  await (await screen().$('.agent-message [data-wa]')).click(); await page.waitForSelector('#demo-wa[open]'); has(await text('.demo-wa-text'), '₪236', 'estimate in the message'); await page.click('#demo-wa .btn.secondary');
+  await page.waitForFunction(() => document.querySelector('#demo-note')?.textContent.includes('סוף השיחה'));
+  await page.click('#agent-more'); await page.waitForSelector('#agent-log'); await settle(); await shot('agent-transcript'); await page.keyboard.press('Escape');
+  await page.click('#agent-end'); await page.waitForFunction(() => !document.querySelector('.agent-frame'));
+  page.off('request', watch); eq(outside.join(' '), '', 'no outside requests');
+}, 120);
+
 await step('reload keeps the state (sessionStorage), the sign-out goes to login, any credentials work', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#today-h'); await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#today-h');
   await page.click('#menu-btn'); await page.click('#signout'); await page.waitForFunction(() => location.pathname.endsWith('/login.html')); await shot('login'); await a11y('login');

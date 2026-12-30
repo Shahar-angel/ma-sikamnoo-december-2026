@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 30) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 31) // voice agent: voice_usage; owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -458,7 +458,7 @@ const ins = async (table, obj) => {
 }
 const J = JSON.stringify
 const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'message_key_check', 'reminder_calendar', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'message_key_check', 'reminder_calendar', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit', 'voice_seconds'] // voice agent: voice_seconds (monthly voice cap); Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
@@ -1514,7 +1514,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 28) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
+  assert.equal(defs.length, 29) // voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2301,6 +2301,12 @@ test('messaging: the gate, removal, caps, skipped result and push-delivered answ
 // ---- security review 30.12 ----
 const gateOf = (id, dest, caps = [20, 6, 30, 300]) => svc('select code from message_gate($1,$2,null,$3,$4,$5,$6)', [id, h256(dest), ...caps]).then(r => r[0].code)
 const counters = () => q(`select coalesce(sum(n),0)::int n from usage_counters where scope like 'msg:%'`).then(r => r[0].n)
+// these tests are about claimed messages, and no SMS is claimed at night: the claim runs as if it were daytime, whatever the hour is
+const byDay = async (fn) => {
+  const body = (await q(`select pg_get_functiondef('public.reminder_is_quiet(timestamptz)'::regprocedure) d`))[0].d
+  await raw(`create or replace function public.reminder_is_quiet(t timestamptz) returns boolean language sql stable set search_path = pg_catalog, pg_temp as 'select false'`)
+  try { return await fn() } finally { await raw(body) }
+}
 // a claimed customer SMS of a confirmed visit of its own customer
 const claimedSms = async (name) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,'0501112222','x') returning id`, [A, name]))[0].id
@@ -2308,7 +2314,7 @@ const claimedSms = async (name) => {
   const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
   await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
   await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer' and kind = 'day_before'`, [a])
-  const [r] = (await claim(100)).filter(x => x.audience === 'customer' && x.channel === 'sms')
+  const [r] = (await byDay(() => claim(100))).filter(x => x.audience === 'customer' && x.channel === 'sms')
   return { c, wo, a, id: r.id }
 }
 
@@ -2445,4 +2451,36 @@ test('appointment e-mail: held by a daily cap it waits for 07:00 like every mess
   assert.equal(await finish(row.id, 'defer', 'cap_owner', null, false), true)
   const r = (await q(`select status, to_char(send_at at time zone 'Asia/Jerusalem', 'HH24:MI') t from reminders where id=$1`, [row.id]))[0]
   assert.deepEqual([r.status, r.t], ['pending', '07:00'])
+})
+
+test('voice agent: one notification choice, open items in ai_tasks (own rows, versioned, before any profile), monthly voice seconds, anonymisation', async () => {
+  const P = '00000000-0000-4000-8000-0000000000e1', N = '00000000-0000-4000-8000-0000000000e2' // N never has a profile
+  await db.query('insert into auth.users (id) values ($1), ($2)', [P, N])
+  await pro(P, `insert into profiles (id, full_name, notifications) values ($1,'א',false)`, [P])
+  await pro(P, 'update profiles set notifications = true where id = $1', [P])
+  const [item] = await pro(N, `insert into ai_tasks (owner_id, task_type, input_reference, result, status, expires_at) values ($1,'agent','agent','{"topic":"profile"}'::jsonb,'needs_clarification', now() + interval '1 day') returning id, rev`, [N])
+  assert.equal(item.rev, 1)
+  assert.equal((await pro(N, 'update ai_tasks set rev = 2 where id = $1 and rev = 1 returning id', [item.id])).length, 1)
+  assert.equal((await pro(N, 'update ai_tasks set rev = 3 where id = $1 and rev = 1 returning id', [item.id])).length, 0) // stale version
+  assert.equal((await pro(P, 'select id from ai_tasks where id = $1', [item.id])).length, 0) // another professional sees nothing
+  assert.equal((await pro(P, `update ai_tasks set status = 'dismissed' where id = $1 returning id`, [item.id])).length, 0)
+  await assert.rejects(pro(N, `insert into ai_tasks (owner_id, task_type, input_reference, result, status) values ($1,'agent','a', jsonb_build_object('x', repeat('y', 30000)), 'pending')`, [N]), e => e.code === '23514')
+  const add = async (who, n) => (await svc('select voice_seconds($1,$2) n', [who, n]))[0].n
+  assert.equal(await add(P, 90), 90)
+  assert.equal(await add(P, 10), 100)
+  assert.equal(await add(P, -40), 60)
+  assert.equal(await add(P, -3600), 0)
+  assert.equal(await add(N, 0), 0)
+  await assert.rejects(pro(P, 'select voice_seconds($1,$2)', [P, -100]), /permission denied/)
+  await assert.rejects(pro(P, 'select * from voice_usage'), /permission denied/)
+  const c = (await pro(P, `insert into customers (owner_id, full_name, phone, address) values ($1,'דנה בדיקה','050-000-0000','רחוב 1') returning id`, [P]))[0].id
+  const open = async result => (await pro(P, `insert into ai_tasks (owner_id, task_type, input_reference, result, status) values ($1,'agent','a',$2::jsonb,'pending') returning id`, [P, JSON.stringify(result)]))[0].id
+  const byId = await open({ customer_id: c }), byPhone = await open({ fields: { customer_phone: '050-000-0000' } }), other = await open({ fields: { customer_name: 'אחר' } })
+  const wo = (await pro(P, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'t') returning id`, [P, c]))[0].id
+  const byJob = await open({ action: 'record_note', fields: { text: 'קוד הכניסה' }, work_order_id: wo })
+  await svc('select anonymise_customer($1,$2)', [P, c])
+  const rows = Object.fromEntries((await db.query('select id, result, status from ai_tasks where owner_id = $1', [P])).rows.map(r => [r.id, r]))
+  assert.deepEqual([rows[byId].result, rows[byId].status, rows[byPhone].result], [null, 'dismissed', null])
+  assert.equal(rows[other].status, 'pending')
+  assert.equal(rows[byJob].result, null)
 })

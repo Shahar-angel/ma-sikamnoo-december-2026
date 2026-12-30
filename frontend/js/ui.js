@@ -11,7 +11,16 @@ export function boot(name) {
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
   termsGate((location.pathname.match(/(\w+)\.html$/) || [])[1]); // before first use: the terms and privacy notice (redirects when not yet accepted)
+  agentBoot();
   return true;
+}
+
+// The voice agent on a signed-in screen. Shown above the agent's bar (agentbar.js), links to public pages leave the frame, which only holds signed-in ones.
+export function agentBoot() {
+  if (window.self !== window.top) { // shown above the agent's bar (agentbar.js): links to public pages leave the frame, which only holds signed-in ones
+    document.body.classList.add("framed");
+    for (const a of document.querySelectorAll(".site-footer a")) a.target = "_top";
+  } else if (window.MS_CONFIG.live) import("./agentbar.js").then((m) => m.mountBar()).catch(() => {});
 }
 
 // Loading state, then fn() fills the box. A failure shows the error state with a retry; 401 is already redirecting.

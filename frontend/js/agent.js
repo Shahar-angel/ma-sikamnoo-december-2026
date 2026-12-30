@@ -264,18 +264,25 @@ export function homeFlow(extra = {}) {
 
 // The mic + "להקליד במקום" + the hint: the same component on home (big) and on the other pages (compact, still a 48px target).
 // slot: where it lives; hide(true|false): hides the rest of the page while the box is open ("one thing per screen").
-export function mountVoice(slot, { page, examples, big = false, hide = () => {} }) {
+// agent (LIVE_VOICE on): the big button talks to the app's agent (agentbar.js) and recording and typing are two small links under it;
+// on the other screens the agent's bar is the button, so only the two links are here.
+export function mountVoice(slot, { page, examples, big = false, hide = () => {}, agent = null }) {
   const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר עם הסוכן", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
   const typing = el("button", { type: "button", class: "link", id: "typing" }, "להקליד במקום");
   const hint = el("div", { class: "mic-hint", id: "mic-hint" }, el("span", {}, "אפשר לומר:"), el("ul", {}, ...examples.map((x) => el("li", {}, x))));
-  const draw = () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
+  const rec = el("button", { type: "button", class: "link", id: "record" }, "להקליט");
+  const drawAgent = () => {
+    mic.setAttribute("aria-label", "דברו עם הסוכן"); typing.textContent = "להקליד";
+    put(slot, ...(big ? [mic, el("p", { class: "mic-label" }, "דברו עם הסוכן")] : []), el("div", { class: "row agent-alt" }, canRecord() ? rec : null, typing), big ? hint : null);
+  };
+  const draw = agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {
     hide(true);
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
-    back.addEventListener("click", () => { draw(); hide(false); $("#mic").focus(); });
+    back.addEventListener("click", () => { draw(); hide(false); ($("#mic") || $("#typing")).focus(); });
     talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
-  mic.addEventListener("click", open("mic")); typing.addEventListener("click", open("typing"));
+  mic.addEventListener("click", agent || open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));
   draw();
 }
 
@@ -291,5 +298,5 @@ export const EXAMPLES = {
 export function voiceOn(page) {
   const content = $("#content"), slot = el("div", { id: "voice", class: "voice-compact" });
   content.before(slot);
-  mountVoice(slot, { page, examples: EXAMPLES[page], hide: (h) => { content.hidden = h; } });
+  mountVoice(slot, { page, examples: EXAMPLES[page], hide: (h) => { content.hidden = h; }, agent: window.MS_CONFIG.live ? () => {} : null }); // with the agent, its bar is the button
 }

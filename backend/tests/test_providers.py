@@ -510,6 +510,7 @@ def test_a_delivered_push_replaces_the_email(client, fake, status, delivered):
     w = answered(client, fake)
     fake.tables["push_subscriptions"].append({"id": "00000000-0000-4000-8000-0000000000aa", "owner_id": A, "endpoint": "e", "disabled_at": None,
                                               "created_at": "2026-01-01T00:00:00+00:00", "p256dh": "p", "auth": "a"})
+    next(p for p in fake.tables["profiles"] if p["id"] == A)["notifications"] = True  # chosen in settings
 
     async def answer(sub, payload):
         return status

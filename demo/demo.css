@@ -11,6 +11,10 @@
 .demo-wa-actions{display:flex;flex-wrap:wrap;gap:10px}
 .demo-wa-actions .btn{flex:1 1 200px}
 
+.demo-sim{display:flex;flex-direction:column;gap:6px;border:2px dashed var(--ai);background:var(--aibg);border-radius:12px;padding:8px 10px}
+.demo-sim strong{font-size:14px}
+.demo-sim .btn{min-height:44px;font-size:16px;white-space:normal;text-align:start}
+
 /* landing */
 .landing main{max-width:760px;gap:22px;padding-top:8px}
 .hero{background:linear-gradient(160deg,#e6f4ee 0%,var(--sf) 62%);border:2px solid var(--card-line);border-radius:20px;padding:22px 18px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}

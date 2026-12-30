@@ -24,6 +24,7 @@ from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
 from app.services.live import Live
 from run_local import FRONTEND, mount_frontend
+from tests.agent_helpers import Script, call, text
 from tests.conftest import KEY, KID, jwk, settings
 from tests.fake_supabase import FakeSupabase
 
@@ -57,7 +58,7 @@ def seed(fake: FakeSupabase, sub: str) -> dict:
     items = [{"kind": "part", "description": "חלק", "amount": Decimal("100.00")}, {"kind": "labor", "description": "עבודה", "amount": Decimal("200.00")}]
     cur = job(dana, "נזילה מתחת לכיור", "in_progress", now, "354.00", items, True)  # the newest job: the card's "current" one (the newest that is not closed)
     fake.tables["change_requests"].append({"id": str(uuid.uuid4()), "owner_id": sub, "work_order_id": cur["id"], "description": "החלפת צינור", "additional_amount": Decimal("59.00"),
-                                           "status": "approved", "version": 1, "covered_by_permission_id": None, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
+                                           "status": "approved", "version": 1, "covered_by_permission_id": None, "additional_time": None, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
     job(dana, "החלפת ברז", "completed", datetime(y, 1, 2, 10, 0, tzinfo=timezone.utc), "1180.00", summary="הוחלף ברז")
     job(dana, "פתיחת סתימה", "completed", datetime(y - 1, 6, 1, 10, 0, tzinfo=timezone.utc), "500.00")
     month = job(dana, "תיקון דוד", "completed", datetime(now.year, now.month, 1, 8, 0, tzinfo=timezone.utc), "250.00")
@@ -87,6 +88,7 @@ def build(port: int):
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
     provider = {"status": 201, "creates": 0, "closes": 0}
+    script = Script()
     if live_on:
         async def openai(req: httpx.Request):
             provider["creates"] += 1
@@ -97,9 +99,10 @@ def build(port: int):
         async def close(key, sid):
             provider["closes"] += 1
             return True
-        app.state.live = Live("sk-e2e-fake", "gpt-live-1.2", "meridian", 180, httpx.AsyncClient(transport=httpx.MockTransport(openai)), ws_close=close)
-        for lim in app.state.live_limiters:
+        app.state.live = Live("sk-e2e-fake", "gpt-live-1.2", "meridian", 600, httpx.AsyncClient(transport=httpx.MockTransport(openai)), ws_close=close)
+        for lim in [*app.state.live_limiters, *app.state.agent_limiters]:
             lim.limit = 10**6
+        app.state.agent_model = script  # the understanding is scripted too: POST /_ctl/agent
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 
     @app.api_route("/_sb/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)
@@ -107,6 +110,12 @@ def build(port: int):
         r = httpx.Request(request.method, f"{s.supabase_url}/{path}", params=request.query_params, headers=request.headers.raw, content=await request.body())
         out = fake.handle(r)
         return Response(out.content, status_code=out.status_code, media_type=out.headers.get("content-type"))
+
+    @app.post("/_ctl/agent", include_in_schema=False)
+    async def agent_steps(request: Request):
+        """The next answers of the scripted understanding model: a list of steps, each a list of {"name", "args"} or {"text"}."""
+        script.steps = [[call(o["name"], **o["args"]) if "name" in o else text(o["text"]) for o in step] for step in await request.json()]
+        return PlainTextResponse("ok")
 
     @app.get("/_ctl/{what}/{value}", include_in_schema=False)
     async def ctl(what: str, value: str):
@@ -148,7 +157,7 @@ def build(port: int):
                 fake._add_reminder(a, "professional", "sms", "changed", datetime.now(timezone.utc))
         elif what == "profile":  # a ready profile for the e-mail's account
             u = fake.users[value]
-            fake.tables["profiles"].append({"id": u["id"], "full_name": "יוסי בדוי", "phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False,
+            fake.tables["profiles"].append({"id": u["id"], "notifications": False, "full_name": "יוסי בדוי", "phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False,
                                             "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
         elif what == "live":  # "status:429" / "max:40" script the provider; "seen" reports what reached it
             key, _, n = value.partition(":")

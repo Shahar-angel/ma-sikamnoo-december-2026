@@ -335,9 +335,9 @@ details.disc,a.item,button.item{border-color:var(--ctl)}
 /* ---- owner notes 18.12: calmer, clearer, native-feeling (direction: Stitch project, kept to the existing tokens and Heebo) ---- */
 html{-webkit-tap-highlight-color:transparent;scroll-padding-block:16px}
 button,a,[role=button],[role=switch],summary{touch-action:manipulation}
-button,.btn,.menu-btn,.mic,.switch,.st{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.btn,.item,.switch{transition:transform .12s ease-out,background-color .12s ease-out,box-shadow .12s ease-out}
-.btn:active,a.item:active,.switch:active{transform:scale(.98)}  /* press feedback on every input type */
+button,.btn,.menu-btn,.mic,.st{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.btn,.item{transition:transform .12s ease-out,background-color .12s ease-out,box-shadow .12s ease-out}
+.btn:active,a.item:active{transform:scale(.98)}  /* press feedback on every input type */
 @media (hover:hover) and (pointer:fine){.btn.primary:hover{background:#085241}.btn.secondary:hover{background:#eef5f2}a.item:hover{box-shadow:0 2px 10px rgba(22,33,43,.12)}}
 main{gap:10px;padding-top:8px}
 h1{letter-spacing:-.01em}
@@ -350,21 +350,12 @@ h1{letter-spacing:-.01em}
 .news{border-inline-start:5px solid var(--act)}
 .today-card{background:var(--sf);border:1px solid var(--card-line);box-shadow:var(--shadow)}
 
-/* the phone notification switch */
+/* phone notifications, this device (settings) */
 .push-card{gap:10px}
-.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:6px 14px;background:var(--sf);border:2px solid var(--ctl);border-radius:16px;font-size:18px;font-weight:800;cursor:pointer;text-align:start}
-.switch[aria-disabled=true]{opacity:.6;cursor:default}
-.switch-track{flex:none;position:relative;width:56px;height:32px;border-radius:999px;background:var(--hold);border:2px solid var(--ink)}
-.switch-knob{position:absolute;top:2px;inset-inline-start:2px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--ink);transition:inset-inline-start .15s ease-out}
-.switch[aria-checked=true]{border-color:var(--ok);background:var(--okbg);color:var(--ok)}
-.switch[aria-checked=true] .switch-track{background:var(--ok)}
-.switch[aria-checked=true] .switch-knob{inset-inline-start:26px}
-.switch[aria-checked=true] .switch-knob::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;font-size:14px;line-height:1;color:var(--ok)}
 
 /* the time a customer asked for */
 .card.ask{background:var(--actbg);border:2px solid var(--act)}
 .ask-when{font-size:26px;font-weight:900}
-@media (forced-colors:active){.switch-track,.switch-knob{forced-color-adjust:none}}
 
 /* ======================================================================================================
    DESIGN PASS 18.12 (v2): one system. Soft elevated surfaces instead of outlines, tonal buttons, a quiet header, rows with chevrons,
@@ -544,10 +535,6 @@ details.disc details.disc{box-shadow:none;background:var(--tint-2);border-radius
 .portal-bill h2,.portal-estimate h2,.portal-change h2,.portal-updates h2{font-size:var(--t-title)}
 
 /* the switch and the sheet */
-.switch{border:0;box-shadow:var(--sh-1);border-radius:var(--r-card);background:var(--sf)}
-.switch[aria-checked=true]{background:var(--okbg);box-shadow:inset 0 0 0 1.5px var(--ok)}
-.switch-track{border:0;background:#8b97a0}
-.switch-knob{border:0;box-shadow:0 1px 3px rgba(22,33,43,.35)}
 dialog.sheet{border-radius:var(--r-hero);box-shadow:var(--sh-2);padding:var(--s4) var(--s5) var(--s5)}
 dialog.sheet::backdrop{background:rgba(22,33,43,.5)}
 dialog[open].sheet{animation:sheetin .22s var(--ease)}
@@ -561,7 +548,7 @@ dialog.sheet .sheet-head h2{font-size:var(--t-title)}
 
 @media (max-width:360px){main{padding-inline:var(--s3)}.card{padding:var(--s4) var(--s3)}.btn{padding-inline:var(--s4)}h1{font-size:26px}}
 @media (prefers-reduced-motion:reduce){dialog[open].sheet{animation:none}a.item:hover::after{transform:rotate(45deg)}}
-@media (forced-colors:active){.item,.card,details.disc,.switch,#voice:has(>.mic),.btn.secondary,.menu-btn{border:1px solid CanvasText}.st{border:1px solid CanvasText}}
+@media (forced-colors:active){.item,.card,details.disc,#voice:has(>.mic),.btn.secondary,.menu-btn{border:1px solid CanvasText}.st{border:1px solid CanvasText}}
 @media print{.card,.item,details.disc{box-shadow:none;border:1px solid #000}a.item::after{display:none}.rrow.total{background:none;color:#000}}
 /* the two live regions stay in the DOM (they must) but take no room while empty: each one's flex gap is cancelled */
 main>.msg:empty{margin-block:calc(var(--s4) / -2)}
@@ -638,7 +625,7 @@ main h2,dialog.sheet h2{text-decoration:underline;text-decoration-color:var(--am
 @media print{main h2{text-decoration:none}}
 
 /* cards and surfaces */
-.card,.item,details.disc,.state:not(.error):not(.offline),.stage-panel,.plain-rows,.switch{box-shadow:var(--sh-1)}
+.card,.item,details.disc,.state:not(.error):not(.offline),.stage-panel,.plain-rows{box-shadow:var(--sh-1)}
 .card.ai{background:var(--tint);box-shadow:inset 0 0 0 1.5px rgba(10,102,82,.35)}
 .card.ai .tag{color:var(--pri)}
 .summary-top{background:var(--tint);border-inline-start:4px solid var(--pri)}
@@ -673,14 +660,38 @@ main h2,dialog.sheet h2{text-decoration:underline;text-decoration-color:var(--am
 
 
 /* the live conversation */
-.live-entry{display:grid;justify-items:center;gap:2px;text-align:center}
-.live-entry p{margin:0;font-size:15px}
-.live{display:grid;gap:10px;min-width:0}
-.live [hidden]{display:none}
-.live-state{font-weight:800;font-size:22px;text-align:center;margin:0}
-.live-end{min-height:72px;font-size:21px}
-.live-log{list-style:none;margin:0;padding:0;display:grid;gap:6px;overflow-wrap:anywhere}
-.live-log .who{font-weight:800}
-.live-log .agent{color:var(--mut)}
 .btn.cue{outline:4px solid var(--ai);outline-offset:3px;animation:cue 1s ease-in-out 3}
 @keyframes cue{50%{transform:scale(1.04)}}
+
+/* the voice agent (only with LIVE_VOICE): one bar at the bottom, the same everywhere. The page keeps room for it, so it covers nothing. */
+body.has-bar{padding-bottom:var(--bar-h,84px)}
+html:has(body.has-bar){scroll-padding-bottom:calc(var(--bar-h,84px) + 16px)}
+.agent-bar{position:fixed;inset-inline:0;bottom:0;z-index:10;background:var(--sf);box-shadow:0 -1px 0 var(--hair),0 -6px 18px rgba(22,33,43,.08);padding:var(--s2) max(var(--s4),calc((100% - 640px)/2 + var(--s4))) calc(var(--s2) + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:var(--s1);max-height:60vh;overflow-y:auto}
+.agent-row{display:flex;gap:var(--s2);align-items:center;justify-content:center;flex-wrap:wrap}
+.agent-start{flex:1;max-width:340px}
+.agent-state{font-weight:800;color:var(--pri);text-align:center}
+.agent-state[data-state=muted]{color:var(--mut)}
+.agent-said{text-align:center;line-height:1.5;max-height:3em;overflow:hidden}
+/* a phone keyboard: the bar gets out of the way of the field being typed in (only when no conversation is on) */
+body:has(textarea:focus,input:not([type=radio]):not([type=checkbox]):focus) .agent-bar.idle{display:none}
+body.framed .site-footer{padding-bottom:var(--s4)}
+/* while talking: the screens open in a frame of this site above the bar */
+body.in-shell{padding:0;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+body.in-shell>:not(.agent-bar):not(.agent-frame):not(dialog){display:none!important}
+.agent-frame{flex:1;width:100%;border:0;min-height:0}
+body.in-shell .agent-bar{position:static;flex:none}
+.agent-alt{justify-content:center}
+.agent-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.agent-log .who{font-weight:800}
+.agent-card .row .btn{flex:1 1 130px}
+.agent-card .row{scroll-margin-block:var(--s2) calc(var(--bar-h,0px) + var(--s2))}
+.list button.item{width:100%}
+#open-items:empty{display:none} /* no open subjects: not even a gap */
+.agent-bar .btn{min-height:48px}
+@media (max-width:400px){.agent-bar{gap:0;padding-block:var(--s1)}.agent-said{max-height:1.5em}.agent-row{flex-wrap:nowrap}.agent-row .btn{padding-inline:var(--s3)}}
+.rrow.changed{background:var(--okbg);transition:background-color .25s var(--ease)}
+/* one agent button per screen: on home it is the big microphone, so the bar shows only in a conversation or when there is something to say */
+body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
+/* recording and typing: two small links, not a second card of buttons */
+#voice .agent-alt .link,#voice:has(>.mic) .agent-alt #typing{background:none;border:0;padding:0 var(--s3);font-weight:600;font-size:16px;text-decoration:underline;border-radius:0}
+.voice-compact:has(>.agent-alt){background:none;box-shadow:none;padding:0}

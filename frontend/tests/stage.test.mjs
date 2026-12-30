@@ -61,3 +61,11 @@ console.log(`stage.test: ${cases.length + 3} passed`);
 assert.equal(flowOf({ status: "open", agreements: [{ status: "draft" }], now: NOW }).skipped, true);
 assert.equal(flowOf({ status: "open", now: NOW }).skipped, false);
 assert.equal(flowOf({ status: "open", diag: false, agreements: [{ status: "draft" }], now: NOW }).skipped, false);
+
+// The same cases the server's copy of the stage logic is tested against (backend/app/services/agent/flow.py, backend/tests/test_agent.py)
+const shared = JSON.parse((await import("node:fs")).readFileSync(new URL("./fixtures/stage_cases.json", import.meta.url), "utf8"));
+for (const [status, i, j, diag, stage, has] of shared.cases) {
+  const { key: gotStage, diag: gotDiag } = flowOf({ status, appts: shared.appts[i], agreements: shared.agreements[j], diag, now: Date.parse(shared.now) });
+  assert.deepEqual([gotStage, gotDiag], [stage, has], `shared case ${status} ${i} ${j} ${diag}`);
+}
+console.log(`shared stage cases ok: ${shared.cases.length}`);

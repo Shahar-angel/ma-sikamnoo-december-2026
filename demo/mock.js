@@ -37,7 +37,7 @@
 
   function seed() {
     const now = Date.now();
-    const d = { v: 1, profile: { id: uid(), created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY), full_name: "אבי מנשה", phone: "050-000-1000", business_name: "מנשה אינסטלציה", vat_mode: "add", diagnosis_enabled: true,
+    const d = { v: 1, profile: { id: uid(), created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY), full_name: "אבי מנשה", phone: "050-000-1000", business_name: "מנשה אינסטלציה", vat_mode: "add", diagnosis_enabled: true, notifications: false,
       a11y_contact_name: "אבי מנשה", a11y_contact_phone: "050-000-1000", a11y_contact_email: "a11y@example.test", news_seen_at: null },
       customers: [], wos: [], appts: [], ags: [], events: [], tasks: {}, tokens: {}, woToken: {} };
     const cust = (name, phone, address, ageDays) => { const c = { id: uid(), created_at: iso(now - ageDays * DAY), updated_at: iso(now - ageDays * DAY), full_name: name, phone, email: null, address }; d.customers.push(c); return c; };
@@ -172,7 +172,7 @@
   R("PUT", "/profile", (_m, b) => {
     if (!b || !String(b.full_name || "").trim()) return body422;
     Object.assign(db.profile, { full_name: b.full_name, business_name: b.business_name ?? null, phone: b.phone ?? null, a11y_contact_name: b.a11y_contact_name ?? null, a11y_contact_phone: b.a11y_contact_phone ?? null,
-      a11y_contact_email: b.a11y_contact_email ?? null, website: "website" in b ? b.website : db.profile.website ?? null, owner_email: "owner_email" in b ? b.owner_email : db.profile.owner_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, updated_at: isoMs(Date.now()) });
+      a11y_contact_email: b.a11y_contact_email ?? null, website: "website" in b ? b.website : db.profile.website ?? null, owner_email: "owner_email" in b ? b.owner_email : db.profile.owner_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, notifications: b.notifications ?? db.profile.notifications ?? false, updated_at: isoMs(Date.now()) });
     return ok(profOut());
   });
   R("GET", "/terms", () => ok({ version: "2026-12-13", accepted: true, accepted_at: iso(Date.now() - 60 * DAY) }));
@@ -409,8 +409,66 @@
     return ok({ recorded: true }, 201);
   });
 
+  // ---- the agent's sample conversation: fixed lines and answers, real screens ----
+  const PAGE = (p) => `${BASE}/pages/${p}`;
+  const line = (label, value, type = "text", money = false) => ({ key: "", label, value, raw: value, type, money });
+  const card = (id, rev, action, title, lines, button, sensitive, page) => ({ id, rev, action, title, lines, missing: [], ready: true, sensitive, button, page });
+  const GIL = "גיל בן דוד";
+  const gil = () => { const c = db.customers.find((x) => x.full_name === GIL); return { c, w: c && db.wos.find((x) => x.customer_id === c.id) }; };
+  const openCard = () => card("sim-open", 1, "open_job", `פתיחת עבודה – ${GIL}`, [line("שם", GIL), line("טלפון", "050-000-3333"), line("כתובת", "הרצל 3, חיפה"), line("העבודה", "נזילה במקלחת")], "נכון", false, PAGE("home.html"));
+  const estimateCard = () => card("sim-estimate", 1, "draft_estimate", `הצעת מחיר – ${GIL}`, [line("ברז", "₪120"), line("עבודה", "₪80"), line("סה\"כ כולל מע\"מ", "₪236")], "שמירת ההצעה", true, PAGE(`customer.html?id=${gil().c.id}`));
+  const sendCard = () => card("sim-send", 1, "send_estimate", `שליחת ההצעה – ${GIL}`, [line("לקוח", GIL), line("סכום", "₪236")], "שליחה ללקוח", true, PAGE(`customer.html?id=${gil().c.id}`));
+  const SIM = [
+    { line: "לקוח חדש, גיל בן דוד, 050-000-3333, הרצל 3 בחיפה, נזילה במקלחת", answer: () => ({ say: "פתיחת עבודה לגיל בן דוד, נזילה במקלחת. הפרטים על המסך. נכון?", cards: [openCard()] }) },
+    { line: "רגע, קודם: מה הביקורים שלי היום?", answer: () => ({ say: "יש שלושה ביקורים היום, הם על המסך. העבודה של גיל עוד מחכה לאישור.", navigate: PAGE("appointments.html") }) },
+    { line: "נכון", answer: () => {
+      const now = Date.now();
+      const c = { id: uid(), created_at: iso(now), updated_at: iso(now), full_name: GIL, phone: "050-000-3333", email: null, address: "הרצל 3, חיפה" };
+      const w = { id: uid(), created_at: iso(now), updated_at: iso(now), customer_id: c.id, title: "נזילה במקלחת", description: null, address: c.address, status: "open", opened_at: iso(now), completed_at: null };
+      db.customers.push(c); db.wos.push(w);
+      return { say: "נשמר. נפתחה עבודה לגיל. מה הצעד הבא, הצעת מחיר?", done: "sim-open", navigate: PAGE(`customer.html?id=${c.id}`) };
+    } },
+    { line: "תכין לו הצעה, ברז 120 ועבודה 80", answer: () => ({ say: "ההצעה לגיל על המסך. הסכום כתוב שם. מאשרים בלחיצה.", cards: [estimateCard()], navigate: PAGE(`customer.html?id=${gil().c.id}`) }) },
+    { press: "שמירת ההצעה", approve: () => {
+      const { w } = gil(), items = [{ kind: "part", description: "ברז", amount: "120.00" }, { kind: "labor", description: "עבודה", amount: "80.00" }];
+      db.ags.push({ id: uid(), work_order_id: w.id, currency: "ILS", terms: "הצעת מחיר", version: 1, status: "draft", created_at: isoMs(Date.now()), items, is_estimate: true, overrun_cap: null, add_vat: true, ...price(items, true) });
+      return { say: "ההצעה נשמרה כטיוטה. לשלוח אותה לגיל?", page: PAGE(`customer.html?id=${gil().c.id}`) };
+    } },
+    { line: "כן, תשלח לו", answer: () => ({ say: "שליחה ללקוח מאשרים רק בלחיצה, גם אחרי שאמרתם כן.", cards: [sendCard()] }) },
+    { press: "שליחה ללקוח", approve: () => {
+      const { w } = gil();
+      db.ags.find((a) => a.work_order_id === w.id).status = "pending";
+      return { say: "ההצעה מוכנה אצל גיל לאישור. ההודעה עם הקישור מחכה ללחיצה שלכם.", after: { message: "estimate", work_order_id: w.id } };
+    } },
+  ];
+  const simStep = () => SIM[db.sim || 0];
+  const simCards = () => (simStep()?.line === "נכון" || db.sim === 1 ? [openCard()] : simStep()?.press === "שמירת ההצעה" ? [estimateCard()] : simStep()?.press ? [sendCard()] : []);
+  const simItems = () => simCards().map((c) => ({ id: c.id, rev: c.rev, title: c.title, missing: [], status: "completed" }));
+  const simMoved = () => window.dispatchEvent(new Event("ms-sim"));
+  window.msDemoNext = () => { db = load() || db || seed(); return simStep() && { line: simStep().line, press: simStep().press }; };
+  R("POST", "/ai/voice/session", () => ok({ id: uid(), sdp: "v=0 demo", max_seconds: 600 }, 201));
+  R("DELETE", "/ai/voice/session/[0-9a-f-]+", () => ({ status: 204, body: null }));
+  R("GET", "/agent/items", () => ok({ items: simItems(), cards: simCards() }));
+  R("POST", "/agent/turn", (_m, b) => {
+    const reply = (x) => ok({ say: x.say, cards: x.cards || [], navigate: x.navigate || null, after: null, done: x.done || null, fallback: false, items: simItems() });
+    if (b?.start) {
+      if (!simStep()) db.sim = 0;
+      return reply({ say: "שלום אבי. במה לעזור?" });
+    }
+    const s = simStep();
+    if (!s?.line) return reply({ say: "בהדגמה ממשיכים לפי המשפטים המוכנים.", cards: simCards() });
+    const out = s.answer(); db.sim = (db.sim || 0) + 1; setTimeout(simMoved, 400);
+    return reply(out);
+  });
+  R("POST", "/agent/approve", (_m, b) => {
+    const s = simStep();
+    if (!s?.press || simCards()[0].id !== b?.id) return E(409, "stale_version", "הכרטיס כבר טופל");
+    const out = s.approve(); db.sim += 1; setTimeout(simMoved, 400);
+    return ok({ say: out.say, page: out.page || null, after: out.after || null, done: b.id });
+  });
+
   async function route(full, init) {
-    if (!db) { db = load() || seed(); save(); }
+    db = load() || db || seed(); // the conversation and the screen inside it are two windows of one demo
     const u = new URL("http://x" + full), method = (init.method || "GET").toUpperCase();
     let body; try { body = typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch { body = undefined; }
     const h = {}; for (const [k, v] of Object.entries(init.headers || {})) h[k.toLowerCase()] = v;

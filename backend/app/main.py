@@ -7,7 +7,8 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import get_engine
-from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, live as live_api, news, notifications, portal, profile, push as push_api, reminders, terms, unsubscribe, work_orders
+from app.agents.agent_model import AgentModel
+from app.api import agent as agent_api, app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, live as live_api, news, notifications, portal, profile, push as push_api, reminders, terms, unsubscribe, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
@@ -50,6 +51,9 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.engine = get_engine(settings.ai_engine, settings.openai_api_key, settings.openai_model)  # unknown engine: startup error
     app.state.stt = Stt(settings.openai_api_key, settings.openai_stt_model, long_model=settings.openai_stt_model_long) if settings.ai_engine == "openai" and settings.openai_api_key else None  # None: the route answers 503 and the browser falls back
     app.state.live = Live(settings.openai_api_key, settings.openai_live_model, settings.live_voice_name, settings.live_max_seconds, lhttp) if settings.live_voice and settings.openai_api_key else None  # None: the routes answer 404
+    app.state.agent_model = AgentModel(settings.openai_api_key, settings.openai_model) if app.state.live else None  # None: the agent answers with the typed fallback
+    app.state.agent_limiters = (RateLimiter(20), RateLimiter(settings.agent_user_daily, 86400.0), RateLimiter(settings.agent_global_daily, 86400.0))  # turns: per user per minute and day, everyone per day
+    app.state.agent_replies = {}
     app.state.live_limiters = (RateLimiter(5), RateLimiter(settings.live_user_daily, 86400.0), RateLimiter(settings.live_global_daily, 86400.0))  # per user per minute, per day, everyone per day
     get_sender(settings.messaging, settings)  # same for the message sender: bad or partial settings stop the start
     app.state.sb = SupabaseFactory(http, settings)
@@ -78,7 +82,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
     for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
-              bindings.router, appointments.router, reminders.router, unsubscribe.router, calendar_api.router, news.router, push_api.router, portal.router, notifications.router, app_settings.router, terms.router, ai.router, live_api.router):
+              bindings.router, appointments.router, reminders.router, unsubscribe.router, calendar_api.router, news.router, push_api.router, portal.router, notifications.router, app_settings.router, terms.router, ai.router, live_api.router, agent_api.router):
         v1.include_router(r)
     app.include_router(v1)
     return app

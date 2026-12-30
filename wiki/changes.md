@@ -1810,6 +1810,185 @@
 ## [2026-12-30 16:24] docs/voice-agent-plan
 - עודכן: ` docs/VOICE_AGENT_PLAN.md `
 
+## [2026-12-30 16:37] feature/agent-core
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/push.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261230120000_agent.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 17:09] feature/agent-core
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/agents/agent_model.py `
+- נוסף: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/agent/__init__.py `
+- נוסף: ` backend/app/services/agent/api.py `
+- נוסף: ` backend/app/services/agent/brain.py `
+- נוסף: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/flow.py `
+- נוסף: ` backend/app/services/agent/spoken.py `
+- נוסף: ` backend/app/services/agent/store.py `
+- עודכן: ` backend/app/services/live.py `
+- עודכן: ` backend/app/services/quota.py `
+- עודכן: ` backend/app/services/supabase.py `
+- עודכן: ` backend/run_local.py `
+- נוסף: ` backend/tests/agent_helpers.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_live.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- נוסף: ` frontend/js/agentbar.js `
+- נוסף: ` frontend/js/agentcard.js `
+- עודכן: ` frontend/js/auth.js `
+- עודכן: ` frontend/js/home.js `
+- נמחק: ` frontend/js/live.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/terms.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/tests/fixtures/stage_cases.json `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` frontend/tests/stage.test.mjs `
+- עודכן: ` wiki/decisions.md `
+- ועוד 1
+
+## [2026-12-30 17:24] feature/agent-core
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_exam.py `
+- נוסף: ` tools/agent-exam/cases.py `
+- נוסף: ` tools/agent-exam/run.py `
+
+## [2026-12-30 17:38] feature/agent-core
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/demo.css `
+- עודכן: ` demo/index.html `
+- עודכן: ` demo/mock.js `
+- נוסף: ` demo/sim.js `
+- עודכן: ` demo/test.mjs `
+- נוסף: ` docs/images/demo-agent-card.png `
+- נוסף: ` docs/images/demo-agent-send.png `
+- נוסף: ` docs/images/demo-agent-transcript.png `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-profile.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` video/compositions/approve.html `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/intro.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` video/index.html `
+- עודכן: ` video/prepare.mjs `
+
+## [2026-12-30 17:55] feature/agent-core
+- עודכן: ` README.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/VOICE_AGENT_PLAN.md `
+- עודכן: ` docs/VOICE_TRIAL.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/promo-poster.jpg `
+- עודכן: ` docs/status.html `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-30 19:12] feature/agent-core
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/store.py `
+- עודכן: ` backend/app/services/live.py `
+- עודכן: ` backend/app/services/quota.py `
+- נוסף: ` backend/tests/test_agent_security.py `
+- עודכן: ` backend/tests/test_live.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/agentcard.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` supabase/migrations/20261230120000_agent.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
 ## [2026-12-30 16:44] docs/plan-log
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 19:16] feature/agent-core
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 20:51] feature/agent-core
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/run.py `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 21:20] feature/agent-core
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_calendar.py `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/run.py `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 21:30] feature/agent-core
+- עודכן: ` docs/status.html `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 21:30] feature/agent-core
+- עודכן: ` docs/status.html `

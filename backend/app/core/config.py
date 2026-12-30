@@ -27,9 +27,12 @@ class Settings:
     live_voice: bool = False
     openai_live_model: str = "gpt-live-1.2"  # OPENAI_LIVE_MODEL
     live_voice_name: str = "meridian"  # LIVE_VOICE_NAME: there is no Hebrew voice, try others
-    live_max_seconds: int = 180  # LIVE_MAX_SECONDS per conversation
+    live_max_seconds: int = 600  # LIVE_MAX_SECONDS per conversation (the screen warns before the end)
     live_user_daily: int = 20  # LIVE_USER_DAILY: conversations per user per day
     live_global_daily: int = 100  # LIVE_GLOBAL_DAILY: conversations per day, everyone together
+    live_user_monthly_minutes: int = 300  # LIVE_USER_MONTHLY_MINUTES: voice minutes per professional per calendar month, measured here
+    agent_user_daily: int = 400  # AGENT_USER_DAILY: turns a professional may have understood per day (each is up to 4 model calls)
+    agent_global_daily: int = 2000  # AGENT_GLOBAL_DAILY: turns per day, everyone together
     messaging: str = "simulated"  # "live": TextMe and Resend (services/providers.py checks the rest, at startup); anything else fails at startup
     textme_username: str = ""  # the three TEXTME_ settings: all blank = no SMS
     textme_token: str = field(default="", repr=False)
@@ -127,7 +130,7 @@ class Settings:
         if live_on and not env.get("OPENAI_API_KEY", "").strip():
             raise RuntimeError("LIVE_VOICE=on needs OPENAI_API_KEY")  # names only
         live = {}
-        for name, default, low, high in (("LIVE_MAX_SECONDS", 180, 30, 600), ("LIVE_USER_DAILY", 20, 1, 1000), ("LIVE_GLOBAL_DAILY", 100, 1, 10000)):
+        for name, default, low, high in (("LIVE_MAX_SECONDS", 600, 30, 600), ("LIVE_USER_DAILY", 20, 1, 1000), ("LIVE_GLOBAL_DAILY", 100, 1, 10000), ("LIVE_USER_MONTHLY_MINUTES", 300, 1, 10000), ("AGENT_USER_DAILY", 400, 1, 10000), ("AGENT_GLOBAL_DAILY", 2000, 1, 100000)):
             value = opt(name, str(default))
             if not re.fullmatch(r"[0-9]{1,5}", value) or not low <= int(value) <= high:
                 raise RuntimeError(f"{name} must be {low}..{high}")
