@@ -1555,3 +1555,8 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 08:53] docs/status-30-12
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
