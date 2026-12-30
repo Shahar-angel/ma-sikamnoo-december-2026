@@ -1806,3 +1806,6 @@
 - עודכן: ` CLAUDE.md `
 - נוסף: ` docs/VOICE_AGENT_PLAN.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 16:24] docs/voice-agent-plan
+- עודכן: ` docs/VOICE_AGENT_PLAN.md `
