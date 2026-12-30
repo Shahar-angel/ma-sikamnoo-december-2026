@@ -1550,3 +1550,24 @@
 ## [2026-12-19 16:29] feature/wiki-guide
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2026-12-30 08:08] docs/status-30-12
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 08:53] docs/status-30-12
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 10:31] feature/phone-error-push-hint
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/dom.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
