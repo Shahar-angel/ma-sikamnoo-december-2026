@@ -2301,6 +2301,12 @@ test('messaging: the gate, removal, caps, skipped result and push-delivered answ
 // ---- security review 30.12 ----
 const gateOf = (id, dest, caps = [20, 6, 30, 300]) => svc('select code from message_gate($1,$2,null,$3,$4,$5,$6)', [id, h256(dest), ...caps]).then(r => r[0].code)
 const counters = () => q(`select coalesce(sum(n),0)::int n from usage_counters where scope like 'msg:%'`).then(r => r[0].n)
+// these tests are about claimed messages, and no SMS is claimed at night: the claim runs as if it were daytime, whatever the hour is
+const byDay = async (fn) => {
+  const body = (await q(`select pg_get_functiondef('public.reminder_is_quiet(timestamptz)'::regprocedure) d`))[0].d
+  await raw(`create or replace function public.reminder_is_quiet(t timestamptz) returns boolean language sql stable set search_path = pg_catalog, pg_temp as 'select false'`)
+  try { return await fn() } finally { await raw(body) }
+}
 // a claimed customer SMS of a confirmed visit of its own customer
 const claimedSms = async (name) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,'0501112222','x') returning id`, [A, name]))[0].id
@@ -2308,7 +2314,7 @@ const claimedSms = async (name) => {
   const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
   await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
   await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer' and kind = 'day_before'`, [a])
-  const [r] = (await claim(100)).filter(x => x.audience === 'customer' && x.channel === 'sms')
+  const [r] = (await byDay(() => claim(100))).filter(x => x.audience === 'customer' && x.channel === 'sms')
   return { c, wo, a, id: r.id }
 }
 
