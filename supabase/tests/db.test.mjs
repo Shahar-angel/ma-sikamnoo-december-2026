@@ -2470,8 +2470,11 @@ test('voice agent: one notification choice, open items in ai_tasks (own rows, ve
   const c = (await pro(P, `insert into customers (owner_id, full_name, phone, address) values ($1,'דנה בדיקה','050-000-0000','רחוב 1') returning id`, [P]))[0].id
   const open = async result => (await pro(P, `insert into ai_tasks (owner_id, task_type, input_reference, result, status) values ($1,'agent','a',$2::jsonb,'pending') returning id`, [P, JSON.stringify(result)]))[0].id
   const byId = await open({ customer_id: c }), byPhone = await open({ fields: { customer_phone: '050-000-0000' } }), other = await open({ fields: { customer_name: 'אחר' } })
+  const wo = (await pro(P, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'t') returning id`, [P, c]))[0].id
+  const byJob = await open({ action: 'record_note', fields: { text: 'קוד הכניסה' }, work_order_id: wo })
   await svc('select anonymise_customer($1,$2)', [P, c])
   const rows = Object.fromEntries((await db.query('select id, result, status from ai_tasks where owner_id = $1', [P])).rows.map(r => [r.id, r]))
   assert.deepEqual([rows[byId].result, rows[byId].status, rows[byPhone].result], [null, 'dismissed', null])
   assert.equal(rows[other].status, 'pending')
+  assert.equal(rows[byJob].result, null)
 })

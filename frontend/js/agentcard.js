@@ -45,7 +45,7 @@ export function cardNode(card, hooks, before = null) {
   const run = async (btn, fn) => {
     if (busy) return;
     busy = true; btn.setAttribute("aria-disabled", "true"); problem.textContent = ""; clearAnnounce();
-    try { await fn(); } catch (e) { if (e.status !== 401) { problem.textContent = e.message; if (e.status === 409) hooks.stale(card); } }
+    try { await fn(); } catch (e) { if (e.status !== 401) { problem.textContent = e.message; if (e.status === 409) hooks.stale(card, e.message); } }
     finally { busy = false; btn.removeAttribute("aria-disabled"); }
   };
   function view() {

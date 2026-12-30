@@ -1930,3 +1930,29 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-30 19:12] feature/agent-core
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/store.py `
+- עודכן: ` backend/app/services/live.py `
+- עודכן: ` backend/app/services/quota.py `
+- נוסף: ` backend/tests/test_agent_security.py `
+- עודכן: ` backend/tests/test_live.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/agentcard.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` supabase/migrations/20261230120000_agent.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

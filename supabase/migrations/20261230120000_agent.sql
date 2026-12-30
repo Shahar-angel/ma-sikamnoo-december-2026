@@ -60,6 +60,7 @@ begin
       and (t.result ->> 'customer_id' = p_customer::text
         or t.result -> 'fields' ->> 'phone' = v_phone or t.result -> 'fields' ->> 'customer_phone' = v_phone
         or t.result -> 'fields' ->> 'full_name' = v_name or t.result -> 'fields' ->> 'customer_name' = v_name
+        or t.result ->> 'work_order_id' in (select w.id::text from public.work_orders w where w.customer_id = p_customer and w.owner_id = p_owner)
         or position(p_customer::text in t.result::text) > 0);
   update public.customers set full_name = 'לקוח שנמחק', phone = '-', email = null, address = '-' where id = p_customer and owner_id = p_owner;
   update public.work_orders set description = null, address = null where customer_id = p_customer and owner_id = p_owner;

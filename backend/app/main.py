@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.stt = Stt(settings.openai_api_key, settings.openai_stt_model, long_model=settings.openai_stt_model_long) if settings.ai_engine == "openai" and settings.openai_api_key else None  # None: the route answers 503 and the browser falls back
     app.state.live = Live(settings.openai_api_key, settings.openai_live_model, settings.live_voice_name, settings.live_max_seconds, lhttp) if settings.live_voice and settings.openai_api_key else None  # None: the routes answer 404
     app.state.agent_model = AgentModel(settings.openai_api_key, settings.openai_model) if app.state.live else None  # None: the agent answers with the typed fallback
-    app.state.agent_limiters = (RateLimiter(20), RateLimiter(settings.agent_user_daily, 86400.0))  # turns per user: per minute, per day
+    app.state.agent_limiters = (RateLimiter(20), RateLimiter(settings.agent_user_daily, 86400.0), RateLimiter(settings.agent_global_daily, 86400.0))  # turns: per user per minute and day, everyone per day
     app.state.agent_replies = {}
     app.state.live_limiters = (RateLimiter(5), RateLimiter(settings.live_user_daily, 86400.0), RateLimiter(settings.live_global_daily, 86400.0))  # per user per minute, per day, everyone per day
     get_sender(settings.messaging, settings)  # same for the message sender: bad or partial settings stop the start

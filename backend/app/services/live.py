@@ -123,10 +123,10 @@ class Live:
             raise failed from None
         return sid, answer
 
-    async def _settle(self, ours: str) -> None:
-        """Give back the reserved seconds that were not used. Once per session."""
+    async def _settle(self, ours: str, stopped: bool) -> None:
+        """Give back the reserved seconds that were not used, only when the end was confirmed. Once per session."""
         entry = self._usage.pop(ours, None)
-        if entry:
+        if entry and stopped:
             started, reserved, settle = entry
             await settle(reserved - min(reserved, math.ceil(time.monotonic() - started)))
 
@@ -140,8 +140,7 @@ class Live:
             old = self.active.pop(user_id, None)
             if old:
                 old[2].cancel()
-                await self.stop(old[1])
-                await self._settle(old[0])
+                await self._settle(old[0], await self.stop(old[1]))
             seconds, settle = await charge()
             try:
                 sid, answer = await self._create(user_id, sdp)
@@ -161,8 +160,7 @@ class Live:
             return False
         del self.active[user_id]
         cur[2].cancel()
-        await self.stop(cur[1])
-        await self._settle(ours)
+        await self._settle(ours, await self.stop(cur[1]))
         return True
 
     async def _expire(self, user_id: str, ours: str, seconds: int) -> None:
@@ -170,8 +168,7 @@ class Live:
         cur = self.active.get(user_id)
         if cur and cur[0] == ours:
             del self.active[user_id]
-            await self.stop(cur[1])
-            await self._settle(ours)
+            await self._settle(ours, await self.stop(cur[1]))
 
     async def stop(self, sid: str, tries: int = 3) -> bool:
         for n in range(tries):
@@ -179,7 +176,7 @@ class Live:
                 return True
             try:  # second way: the hangup endpoint (documented for phone calls)
                 r = await self._http.post(f"{URL}/{sid}/hangup", headers={"Authorization": f"Bearer {self._key}"}, follow_redirects=False, timeout=5)
-                if r.is_success or r.status_code == 404:  # 404: there is no such session any more
+                if r.is_success:  # anything else, 404 included, is not proof the session ended
                     return True
             except httpx.HTTPError:
                 pass
@@ -194,5 +191,5 @@ class Live:
         for c in cur:
             c[2].cancel()
         if cur:
-            await asyncio.gather(*(self.stop(c[1], tries=1) for c in cur))
-            await asyncio.gather(*(self._settle(c[0]) for c in cur), return_exceptions=True)
+            ended = await asyncio.gather(*(self.stop(c[1], tries=1) for c in cur))
+            await asyncio.gather(*(self._settle(c[0], ok) for c, ok in zip(cur, ended)), return_exceptions=True)

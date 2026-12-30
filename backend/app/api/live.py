@@ -35,15 +35,15 @@ async def open_session(body: OfferIn, request: Request, user: AuthUser = Depends
 
     async def charge():
         cap = s.live_user_monthly_minutes * 60
-        left = cap - await voice_seconds(request, str(user.id), 0)
+        left = cap - await voice_seconds(request, str(user.id), 0, strict=True)
         if left < MIN_SESSION:
             raise AppError(429, "live_month", "נגמרו דקות השיחה לחודש הזה. אפשר להקליט או להקליד כמו תמיד")
         per_user.hit(f"live:{user.id}")  # in memory, in front of the database counters (which pass when the database cannot be asked)
         everyone.hit("live:all")
-        await daily_quota(request, f"live:{user.id}", s.live_user_daily)
-        await daily_quota(request, "live:all", s.live_global_daily)
+        await daily_quota(request, f"live:{user.id}", s.live_user_daily, strict=True)
+        await daily_quota(request, "live:all", s.live_global_daily, strict=True)
         seconds = min(left, st.live.max_seconds)
-        await voice_seconds(request, str(user.id), seconds)  # reserved now, the unused part is given back when the session ends
+        await voice_seconds(request, str(user.id), seconds, strict=True)  # reserved now, the unused part is given back when the session ends
 
         async def settle(unused: int) -> None:
             if unused > 0:

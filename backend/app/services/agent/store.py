@@ -21,7 +21,13 @@ async def open_items(sb: Supabase, user_id: str) -> list[dict]:
     rows = await sb.select("ai_tasks", {"owner_id": eq(UUID(user_id)), "task_type": "eq.agent", "status": "in.(needs_clarification,completed)",
                                         "order": "created_at.asc", "limit": str(MAX_OPEN * 2)})
     now = datetime.now(timezone.utc)
-    return [r for r in rows if r["result"] and (not r.get("expires_at") or datetime.fromisoformat(r["expires_at"]) > now)]
+    live = []
+    for r in rows:
+        if r["result"] and r.get("expires_at") and datetime.fromisoformat(r["expires_at"]) <= now:
+            await change(sb, r, "dismissed")  # shortcut: blanked when the list is next read; a scheduled purge if that is not enough
+        elif r["result"]:
+            live.append(r)
+    return live
 
 
 async def get(sb: Supabase, item_id: UUID) -> dict:
@@ -41,6 +47,8 @@ async def create(sb: Supabase, user_id: str, result: dict, status: str) -> dict:
 async def change(sb: Supabase, row: dict, status: str, result: dict | None = None) -> dict | None:
     """Conditional on the rev and the status that were read: None = it changed meanwhile."""
     patch = {"status": status, "rev": row["rev"] + 1, "expires_at": _expiry()}
+    if status == "dismissed":  # what was collected is not kept; the action's name is enough to answer a repeated request
+        result = {"action": row["result"]["action"], "title": "נושא שבוטל", "fields": {}, "missing": [], "sensitive": False, "page": None}
     if result is not None:
         patch["result"] = result
     rows = await sb.update("ai_tasks", {"id": eq(UUID(row["id"])), "rev": eq(row["rev"]), "status": eq(AiStatus(row["status"]))}, patch)

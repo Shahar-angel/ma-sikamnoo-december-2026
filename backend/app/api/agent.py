@@ -74,7 +74,9 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
         return seen[key]
     st.agent_limiters[0].hit(f"agent:{user.id}")
     st.agent_limiters[1].hit(f"agent:{user.id}")
+    st.agent_limiters[2].hit("agent:all")
     await daily_quota(request, f"agent:{user.id}", st.settings.agent_user_daily)
+    await daily_quota(request, "agent:all", st.settings.agent_global_daily)
     seen[key] = None
     try:
         c = await _ctx(request, user, sb, [t.model_dump() for t in body.transcript], body.screen,

@@ -1249,6 +1249,8 @@ await step('menu: a button in the top band (opposite the logo) opens the list of
 
 // ---------- MVP finish: the job's next steps ----------
 const R4 = {};
+// the profile is replaced as a whole, as the settings form does: send everything back, only the choice changes
+const setNotify = async (v) => { const p = await apiGet('/profile'); const keys = ['full_name', 'phone', 'business_name', 'vat_mode', 'diagnosis_enabled', 'a11y_contact_name', 'a11y_contact_phone', 'a11y_contact_email', 'website', 'owner_email']; return apiCall('PUT', '/profile', { ...Object.fromEntries(keys.filter((k) => p[k] != null).map((k) => [k, p[k]])), notifications: v }); };
 const apiCall = (method, p, body) => page.evaluate(async (m, p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: m, headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, method, p, body);
 const closeSheet = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); };
 const urlAlone = (t) => { const L = t.split('\n'); eq(/^https:\/\/\S+$/.test(L.at(-1)), true, 'the link alone on the last line'); eq(/:$/.test(L.at(-2)), true, 'a label line right before it'); eq(t.split('/portal.html#').length, 2, 'one link'); };
@@ -1386,9 +1388,8 @@ await step('home "חדש מהלקוחות": a portal answer appears (with the cu
 await step('settings, "yes": a permission question that never answers says what to do and unlocks once allowed; blocked gives the instructions; home never shows any of it', async () => {
   // localStorage.__perm is this browser's notification permission; the question itself never answers (Chrome's quiet prompt)
   const { identifier } = await page.evaluateOnNewDocument(() => { if (!('Notification' in window)) return; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' }); Notification.requestPermission = () => new Promise(() => {}); });
-  const before = await apiGet('/profile');
   try {
-    eq((await apiCall('PUT', '/profile', { full_name: before.full_name, notifications: true })).status, 200, 'chosen yes');
+    eq((await setNotify(true)).status, 200, 'chosen yes');
     await go('/pages/profile.html'); await page.waitForSelector('#push-enable:not([hidden])');
     await page.click('#push-enable'); has(await text('#push-note'), 'מחכים לאישור בדפדפן', 'at once'); await waitText('#status', 'מחכים לאישור בדפדפן');
     await page.evaluate(() => { localStorage.setItem('__perm', 'granted'); document.dispatchEvent(new Event('visibilitychange')); }); // allowed through the site settings
@@ -1397,7 +1398,7 @@ await step('settings, "yes": a permission question that never answers says what 
     for (const x of ['הרשאות', 'מרעננים', 'בהגדרות הטלפון']) has(await text('#push-note'), x, 'instructions');
     await page.evaluate(() => { localStorage.setItem('__perm', 'default'); }); await go('/pages/home.html'); await page.waitForSelector('.today-card');
     eq(await page.$$eval('#push-h, #push-enable, #notify-ask, [role=switch]', (n) => n.length), 0, 'only settings talks about notifications');
-  } finally { await apiCall('PUT', '/profile', { full_name: before.full_name, notifications: false }); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); }); }
+  } finally { await setNotify(false); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); }); }
 });
 
 await step('settings asks the browser inside the save press and subscribes only on "yes"; after a send to a customer nothing ever asks', async () => {
@@ -1729,7 +1730,7 @@ await step('axe: signed-in pages and states', async () => {
   await A('/pages/home.html');
   await A('/pages/profile.html');
   await A('/pages/profile.html', ['errors', fill('#full_name', '') + fill('#phone', 'zz') + clickAll('#submit')]);
-  await apiCall('PUT', '/profile', { full_name: (await apiGet('/profile')).full_name, notifications: true });
+  await setNotify(true);
   await A('/pages/profile.html', ['push waiting for permission', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});Notification.requestPermission=()=>new Promise(()=>{});document.querySelector("#push-enable").click()']);
   await A('/pages/profile.html', ['sheet open', clickAll('#why')]);
   rules.abortApi = true;

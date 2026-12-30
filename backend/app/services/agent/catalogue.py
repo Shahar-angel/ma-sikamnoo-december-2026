@@ -350,7 +350,7 @@ async def _reminders(c, f):
     hours = f.get("hours_before", cur["hours_before"])
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
     missing = [] if "day_before" in f or "hours_before" in f else [("day_before", FIELDS["day_before"][2])]
-    return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות")
+    return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות", extra=[("מועד הביקור", card_value("starts_at", a["starts_at"]), False)])
 
 
 # ---- what happened, the estimate, additions, permissions ----
@@ -412,7 +412,7 @@ async def _withdraw(c, f):
     a = wo and await _latest(c, wo["id"], "agreements", ("pending",))
     if not a:
         return _not_found("הצעה שממתינה ללקוח", "work_order_id")
-    return Plan(f"ביטול ההצעה אצל {cust['full_name']}", [("POST", f"/agreements/{a['id']}/withdraw", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול ההצעה")
+    return Plan(f"ביטול ההצעה אצל {cust['full_name']}", [("POST", f"/agreements/{a['id']}/withdraw", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול ההצעה", extra=[("סך הכול", f"₪{a['total_amount']}", True)])
 
 
 @action("add_change", "sensitive", "An addition or extra cost on a job. It is sent to the customer for approval.", targets=("work_order_id",),
@@ -434,7 +434,8 @@ async def _cancel_change(c, f):
     ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"))
     if not ch:
         return _not_found("תוספת פתוחה", "work_order_id")
-    return Plan(f"ביטול התוספת של {cust['full_name']}: {ch['description']}", [("POST", f"/changes/{ch['id']}/cancel", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול התוספת")
+    return Plan(f"ביטול התוספת של {cust['full_name']}: {ch['description']}", [("POST", f"/changes/{ch['id']}/cancel", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול התוספת",
+                extra=[("תוספת", f"₪{ch['additional_amount']}", True)])
 
 
 @action("ask_permission", "sensitive", "Ask the customer for permission in advance to spend up to an amount.", targets=("work_order_id",),
@@ -454,7 +455,8 @@ async def _revoke(c, f):
     p = wo and await _latest(c, wo["id"], "permissions", ("draft", "pending", "approved"))
     if not p:
         return _not_found("רשות פעילה", "work_order_id")
-    return Plan(f"ביטול הרשות של {cust['full_name']}", [("POST", f"/permissions/{p['id']}/revoke", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול הרשות")
+    return Plan(f"ביטול הרשות של {cust['full_name']}", [("POST", f"/permissions/{p['id']}/revoke", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול הרשות",
+                extra=[("עד", f"₪{p['maximum_amount']}", True), ("על מה", p["permitted_scope"], False)])
 
 
 @action("apply_permission", "sensitive", "Charge an addition under a permission the customer already gave.", targets=("work_order_id",))

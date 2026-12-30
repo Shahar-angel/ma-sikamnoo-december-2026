@@ -261,7 +261,7 @@ def test_sideband_close_speaks_websocket():
 
 def test_settings(monkeypatch):
     base = {"SUPABASE_URL": "https://x.supabase.co", "SUPABASE_PUBLISHABLE_KEY": "k"}
-    names = ("LIVE_VOICE", "OPENAI_API_KEY", "OPENAI_LIVE_MODEL", "LIVE_VOICE_NAME", "LIVE_MAX_SECONDS", "LIVE_USER_DAILY", "LIVE_GLOBAL_DAILY", "LIVE_USER_MONTHLY_MINUTES", "AGENT_USER_DAILY")
+    names = ("LIVE_VOICE", "OPENAI_API_KEY", "OPENAI_LIVE_MODEL", "LIVE_VOICE_NAME", "LIVE_MAX_SECONDS", "LIVE_USER_DAILY", "LIVE_GLOBAL_DAILY", "LIVE_USER_MONTHLY_MINUTES", "AGENT_USER_DAILY", "AGENT_GLOBAL_DAILY")
 
     def env(**kw):
         for n in names:
@@ -283,3 +283,14 @@ def test_page_config_only_when_on():
     from tests.conftest import settings
     assert '"live"' not in config_js(settings()) and '"live"' not in config_js(settings(live_voice=True))
     assert '"live": {"maxSeconds": 600}' in config_js(settings(live_voice=True, openai_api_key=KEY))
+
+
+def test_no_paid_session_when_the_counter_cannot_be_asked(make, provider, fake):
+    c = make()
+    real = fake.handle
+
+    def down(request):
+        return httpx.Response(503) if "/rpc/voice_seconds" in request.url.path or "/rpc/usage_hit" in request.url.path else real(request)
+
+    c.app.state.sb.http = httpx.AsyncClient(transport=httpx.MockTransport(down))
+    assert start(c).status_code == 503 and not provider.creates

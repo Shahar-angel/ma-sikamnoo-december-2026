@@ -97,7 +97,8 @@ const live = (fn, ...a) => page.evaluate(fn, ...a);
 const sent = () => live(() => window.__live.sent.filter((e) => e.type === 'session.commentary.append').map((e) => e.content));
 const waitSent = (sub) => page.waitForFunction((t) => window.__live.sent.some((e) => e.type === 'session.commentary.append' && e.content.includes(t)), {}, sub);
 let asked = 0;
-const speak = async (words) => { await live((t) => { window.__live.say('you', t); }, words); await live((id) => window.__live.ask(id), `d${++asked}`); };
+// the fake voice finishes repeating the last answer (10ms) before the professional speaks, as in a real turn
+const speak = async (words) => { await sleep(100); await live((t) => { window.__live.say('you', t); }, words); await live((id) => window.__live.ask(id), `d${++asked}`); };
 const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
 const waitText = (sel, sub) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), {}, sel, sub);
 // inside the frame (while talking) or in the page itself
@@ -208,6 +209,19 @@ await step('jumping between subjects in a job: two open items, a sensitive one o
   await clickApp('.agent-card [data-yes]');
   await page.waitForFunction(() => !(document.querySelector('.agent-frame').contentDocument.querySelector('.agent-card')));
   eq(await count('work_agreements'), before + 1, 'saved by the press');
+});
+
+await step('one "נכון" saves one card, even when the voice hands it over twice', async () => {
+  await script([{ name: 'propose_create_customer', args: { full_name: 'רון', phone: '050-4445555', address: 'העצמאות 9' } },
+    { name: 'propose_create_customer', args: { full_name: 'גיל', phone: '050-1231231', address: 'רוטשילד 1' } }]);
+  const before = await count('customers');
+  await speak('לקוח רון 050-4445555 העצמאות 9 ולקוח גיל 050-1231231 רוטשילד 1'); await waitApp('.agent-card', 'רון');
+  await speak('נכון'); await waitApp('.agent-card', 'גיל');
+  eq(await count('customers'), before + 1, 'the first one');
+  await live((id) => window.__live.ask(id), `d${++asked}`); // the same words, delegated again
+  await sleep(2000);
+  eq(await count('customers'), before + 1, 'the second card still waits');
+  await clickApp('.agent-card [data-drop]');
 });
 
 await step('hand edit and drop: the card is corrected, then the subject is dropped', async () => {

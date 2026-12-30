@@ -2,6 +2,7 @@
 The model proposes and reads; this file checks every proposal and writes nothing but open items. What is heard and what comes from the
 database are data, never instructions."""
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -154,6 +155,19 @@ def _match(items: list[dict], action: str, targets: dict, fields: dict) -> dict 
     return None
 
 
+def fingerprint(plan: C.Plan, sensitive: bool) -> str:
+    """What a card promises: every call it will make (targets, versions, amounts, times), what it shows and how it is approved."""
+    later = [{"id": f"#{n}", "version": f"#{n}"} for n in range(len(plan.steps))]  # ids that exist only after an earlier step
+    seen = [[step(later) if callable(step) else step for step in plan.steps], plan.after, plan.title, plan.extra, sensitive]
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def _planned(result: dict, action: C.Action, plan: C.Plan, missing: list) -> dict:
+    sensitive = plan.sensitive or action.cls == "sensitive"
+    return {**result, "title": plan.title, "missing": missing, "sensitive": sensitive, "button": plan.button, "page": plan.page, "extra": plan.extra,
+            "fp": fingerprint(plan, sensitive)}
+
+
 async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dict, new: dict, asks: list) -> dict:
     """Merge the checked fields into the item, plan it, and store the card. `row` None = a new open item."""
     old = row["result"] if row else {}
@@ -162,9 +176,8 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
     plan = await action.plan(c, {**fields, **{k: v for k, v in targets.items() if v}})
     refused = [(k, q) for k, q in asks if k not in new]
     missing = refused + [m for m in plan.missing if m[0] not in {k for k, _ in refused}]
-    result = {"action": action.name, "fields": fields, "title": plan.title, "missing": missing, "sensitive": plan.sensitive or action.cls == "sensitive",
-              "button": plan.button, "page": plan.page, "extra": plan.extra, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
-              **({"day": c.said.day.isoformat()} if c.said.day else {"day": old["day"]} if old.get("day") else {})}
+    result = _planned({"action": action.name, "fields": fields, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
+                       **({"day": c.said.day.isoformat()} if c.said.day else {"day": old["day"]} if old.get("day") else {})}, action, plan, missing)
     status = "needs_clarification" if missing else "completed"
     if row is None:
         return await store.create(c.sb, c.user_id, result, status)
@@ -248,6 +261,8 @@ async def _read(c: Ctx, name: str, a: dict) -> dict:
         got = (await c.api.get("/customer-news"))["items"]
         return {"news": [{"customer": x["customer_name"], "work_order_id": x["work_order_id"], "text": x["text"]} for x in got[:10]]}
     if name == "collected":
+        if c.money_asked:  # up to 200 bill reads: once a turn is all a question needs
+            return {"error": "already answered in this turn"}
         span, ask, _ = H.period(str(a.get("period") or "")[:60], c.now)
         if not span:
             return {"error": ask or H.PERIOD_ASK}
@@ -281,6 +296,11 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
     done = list(r.get("done", []))
     try:
         plan = await action.plan(c, {**r["fields"], **{t: r[t] for t in action.targets if r.get(t)}})
+        # the records may have moved since the card was drawn. A half-done item whose steps come from its own fields goes on as it was.
+        if not (done and plan.resume) and fingerprint(plan, plan.sensitive or action.cls == "sensitive") != r.get("fp"):
+            status = "needs_clarification" if plan.missing else "completed"
+            await store.change(c.sb, claimed, status, _planned(r, action, plan, plan.missing))
+            raise AppError(409, "card_changed", "הכרטיס השתנה. בדקו אותו ואשרו שוב")
         if plan.missing:
             raise AppError(409, "missing", plan.missing[0][1])
         if via != "press" and plan.sensitive:
@@ -294,10 +314,15 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
             results.append({k: out[k] for k in ("id", "version") if k in out})
             done = results[:]
     except AppError as e:
+        if e.code == "card_changed":
+            raise
         if e.code == "missing":
             await store.change(c.sb, claimed, "needs_clarification", {**r, "missing": plan.missing})
         else:  # it stays ready, and a retry goes on from the step that failed
             await store.change(c.sb, claimed, "completed", {**r, "done": done} if done else r)
+        raise
+    except BaseException:  # a bug or a cancelled request: ready again, with what was already done, never "saved"
+        await store.change(c.sb, claimed, "completed", {**r, "done": done} if done else r)
         raise
     ids = [x.get("id") for x in results]
     page = plan.page
@@ -414,7 +439,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         out["cards"] = [card_of(items[-1])] if items else []
         return finish(say)
 
-    if heard and YES.match(heard):  # decided here, not by the model
+    if heard and c.turns[-1]["who"] == "user" and YES.match(heard):  # decided here, not by the model
         ready = [i for i in items if i["status"] == "completed" and any(s["id"] == i["id"] and s["rev"] == i["rev"] for s in shown)]
         if len(ready) > 1:
             return finish("מה לאשר: " + " או ".join(i["result"]["title"] for i in ready[:3]) + "?")
@@ -423,7 +448,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             try:
                 done = await execute(c, row, row["rev"], "voice")
             except AppError as e:
-                out["cards"] = [card_of(row)]
+                items[:] = await store.open_items(c.sb, c.user_id)  # as it is now: a changed card is shown again
+                out["cards"] = [card_of(i) for i in items if i["id"] == row["id"]]
                 return finish(e.message)
             items[:] = [i for i in items if i["id"] != row["id"]]
             if row["result"]["action"] == "set_profile":

@@ -191,5 +191,6 @@
 | `GET /agent/items` | | `{items[{id,rev,title,missing,status}], cards[]}` |
 | `POST /agent/items/{id}/drop` | `{rev}` | `{dropped}` |
 | `POST /agent/card/{id}` | `{rev, fields}` (תיקון ביד) | `{card}`; אותם כללי בדיקה של הטפסים |
+| `POST /agent/approve` – 409 `card_changed` | אם הנתונים זזו מאז שהכרטיס הוצג | שום דבר לא נשלח; הכרטיס מתעדכן (`rev` חדש) ומוצג לאישור מחדש |
 
 `/config.js` כולל `live: {maxSeconds}` רק כשהתכונה פעילה.

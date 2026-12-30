@@ -105,7 +105,14 @@ export async function homeItems(slot) {
 const hooks = {
   changed(c) { cards = cards.map((x) => (x.id === c.id ? c : x)); lastCard = c; },
   dropped(c) { forget(c.id); say("הנושא בוטל"); },
-  async stale(c) { await loadItems(); const next = cards.find((x) => x.id === c.id); if (next) placeCard(next, true); },
+  async stale(c, message) {
+    await loadItems();
+    const next = cards.find((x) => x.id === c.id);
+    if (!next) return;
+    placeCard(next, true);
+    const note = doc()?.querySelector(".agent-card [role=alert]");
+    if (note && next.rev !== c.rev) { note.textContent = message; say(message); }
+  },
   async saved(done, node, card) {
     forget(card.id);
     showSaid(done.say);
@@ -161,12 +168,14 @@ function go(url, reload = false) {
 
 // ---- understanding ----
 async function turn(c, delegation, start = false) {
+  const words = turns.findLast((t) => t.who === "user"); // an approval in these words is for the card that was there when they began
   const body = { request_id: crypto.randomUUID(), transcript: turns.filter((t) => t.text.trim()).slice(-24).map((t) => ({ who: t.who, text: t.text.slice(-1500) })),
-    ...context(), cards: lastCard && doc()?.querySelector(".agent-card") ? [{ id: lastCard.id, rev: lastCard.rev }] : [], start };
+    ...context(), cards: words?.card && !words.used ? [words.card] : [], start };
   const post = () => api("/agent/turn", { method: "POST", body, timeout: 35000 });
   try {
     let out;
     try { out = await post(); } catch (e) { if (e.status) throw e; out = await post(); } // a lost answer: the same request id, nothing runs twice
+    if (out.done && words) words.used = true; // one "נכון" saves one thing
     apply(c, out, delegation);
   } catch (e) {
     if (e.status === 401) return;
@@ -218,7 +227,10 @@ function tell(c, content, delegation) {
 function heard(who, ev) {
   const delta = String(ev.delta ?? ""), at = Number(ev.start_ms) || 0;
   let b = turns.at(-1);
-  if (!b || b.who !== who || at - b.end > 1500) { b = { who, text: "", end: at }; turns.push(b); }
+  if (!b || b.who !== who || at - b.end > 1500) {
+    b = { who, text: "", end: at, card: who === "user" && lastCard && doc()?.querySelector(".agent-card") ? { id: lastCard.id, rev: lastCard.rev } : null };
+    turns.push(b);
+  }
   b.text += delta; b.end = Number(ev.end_ms) || at;
   if (who === "agent") showSaid(b.text);
   drawLog();
