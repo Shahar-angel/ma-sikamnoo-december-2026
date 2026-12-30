@@ -1956,3 +1956,10 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+## [2026-12-30 16:44] docs/plan-log
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 19:16] feature/agent-core
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
