@@ -1088,6 +1088,26 @@ await step('edge: two customers named Dana: both offered, none chosen for the pr
   await page.click('#say-go'); await waitCard(); has(await text('#ai-fallback'), 'הובן בכללים (הבינה המלאכותית לא זמינה)', 'notice');
 });
 
+await step('opening: a phone with a wrong digit count (9, 11) still opens the card, marked as an error; correcting it clears it and "נכון" proceeds', async () => {
+  for (const bad of ['050123456', '05012345678']) {
+    const sentence = `דנה לוי, ${bad}, הרצל 10. נזילה מתחת לכיור.`;
+    await go('/pages/home.html'); await page.waitForSelector('#mic'); await page.click('#typing'); await page.waitForSelector('#say'); await type('#say', sentence);
+    // the rules engine of this run reads no 11-digit number; the real AI keeps it as said, so that answer is canned
+    if (bad.length === 11) {
+      rules.re.push({ re: /^POST \/api\/v1\/ai\/propose-work-order$/, res: { status: 201, body: { id: '00000000-0000-4000-8000-000000000002', status: 'completed', result: { engine: 'ai', question: null, data: { title: { value: 'נזילה' }, description: { value: sentence }, address: { value: 'הרצל 10' }, customer_name: { value: 'דנה לוי' }, customer_phone: { value: bad }, amounts_mentioned: [], diagnosis: null, work: null, items: [], add_vat: false, add_vat_source: 'ai_inference', customer_matches: [], question: null } } } } });
+      rules.re.push({ re: /^POST \/api\/v1\/ai\/tasks\/[0-9a-f-]+\/confirm$/, res: { status: 200, body: { prefill: {} } } }); // the canned task exists nowhere
+    }
+    await page.click('#say-go'); await waitCard();
+    eq((await page.$eval('#f-phone', (n) => n.value)).replace(/\D/g, ''), bad, 'kept as said');
+    eq(await page.$eval('#f-phone', (n) => n.getAttribute('aria-invalid')), 'true', 'marked');
+    has(await text('#f-phone-err'), 'הטלפון לא נראה תקין', 'visible error');
+    has(await page.$eval('#f-phone', (n) => n.getAttribute('aria-describedby')), 'f-phone-err', 'linked');
+    await type('#f-phone', '0501234567');
+    eq(await text('#f-phone-err'), '', 'cleared'); eq(await page.$eval('#f-phone', (n) => n.hasAttribute('aria-invalid')), false, 'unmarked');
+    await nav(() => page.click('#yes')); eq(path(), '/pages/open.html', 'proceeds');
+  }
+});
+
 await step('network loss while proposing: the message, the typed text stays, the second try works', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#mic'); await page.click('#typing'); await page.waitForSelector('#say'); await type('#say', DEMO);
   rules.abortApi = true; await page.click('#say-go'); await waitText('#alert', 'אין חיבור לרשת'); has(await page.$eval('#say', (n) => n.value), 'דנה כהן', 'text kept'); rules.abortApi = false;
@@ -1357,6 +1377,48 @@ await step('home "חדש מהלקוחות": a portal answer appears (with the cu
   const perm = await page.evaluate(() => 'Notification' in window ? Notification.permission : 'none'); if (perm === 'default') { await go('/pages/profile.html'); await page.waitForSelector('#push-switch'); has(await text('#push-switch'), 'התראות לטלפון: כבוי', 'off until the owner turns it on'); eq(await page.$eval('#push-switch', (n) => n.getAttribute('aria-checked')), 'false', 'switch state'); }
 });
 
+await step('push switch: a permission question that never answers says what to do and unlocks once allowed; blocked gives the instructions, announced on every press', async () => {
+  // localStorage.__perm is this browser's notification permission; the question itself never answers (Chrome's quiet prompt)
+  const { identifier } = await page.evaluateOnNewDocument(() => { if (!('Notification' in window)) return; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' }); Notification.requestPermission = () => new Promise(() => {}); });
+  try {
+    await go('/pages/profile.html'); await page.waitForSelector('#push-switch:not([aria-disabled])');
+    await page.click('#push-switch'); has(await text('#push-note'), 'מחכים לאישור בדפדפן', 'at once'); await waitText('#status', 'מחכים לאישור בדפדפן');
+    await page.evaluate(() => { localStorage.setItem('__perm', 'granted'); document.dispatchEvent(new Event('visibilitychange')); }); // allowed through the site settings
+    await page.waitForSelector('#push-switch[aria-checked=true]:not([aria-busy])', { timeout: 5000 * SLOW });
+    await page.evaluate(() => { localStorage.setItem('__perm', 'denied'); }); await go('/pages/profile.html'); await page.waitForSelector('#push-switch:not([aria-disabled])');
+    for (const x of ['הדפדפן חסם התראות', 'הרשאות', 'מרעננים', 'בהגדרות הטלפון']) has(await text('#push-note'), x, 'instructions');
+    for (const press of [1, 2]) { await page.evaluate(() => { document.querySelector('#alert').textContent = ''; }); await page.click('#push-switch'); await waitText('#alert', 'הדפדפן חסם התראות'); }
+    await page.evaluate(() => { localStorage.setItem('__perm', 'default'); document.dispatchEvent(new Event('visibilitychange')); }); await waitText('#push-note', 'עדיין לא זמינות');
+  } finally { await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); localStorage.removeItem('ms.notify.page.off'); }); }
+});
+
+await step('after a send: "להודיע לך כשהלקוח עונה?" subscribes on yes, "לא עכשיו" and a refusal are remembered, never shown when already on', async () => {
+  const { identifier } = await page.evaluateOnNewDocument(() => { if (!('Notification' in window)) return; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' });
+    Notification.requestPermission = async () => { const a = localStorage.getItem('__answer') || 'default'; localStorage.setItem('__perm', a); return a; };
+    const sub = { toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/e2e-abcdefghij', keys: { p256dh: 'p', auth: 'a' } }) };
+    navigator.serviceWorker.register = async () => {}; Object.defineProperty(navigator.serviceWorker, 'ready', { configurable: true, get: () => Promise.resolve({ pushManager: { getSubscription: async () => null, subscribe: async () => sub } }) }); });
+  const send = async (perm, answer, forget = true) => {
+    const c = (await apiPost('/customers', { full_name: 'התראה ' + Math.random().toString(36).slice(2, 7), phone: '0509992222', address: 'הרצל 1' })).body;
+    const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז' })).body; await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' });
+    await page.evaluate((p, a, f) => { localStorage.setItem('__perm', p); localStorage.setItem('__answer', a); if (f) localStorage.removeItem('ms.notify.asked'); }, perm, answer, forget);
+    rules.once.set('GET /api/v1/push/config', { status: 200, body: { enabled: true, public_key: 'BAAA' } });
+    await go(`/pages/customer.html?id=${c.id}`); await page.waitForSelector('#set-visit'); await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date');
+    await setVal('#sv-date', new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10)); await setVal('#sv-time', '12:00'); await page.click('#sv-go'); await page.waitForSelector('dialog a[href^="https://wa.me/"]');
+  };
+  const shown = () => page.$$eval('#notify-ask', (n) => n.length);
+  try {
+    await send('default', 'granted'); eq(await shown(), 1, 'asked'); eq(await page.evaluate(() => localStorage.getItem('__perm')), 'default', 'nothing requested before the press');
+    for (const s of ['#notify-yes', '#notify-no']) if (await page.$eval(s, (n) => n.offsetHeight) < 48) throw new Error('small target ' + s);
+    rules.once.set('POST /api/v1/push/subscriptions', { status: 201, body: {} });
+    await page.focus('#notify-yes'); await page.keyboard.press('Enter'); await waitText('#notify-ask', 'מעולה. נודיע לך כשהלקוח עונה.'); await waitText('dialog .sheet-live-status', 'מעולה');
+    eq(rules.once.has('POST /api/v1/push/subscriptions'), false, 'subscribed');
+    await send('default', 'granted'); await page.click('#notify-no'); eq(await shown(), 0, 'gone'); eq((await active()).tag, 'A', 'focus back on the WhatsApp button');
+    await send('default', 'granted', false); eq(await shown(), 0, 'not asked again');
+    await send('default', 'denied'); await page.click('#notify-yes'); await waitText('#notify-ask', 'חדש מהלקוחות'); eq(await page.$$eval('#notify-ask button', (n) => n.length), 0, 'one calm line');
+    await send('granted', 'granted'); eq(await shown(), 0, 'already allowed');
+  } finally { rules.once.delete('GET /api/v1/push/config'); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { for (const k of ['__perm', '__answer', 'ms.notify.asked']) localStorage.removeItem(k); }); }
+});
+
 await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200% zoom and a phone, and Esc closes it; reschedule opens with the requested time and one tap accepts it', async () => {
   await clearNews();
   for (const [w, h, f] of [[320, 640, 2], [640, 800, 2], [375, 700, 1]]) {
@@ -1567,6 +1629,7 @@ await step('axe: round 2 screens and states (home talk, cards, search, history, 
   await A('/pages/home.html', ['understood card, choice error', sayCode('מה המצב אצל דנה?') + click('#yes') + wait(300)]);
   await A('/pages/home.html', ['understood card, opening', sayCode(HOME_OPEN)]);
   await A('/pages/home.html', ['one question', sayCode('נזילה')]);
+  await A('/pages/home.html', ['card with a wrong phone', sayCode('דנה לוי, 050123456, הרצל 10. נזילה מתחת לכיור.')]);
   await A('/pages/customers.html');
   await A('/pages/customers.html', ['results', fill('#q', 'דנה') + click('form[role=search] button') + wait(800)]);
   await A('/pages/customers.html', ['no results', fill('#q', 'zzzzz') + click('form[role=search] button') + wait(800)]);
@@ -1615,6 +1678,8 @@ await step('axe: signed-in pages and states', async () => {
   await A('/pages/home.html');
   await A('/pages/profile.html');
   await A('/pages/profile.html', ['errors', fill('#full_name', '') + fill('#phone', 'zz') + clickAll('#submit')]);
+  await A('/pages/profile.html', ['push waiting for permission', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});Notification.requestPermission=()=>new Promise(()=>{});document.querySelector("#push-switch").click()']);
+  await A('/pages/customers.html', ['send result with the notification question', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});localStorage.removeItem("ms.notify.asked");const f=window.fetch;window.fetch=(u,o)=>String(u).includes("/push/config")?Promise.resolve(new Response(JSON.stringify({enabled:true,public_key:"BAAA"}),{headers:{"Content-Type":"application/json"}})):f(u,o);await (await import("/js/notify.js")).notifyPrepare();(await import("/js/dom.js")).openSheet("שליחה ללקוח",(await import("/js/visit.js")).waLinkNode("https://wa.me/972500000000"),null);if(!document.querySelector("#notify-ask"))throw new Error("no question")']);
   await A('/pages/profile.html', ['sheet open', clickAll('#why')]);
   rules.abortApi = true;
   await A('/pages/home.html'); await A('/pages/profile.html');

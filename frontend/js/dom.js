@@ -39,10 +39,12 @@ export function focusEl(n) { if (n) n.focus(); }
 
 // ---- form fields ----
 export function setError(input, message) {
-  const err = document.getElementById(input.id + "-err");
+  // looked up in the input's own tree, not the document: a form is filled before it is attached
+  const part = (kind) => input.getRootNode().querySelector("#" + CSS.escape(`${input.id}-${kind}`));
+  const err = part("err");
   err.textContent = message || "";
-  if (message) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", [document.getElementById(input.id + "-hint") ? `${input.id}-hint` : "", `${input.id}-err`].join(" ").trim()); }
-  else { input.removeAttribute("aria-invalid"); const h = document.getElementById(input.id + "-hint"); if (h) input.setAttribute("aria-describedby", h.id); else input.removeAttribute("aria-describedby"); }
+  if (message) { input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", [part("hint") ? `${input.id}-hint` : "", `${input.id}-err`].join(" ").trim()); }
+  else { input.removeAttribute("aria-invalid"); const h = part("hint"); if (h) input.setAttribute("aria-describedby", h.id); else input.removeAttribute("aria-describedby"); }
 }
 
 // Errors are { input, message }; the first gets focus, every one is linked with aria-describedby.
