@@ -62,7 +62,7 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: npm ci
         working-directory: tools/a11y
-      - run: node e2e.mjs
+      - run: node e2e.mjs && node live.e2e.mjs
         working-directory: frontend/tests
         env:
           PYTHON: python

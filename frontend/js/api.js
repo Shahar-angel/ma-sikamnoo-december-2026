@@ -14,13 +14,13 @@ export const MSG = {
 };
 
 // fetch with a timeout; a network failure or a timeout becomes an ApiError with retry:true.
-export async function send(url, { method = "GET", headers = {}, body, timeout = 15000 } = {}) {
+export async function send(url, { method = "GET", headers = {}, body, timeout = 15000, keepalive = false } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
     const form = body instanceof FormData; // an upload: the browser sets the multipart type and boundary
     return await fetch(url, { method, headers: { Accept: "application/json", ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}), ...headers },
-      body: body === undefined ? undefined : form ? body : JSON.stringify(body), signal: ctl.signal, credentials: "omit", cache: "no-store" });
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body), signal: ctl.signal, credentials: "omit", cache: "no-store", keepalive });
   } catch (e) {
     throw new ApiError(0, e.name === "AbortError" ? "timeout" : "offline", e.name === "AbortError" ? MSG.slow : MSG.offline, { retry: true });
   } finally { clearTimeout(timer); }
@@ -31,12 +31,12 @@ export async function readJson(res) {
   try { return await res.json(); } catch { return null; }
 }
 
-export async function api(path, { method = "GET", body, timeout } = {}) {
+export async function api(path, { method = "GET", body, timeout, keepalive } = {}) {
   const base = window.MS_CONFIG.apiBase;
   for (let attempt = 0; ; attempt++) {
     const token = await accessToken(); // refreshes first when close to expiry
     if (!token) { goLogin(); throw new ApiError(401, "unauthorized", "נדרשת התחברות מחדש"); }
-    const res = await send(base + path, { method, body, timeout, headers: { Authorization: `Bearer ${token}` } });
+    const res = await send(base + path, { method, body, timeout, keepalive, headers: { Authorization: `Bearer ${token}` } });
     if (res.status === 401) {
       if (attempt === 0 && (await refresh())) continue; // one refresh, one retry
       goLogin();

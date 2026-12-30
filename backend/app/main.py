@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents import get_engine
-from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, news, notifications, portal, profile, push as push_api, reminders, terms, unsubscribe, work_orders
+from app.api import app_settings, appointments, ai, calendar as calendar_api, attachments, bindings, customers, events, live as live_api, news, notifications, portal, profile, push as push_api, reminders, terms, unsubscribe, work_orders
 from app.core.auth import Jwks
 from app.core.config import Settings
 from app.core.errors import install_error_handlers
@@ -17,6 +17,7 @@ from app.services.calendar_sync import Calendar
 from app.services.google_calendar import Google, Vault
 from app.services.messaging import get_sender
 from app.services import stt
+from app.services.live import Live
 from app.services.push import Push
 from app.services.stt import Stt
 from app.services.supabase import SupabaseFactory
@@ -32,9 +33,14 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     phttp = httpx.AsyncClient(trust_env=False)
 
+    lhttp = httpx.AsyncClient(trust_env=False, timeout=httpx.Timeout(15.0, connect=5.0))  # live voice only: the key never shares a client
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         yield
+        if app.state.live:
+            await app.state.live.shutdown()  # no conversation outlives a redeploy
+        await lhttp.aclose()
         await http.aclose()
         await ghttp.aclose()
         await phttp.aclose()
@@ -43,6 +49,8 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.settings = settings
     app.state.engine = get_engine(settings.ai_engine, settings.openai_api_key, settings.openai_model)  # unknown engine: startup error
     app.state.stt = Stt(settings.openai_api_key, settings.openai_stt_model, long_model=settings.openai_stt_model_long) if settings.ai_engine == "openai" and settings.openai_api_key else None  # None: the route answers 503 and the browser falls back
+    app.state.live = Live(settings.openai_api_key, settings.openai_live_model, settings.live_voice_name, settings.live_max_seconds, lhttp) if settings.live_voice and settings.openai_api_key else None  # None: the routes answer 404
+    app.state.live_limiters = (RateLimiter(5), RateLimiter(settings.live_user_daily, 86400.0), RateLimiter(settings.live_global_daily, 86400.0))  # per user per minute, per day, everyone per day
     get_sender(settings.messaging, settings)  # same for the message sender: bad or partial settings stop the start
     app.state.sb = SupabaseFactory(http, settings)
     app.state.calendar = Calendar(Google(ghttp, settings.google_client_id, settings.google_client_secret, settings.google_redirect_uri),
@@ -70,7 +78,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
 
     v1 = APIRouter(prefix="/api/v1", max_body_size=1_000_000)  # inside the guard, so 413s keep our shape; uploads override
     for r in (profile.router, customers.router, work_orders.router, events.router, attachments.build_router(settings.max_upload_bytes),
-              bindings.router, appointments.router, reminders.router, unsubscribe.router, calendar_api.router, news.router, push_api.router, portal.router, notifications.router, app_settings.router, terms.router, ai.router):
+              bindings.router, appointments.router, reminders.router, unsubscribe.router, calendar_api.router, news.router, push_api.router, portal.router, notifications.router, app_settings.router, terms.router, ai.router, live_api.router):
         v1.include_router(r)
     app.include_router(v1)
     return app

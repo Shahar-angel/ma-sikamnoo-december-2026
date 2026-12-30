@@ -34,8 +34,26 @@ async function load() {
   $("#content").replaceChildren(slot, cal, news.node, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
   let broken = false;
   api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
-  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.setAway(h); cal.hidden = h || !broken; } });
+  const away = (h) => { todayCard.hidden = h; news.setAway(h); cal.hidden = h || !broken; if (talkRow) talkRow.hidden = h; };
+  const mount = () => mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
+  const talkRow = window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia ? liveEntry(slot, away, mount) : null;
+  mount();
   news.start();
+}
+
+// The second way to open a job (only when LIVE_VOICE is on): a spoken conversation. Recording and typing above stay the default.
+function liveEntry(slot, away, mount) {
+  const btn = el("button", { type: "button", class: "btn secondary", id: "live-open" }, "שיחה עם הסוכן");
+  const row = el("div", { class: "live-entry" }, btn, el("p", { class: "mut" }, "פתיחת עבודה בדיבור הלוך ושוב (ניסיוני)"));
+  slot.after(row);
+  btn.addEventListener("click", async () => {
+    try {
+      const { openLive } = await import("./live.js");
+      away(true);
+      openLive(slot, { back: () => { mount(); away(false); $("#live-open").focus(); } });
+    } catch { announce("השיחה לא נפתחה. אפשר להקליט או להקליד", { error: true }); }
+  });
+  return row;
 }
 
 // "חדש מהלקוחות": what the customers decided and did not leave home yet. An item leaves when the professional opens it (it is marked seen on the server) or marks all as read.

@@ -5,6 +5,7 @@ with the in-memory fake Supabase behind both the backend and, under /_sb, the Au
 
 Control routes (/_ctl/...) exist only here, never in run_local.py."""
 import hashlib
+import os
 import socket
 import sys
 import uuid
@@ -21,6 +22,7 @@ from fastapi.responses import PlainTextResponse, Response
 
 from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
+from app.services.live import Live
 from run_local import FRONTEND, mount_frontend
 from tests.conftest import KEY, KID, jwk, settings
 from tests.fake_supabase import FakeSupabase
@@ -79,10 +81,25 @@ def build(port: int):
     fake = FakeSupabase(KEY.public_key(), KID)
     fake.jwks_keys = [jwk(KEY, KID)]
     fake.signing_key = KEY
-    s = settings(rate_limit_per_minute=100_000, customer_email=True)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
+    live_on = bool(os.getenv("E2E_LIVE"))  # frontend/tests/live.e2e.mjs: the conversation with a scripted provider
+    s = settings(rate_limit_per_minute=100_000, customer_email=True, **({"live_voice": True, "openai_api_key": "sk-e2e-fake"} if live_on else {}))  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
+    provider = {"status": 201, "creates": 0, "closes": 0}
+    if live_on:
+        async def openai(req: httpx.Request):
+            provider["creates"] += 1
+            if provider["status"] == 0:
+                raise httpx.ReadTimeout("scripted")
+            return httpx.Response(provider["status"], json={"session": {"id": f"live_{provider['creates']}"}, "transport": {"type": "webrtc", "sdp": "v=0\r\ns=fake\r\n"}})
+
+        async def close(key, sid):
+            provider["closes"] += 1
+            return True
+        app.state.live = Live("sk-e2e-fake", "gpt-live-1.2", "meridian", 180, httpx.AsyncClient(transport=httpx.MockTransport(openai)), ws_close=close)
+        for lim in app.state.live_limiters:
+            lim.limit = 10**6
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 
     @app.api_route("/_sb/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)
@@ -129,6 +146,17 @@ def build(port: int):
                 r.update(status="skipped", error_code=value)
             for a in fake.tables["appointments"]:  # and a waiting text message to the professional
                 fake._add_reminder(a, "professional", "sms", "changed", datetime.now(timezone.utc))
+        elif what == "profile":  # a ready profile for the e-mail's account
+            u = fake.users[value]
+            fake.tables["profiles"].append({"id": u["id"], "full_name": "יוסי בדוי", "phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False,
+                                            "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
+        elif what == "live":  # "status:429" / "max:40" script the provider; "seen" reports what reached it
+            key, _, n = value.partition(":")
+            if key == "status":
+                provider["status"] = int(n)
+            elif key == "max":
+                app.state.live.max_seconds = int(n)
+            return PlainTextResponse(json.dumps(provider))
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":
