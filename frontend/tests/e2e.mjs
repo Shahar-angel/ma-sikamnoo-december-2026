@@ -148,6 +148,7 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await page.click('#submit'); eq((await active()).id, 'a11y_contact_email', 'focus on the one thing still missing');
   has(await text('#a11y_contact_email-err'), 'יש להזין אימייל', 'a11y mail required'); await type('#a11y_contact_email', 'no-at'); await page.click('#submit'); has(await text('#a11y_contact_email-err'), 'אינה תקינה', 'a11y mail format');
   await type('#a11y_contact_name', 'רכז <b>בדוי</b>'); await type('#a11y_contact_phone', '050-0000000'); await type('#a11y_contact_email', 'a11y@example.test');
+  await page.click('#submit'); has(await text('#notif_yes-err'), 'בחרו אם לקבל התראות', 'the one notification choice is required'); eq((await active()).id, 'notif_yes', 'focus on the choice'); await page.click('label[for=notif_no]');
   await type('#full_name', HTML_NAME + ' '); eq(await page.$eval('#a11y_contact_name', (n) => n.value), 'רכז <b>בדוי</b>', 'what the owner typed is not overwritten');
   await nav(() => page.click('#submit'));
   eq(path(), '/pages/home.html', 'path');
@@ -1379,51 +1380,48 @@ await step('home "חדש מהלקוחות": a portal answer appears (with the cu
   const ag2 = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '80.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר חדשה' })).body; await apiPost(`/agreements/${ag2.id}/submit`, { version: ag2.version });
   const mine = async () => (await apiGet('/customer-news')).items.filter((i) => i.work_order_id === w2);
   eq((await mine()).length, 0, 'opened before and now handled: it has left home (the "טופל" mark for an item not yet opened is covered by the backend tests)');
-  const perm = await page.evaluate(() => 'Notification' in window ? Notification.permission : 'none'); if (perm === 'default') { await go('/pages/profile.html'); await page.waitForSelector('#push-switch'); has(await text('#push-switch'), 'התראות לטלפון: כבוי', 'off until the owner turns it on'); eq(await page.$eval('#push-switch', (n) => n.getAttribute('aria-checked')), 'false', 'switch state'); }
+  await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); eq(await page.$eval('#notif_no', (n) => n.checked), true, 'the saved choice'); eq(await page.$$eval('#push-h', (n) => n.length), 0, 'with "no" nothing about this device is shown');
 });
 
-await step('push switch: a permission question that never answers says what to do and unlocks once allowed; blocked gives the instructions, announced on every press', async () => {
+await step('settings, "yes": a permission question that never answers says what to do and unlocks once allowed; blocked gives the instructions; home never shows any of it', async () => {
   // localStorage.__perm is this browser's notification permission; the question itself never answers (Chrome's quiet prompt)
   const { identifier } = await page.evaluateOnNewDocument(() => { if (!('Notification' in window)) return; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' }); Notification.requestPermission = () => new Promise(() => {}); });
+  const before = await apiGet('/profile');
   try {
-    await go('/pages/profile.html'); await page.waitForSelector('#push-switch:not([aria-disabled])');
-    await page.click('#push-switch'); has(await text('#push-note'), 'מחכים לאישור בדפדפן', 'at once'); await waitText('#status', 'מחכים לאישור בדפדפן');
+    eq((await apiCall('PUT', '/profile', { full_name: before.full_name, notifications: true })).status, 200, 'chosen yes');
+    await go('/pages/profile.html'); await page.waitForSelector('#push-enable:not([hidden])');
+    await page.click('#push-enable'); has(await text('#push-note'), 'מחכים לאישור בדפדפן', 'at once'); await waitText('#status', 'מחכים לאישור בדפדפן');
     await page.evaluate(() => { localStorage.setItem('__perm', 'granted'); document.dispatchEvent(new Event('visibilitychange')); }); // allowed through the site settings
-    await page.waitForSelector('#push-switch[aria-checked=true]:not([aria-busy])', { timeout: 5000 * SLOW });
-    await page.evaluate(() => { localStorage.setItem('__perm', 'denied'); }); await go('/pages/profile.html'); await page.waitForSelector('#push-switch:not([aria-disabled])');
-    for (const x of ['הדפדפן חסם התראות', 'הרשאות', 'מרעננים', 'בהגדרות הטלפון']) has(await text('#push-note'), x, 'instructions');
-    for (const press of [1, 2]) { await page.evaluate(() => { document.querySelector('#alert').textContent = ''; }); await page.click('#push-switch'); await waitText('#alert', 'הדפדפן חסם התראות'); }
-    await page.evaluate(() => { localStorage.setItem('__perm', 'default'); document.dispatchEvent(new Event('visibilitychange')); }); await waitText('#push-note', 'עדיין לא זמינות');
-  } finally { await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); localStorage.removeItem('ms.notify.page.off'); }); }
+    await waitText('#push-note', 'פעיל.'); eq(await page.$eval('#push-enable', (n) => n.hidden), true, 'nothing left to press');
+    await page.evaluate(() => { localStorage.setItem('__perm', 'denied'); }); await go('/pages/profile.html'); await waitText('#push-note', 'הדפדפן חסם התראות');
+    for (const x of ['הרשאות', 'מרעננים', 'בהגדרות הטלפון']) has(await text('#push-note'), x, 'instructions');
+    await page.evaluate(() => { localStorage.setItem('__perm', 'default'); }); await go('/pages/home.html'); await page.waitForSelector('.today-card');
+    eq(await page.$$eval('#push-h, #push-enable, #notify-ask, [role=switch]', (n) => n.length), 0, 'only settings talks about notifications');
+  } finally { await apiCall('PUT', '/profile', { full_name: before.full_name, notifications: false }); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); }); }
 });
 
-await step('after a send: "להודיע לך כשהלקוח עונה?" subscribes on yes, "לא עכשיו" and a refusal are remembered, never shown when already on', async () => {
+await step('settings asks the browser inside the save press and subscribes only on "yes"; after a send to a customer nothing ever asks', async () => {
   const { identifier } = await page.evaluateOnNewDocument(() => { if (!('Notification' in window)) return; Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem('__perm') || 'default' });
-    Notification.requestPermission = async () => { const a = localStorage.getItem('__answer') || 'default'; localStorage.setItem('__perm', a); return a; };
+    Notification.requestPermission = async () => { window.__asked = (window.__asked || 0) + 1; localStorage.setItem('__perm', 'granted'); return 'granted'; };
     const sub = { toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/e2e-abcdefghij', keys: { p256dh: 'p', auth: 'a' } }) };
     navigator.serviceWorker.register = async () => {}; Object.defineProperty(navigator.serviceWorker, 'ready', { configurable: true, get: () => Promise.resolve({ pushManager: { getSubscription: async () => null, subscribe: async () => sub } }) }); });
-  const send = async (perm, answer, forget = true) => {
+  try {
+    rules.once.set('GET /api/v1/push/config', { status: 200, body: { enabled: true, public_key: 'BAAA' } });
+    rules.once.set('POST /api/v1/push/subscriptions', { status: 201, body: {} });
+    await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])');
+    await page.click('label[for=notif_yes]'); eq(await page.evaluate(() => window.__asked || 0), 0, 'nothing asked before saving');
+    await page.click('#submit'); await waitText('#push-note', 'פעיל.'); eq(await page.evaluate(() => window.__asked), 1, 'asked once');
+    eq(rules.once.has('POST /api/v1/push/subscriptions'), false, 'subscribed'); eq((await apiGet('/profile')).notifications, true, 'saved');
+    await page.click('label[for=notif_no]'); await page.click('#submit'); await waitText('#status', 'הפרטים נשמרו');
+    await page.waitForFunction(() => !document.querySelector('#push-h')); eq((await apiGet('/profile')).notifications, false, 'changed in settings');
+    await page.evaluate(() => localStorage.setItem('__perm', 'default'));
     const c = (await apiPost('/customers', { full_name: 'התראה ' + Math.random().toString(36).slice(2, 7), phone: '0509992222', address: 'הרצל 1' })).body;
     const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז' })).body; await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' });
-    await page.evaluate((p, a, f) => { localStorage.setItem('__perm', p); localStorage.setItem('__answer', a); if (f) localStorage.removeItem('ms.notify.asked'); }, perm, answer, forget);
-    rules.once.set('GET /api/v1/push/config', { status: 200, body: { enabled: true, public_key: 'BAAA' } });
     await go(`/pages/customer.html?id=${c.id}`); await page.waitForSelector('#set-visit'); await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date');
     await setVal('#sv-date', new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10)); await setVal('#sv-time', '12:00'); await page.click('#sv-go'); await page.waitForSelector('dialog a[href^="https://wa.me/"]');
-    // the sheet is centred and grows when its "saved" line arrives, a tick after the link: a click aimed before that lands next to the button
-    await page.waitForFunction(() => document.querySelector('dialog .sheet-live-status').textContent && !document.querySelector('dialog').getAnimations().length);
-  };
-  const shown = () => page.$$eval('#notify-ask', (n) => n.length);
-  try {
-    await send('default', 'granted'); eq(await shown(), 1, 'asked'); eq(await page.evaluate(() => localStorage.getItem('__perm')), 'default', 'nothing requested before the press');
-    for (const s of ['#notify-yes', '#notify-no']) if (await page.$eval(s, (n) => n.offsetHeight) < 48) throw new Error('small target ' + s);
-    rules.once.set('POST /api/v1/push/subscriptions', { status: 201, body: {} });
-    await page.focus('#notify-yes'); await page.keyboard.press('Enter'); await waitText('#notify-ask', 'מעולה. נודיע לך כשהלקוח עונה.'); await waitText('dialog .sheet-live-status', 'מעולה');
-    eq(rules.once.has('POST /api/v1/push/subscriptions'), false, 'subscribed');
-    await send('default', 'granted'); await page.click('#notify-no'); eq(await shown(), 0, 'gone'); eq((await active()).tag, 'A', 'focus back on the WhatsApp button');
-    await send('default', 'granted', false); eq(await shown(), 0, 'not asked again');
-    await send('default', 'denied'); await page.click('#notify-yes'); await waitText('#notify-ask', 'חדש מהלקוחות'); eq(await page.$$eval('#notify-ask button', (n) => n.length), 0, 'one calm line');
-    await send('granted', 'granted'); eq(await shown(), 0, 'already allowed');
-  } finally { rules.once.delete('GET /api/v1/push/config'); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { for (const k of ['__perm', '__answer', 'ms.notify.asked']) localStorage.removeItem(k); }); }
+    await page.waitForFunction(() => document.querySelector('dialog .sheet-live-status').textContent);
+    eq(await page.$$eval('#notify-ask, [role=switch]', (n) => n.length), 0, 'no question after a send'); eq(await page.evaluate(() => window.__asked || 0), 0, 'the browser was not asked');
+  } finally { rules.once.delete('GET /api/v1/push/config'); rules.once.delete('POST /api/v1/push/subscriptions'); await page.removeScriptToEvaluateOnNewDocument(identifier); await page.evaluate(() => { localStorage.removeItem('__perm'); }); }
 });
 
 await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200% zoom and a phone, and Esc closes it; reschedule opens with the requested time and one tap accepts it', async () => {
@@ -1731,8 +1729,8 @@ await step('axe: signed-in pages and states', async () => {
   await A('/pages/home.html');
   await A('/pages/profile.html');
   await A('/pages/profile.html', ['errors', fill('#full_name', '') + fill('#phone', 'zz') + clickAll('#submit')]);
-  await A('/pages/profile.html', ['push waiting for permission', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});Notification.requestPermission=()=>new Promise(()=>{});document.querySelector("#push-switch").click()']);
-  await A('/pages/customers.html', ['send result with the notification question', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});localStorage.removeItem("ms.notify.asked");const f=window.fetch;window.fetch=(u,o)=>String(u).includes("/push/config")?Promise.resolve(new Response(JSON.stringify({enabled:true,public_key:"BAAA"}),{headers:{"Content-Type":"application/json"}})):f(u,o);await (await import("/js/notify.js")).notifyPrepare();(await import("/js/dom.js")).openSheet("שליחה ללקוח",(await import("/js/visit.js")).waLinkNode("https://wa.me/972500000000"),null);if(!document.querySelector("#notify-ask"))throw new Error("no question")']);
+  await apiCall('PUT', '/profile', { full_name: (await apiGet('/profile')).full_name, notifications: true });
+  await A('/pages/profile.html', ['push waiting for permission', 'Object.defineProperty(Notification,"permission",{configurable:true,get:()=>"default"});Notification.requestPermission=()=>new Promise(()=>{});document.querySelector("#push-enable").click()']);
   await A('/pages/profile.html', ['sheet open', clickAll('#why')]);
   rules.abortApi = true;
   await A('/pages/home.html'); await A('/pages/profile.html');

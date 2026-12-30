@@ -27,7 +27,7 @@ GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_
            "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set(), "terms_acceptances": {"select"},
            "news_seen": {"select", "insert"}, "push_subscriptions": {"select", "insert", "update"}}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
-    "profiles": {"id", "full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email"},
+    "profiles": {"id", "full_name", "notifications", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
     "work_orders": {"owner_id", "customer_id", "title", "description", "address", "status"},
     "work_agreements": {"owner_id", "work_order_id", "total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat",
@@ -46,7 +46,7 @@ INSERT_COLS = {
     "push_subscriptions": {"owner_id", "endpoint", "endpoint_hash", "p256dh", "auth"},
 }
 UPDATE_COLS = {
-    "profiles": {"full_name", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email", "news_seen_at"},
+    "profiles": {"full_name", "notifications", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email", "news_seen_at"},
     "customers": {"full_name", "phone", "email", "address"},
     "work_orders": {"title", "description", "address", "status"},
     "work_agreements": {"total_amount", "currency", "terms", "status", "items", "net_amount", "add_vat", "is_estimate", "overrun_cap"},

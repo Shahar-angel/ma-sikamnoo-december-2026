@@ -1,7 +1,6 @@
 // Visits: the date/time fields (Israel time), the WhatsApp offer ("לשלוח ללקוח לאישור"), and the "קביעת ביקור" sheet used by the customer card and the job file.
 // Nothing is sent by the app itself: the portal link is created and wa.me opens with a ready message; the professional presses send in WhatsApp.
 import { api } from "./api.js";
-import { notifyAsk, notifyPrepare } from "./notify.js";
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
@@ -145,7 +144,7 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
   // the link and the profile are fetched together with the message body: the shorter the wait after the press, the likelier the browser still lets WhatsApp open
-  const [{ url }, m, prof] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), notifyPrepare()]);
+  const [{ url }, m, prof] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile()]);
   const link = waUrl(phone, fullText(m, name, prof, url));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener"); // with noopener the browser returns null even when it opened: a refusal cannot be seen, so the result sheet always shows the button too
@@ -155,10 +154,10 @@ export async function sendWa({ woId, phone, name, body }) {
 // A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
 export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address, fee_total: appt.fee_total, add_vat: appt.add_vat }) });
 
-// every send's result shows this: the button, and under it (once per browser) the offer to be told when the customer answers
+// every send's result shows this button
 export function waLinkNode(link) {
   const out = document.createDocumentFragment();
-  out.append(el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)", newWindow()), ...[notifyAsk()].filter(Boolean));
+  out.append(el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)", newWindow()));
   return out;
 }
 

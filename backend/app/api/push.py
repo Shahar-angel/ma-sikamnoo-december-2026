@@ -70,6 +70,8 @@ async def config(request: Request, user: AuthUser = Depends(current_user)):
 async def subscribe(body: SubscribeIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     if not request.app.state.push.enabled:
         raise AppError(503, "push_unavailable", "התראות לטלפון עדיין לא זמינות")
+    if not await push.wanted(sb, user.id):
+        raise AppError(409, "notifications_off", "התראות כבויות בהגדרות. שנו שם ונסו שוב")
     h = push.endpoint_hash(body.endpoint)
     mine = await sb.select("push_subscriptions", {"owner_id": eq(user.id), "disabled_at": "is.null", "select": "id,endpoint_hash"})
     if h not in {r["endpoint_hash"] for r in mine} and len(mine) >= push.MAX_DEVICES:

@@ -9,6 +9,7 @@ class ProfileIn(In):
     business_name: Line(120) | None = None
     vat_mode: Literal["add", "exempt"] | None = None  # None = leave as is (the voice flow does not send it)
     diagnosis_enabled: bool | None = None  # None = leave as is (the voice flow does not send it)
+    notifications: bool | None = None  # the one notification choice for the account; None = leave as is
     a11y_contact_name: Line(120) | None = None  # accessibility contact: the full form requires all three, a partial save (voice) leaves them as they are
     a11y_contact_phone: Phone | None = None
     a11y_contact_email: EmailEn | None = None
@@ -22,6 +23,7 @@ class ProfileOut(Stamped):
     business_name: str | None
     vat_mode: str = "add"
     diagnosis_enabled: bool = False
+    notifications: bool | None = None  # None = not asked yet
     a11y_contact_name: str | None = None
     a11y_contact_phone: str | None = None
     a11y_contact_email: str | None = None

@@ -246,9 +246,30 @@ def test_push_off_without_keys(client):
     err(client.post(f"{API}/push/subscriptions", json=sub_body(), headers=hdr()), 503, "push_unavailable")
 
 
+def choose(fake, value):
+    for p in fake.tables["profiles"]:
+        p["notifications"] = value
+
+
+@pytest.mark.parametrize("choice", [None, False])
+def test_without_a_yes_in_settings_nothing_subscribes_and_nothing_is_sent(pc, fake, choice):
+    assert subscribe(pc, sub_body()).status_code == 201  # while "yes"
+    w = open_wo(pc)
+    submit(pc, "agreements", mk(pc, w, "agreements"))
+    t = link(pc, w)
+    choose(fake, choice)
+    err(subscribe(pc, sub_body(1)), 409, "notifications_off")
+    assert decide(pc, t, "agreement", view(pc, t)["agreements"][0]).status_code == 200
+    assert pc.app.state.push.sent == [] and len(fake.tables["push_subscriptions"]) == 1
+    r = pc.put(f"{API}/profile", json={"full_name": "x", "notifications": True}, headers=hdr())  # changed in settings
+    assert r.json()["notifications"] is True
+    assert pc.put(f"{API}/profile", json={"full_name": "x"}, headers=hdr()).json()["notifications"] is True  # a save without it leaves it
+
+
 @pytest.fixture
-def pc(client):
+def pc(client, fake):
     client.app.state.push = Recorder()
+    choose(fake, True)
     return client
 
 

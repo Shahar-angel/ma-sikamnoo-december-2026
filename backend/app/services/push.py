@@ -95,6 +95,12 @@ TEXT = {"approved": "אישר/ה את ההצעה", "rejected": "דחה/תה את
         "other_time": "ביקש/ה מועד אחר", "question": "שאל/ה שאלה", "feedback": "השאיר/ה משוב"}
 
 
+async def wanted(sb, owner_id) -> bool:
+    """The account's one choice (settings). Not asked, or "no": nothing subscribes and nothing is sent."""
+    rows = await sb.select("profiles", {"id": eq(owner_id), "select": "notifications"})
+    return bool(rows) and rows[0].get("notifications") is True
+
+
 async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) -> None:
     """Background task. Never raises."""
     try:
@@ -102,6 +108,8 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
         if not push.enabled:
             return
         sv = state.sb.service()
+        if not await wanted(sv, owner_id):
+            return
         delivered = False
         subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null", "order": "created_at.desc", "limit": str(MAX_DEVICES)})
         if not subs:

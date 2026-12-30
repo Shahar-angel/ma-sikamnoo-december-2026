@@ -37,7 +37,7 @@
 
   function seed() {
     const now = Date.now();
-    const d = { v: 1, profile: { id: uid(), created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY), full_name: "אבי מנשה", phone: "050-000-1000", business_name: "מנשה אינסטלציה", vat_mode: "add", diagnosis_enabled: true,
+    const d = { v: 1, profile: { id: uid(), created_at: iso(now - 90 * DAY), updated_at: iso(now - 90 * DAY), full_name: "אבי מנשה", phone: "050-000-1000", business_name: "מנשה אינסטלציה", vat_mode: "add", diagnosis_enabled: true, notifications: false,
       a11y_contact_name: "אבי מנשה", a11y_contact_phone: "050-000-1000", a11y_contact_email: "a11y@example.test", news_seen_at: null },
       customers: [], wos: [], appts: [], ags: [], events: [], tasks: {}, tokens: {}, woToken: {} };
     const cust = (name, phone, address, ageDays) => { const c = { id: uid(), created_at: iso(now - ageDays * DAY), updated_at: iso(now - ageDays * DAY), full_name: name, phone, email: null, address }; d.customers.push(c); return c; };
@@ -172,7 +172,7 @@
   R("PUT", "/profile", (_m, b) => {
     if (!b || !String(b.full_name || "").trim()) return body422;
     Object.assign(db.profile, { full_name: b.full_name, business_name: b.business_name ?? null, phone: b.phone ?? null, a11y_contact_name: b.a11y_contact_name ?? null, a11y_contact_phone: b.a11y_contact_phone ?? null,
-      a11y_contact_email: b.a11y_contact_email ?? null, website: "website" in b ? b.website : db.profile.website ?? null, owner_email: "owner_email" in b ? b.owner_email : db.profile.owner_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, updated_at: isoMs(Date.now()) });
+      a11y_contact_email: b.a11y_contact_email ?? null, website: "website" in b ? b.website : db.profile.website ?? null, owner_email: "owner_email" in b ? b.owner_email : db.profile.owner_email ?? null, vat_mode: b.vat_mode || db.profile.vat_mode, diagnosis_enabled: b.diagnosis_enabled !== false, notifications: b.notifications ?? db.profile.notifications ?? false, updated_at: isoMs(Date.now()) });
     return ok(profOut());
   });
   R("GET", "/terms", () => ok({ version: "2026-12-13", accepted: true, accepted_at: iso(Date.now() - 60 * DAY) }));

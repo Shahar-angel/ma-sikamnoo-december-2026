@@ -1809,3 +1809,24 @@
 
 ## [2026-12-30 16:24] docs/voice-agent-plan
 - עודכן: ` docs/VOICE_AGENT_PLAN.md `
+
+## [2026-12-30 16:37] feature/agent-core
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/push.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261230120000_agent.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `

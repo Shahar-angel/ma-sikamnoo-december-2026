@@ -9,7 +9,7 @@ import { $, announce, clearAnnounce, el, focusHeading, openSheet, setError, show
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { isEmail, normUrl } from "./profilefields.js";
-import { notifyCard } from "./notify.js";
+import { askDevice, notifyDevice, notifyOff } from "./notify.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone", "owner_email", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"].map((id) => $("#" + id)),
@@ -48,7 +48,13 @@ function emailMic(input, label) {
 }
 emailMic(ownerMail, "אימייל שלכם");
 emailMic(aMail, "אימייל איש הקשר לנגישות");
-let first = false, busy = false;
+let first = false, busy = false, device = null; // the notification block of this device: only while the saved choice is "yes"
+const yes = $("#notif_yes"), no = $("#notif_no");
+fields.push(yes);
+function showDevice(on) {
+  if (!on) { $("#push-slot").replaceChildren(); device = null; }
+  else if (!device) { device = notifyDevice(); $("#push-slot").replaceChildren(device.node); }
+}
 
 // The accessibility contact starts as the business owner (the coordinator may be the owner): while a contact field is still empty or was only filled by this default, it follows the details above.
 // Anything the owner types or records there is theirs from then on.
@@ -73,6 +79,7 @@ function validate(v) {
   else if (!PHONE_RE.test(ap)) e.push(["a11y_contact_phone", "מספר הטלפון אינו תקין. למשל 050-1234567"]);
   if (!am) e.push(["a11y_contact_email", "יש להזין אימייל של איש הקשר לנגישות"]);
   else if (!isEmail(am)) e.push(["a11y_contact_email", "כתובת האימייל אינה תקינה. באנגלית בלבד, למשל name@gmail.com"]);
+  if (!yes.checked && !no.checked) e.push(["notif_yes", "בחרו אם לקבל התראות לטלפון: כן או לא"]);
   return e;
 }
 
@@ -96,6 +103,9 @@ async function load() {
     aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
     $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
     $(p.diagnosis_enabled === true ? "#diag_on" : "#diag_off").checked = true;
+    if (p.notifications === true) yes.checked = true;
+    if (p.notifications === false) no.checked = true;
+    showDevice(p.notifications === true);
     for (const [, dst] of MIRROR) if (dst.value) dst.dataset.own = "1"; // a contact that was saved is the owner's choice
   } catch (e) {
     if (e.status === 401) return;
@@ -104,7 +114,6 @@ async function load() {
   }
   box.replaceChildren();
   form.hidden = false;
-  if (!$("#push-h")) $("#push-slot").append(notifyCard().node);
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");
   if (hadFocus) focusHeading();
 }
@@ -117,8 +126,12 @@ form.addEventListener("submit", async (ev) => {
   showErrors(fields, errors);
   if (errors.length) return;
   busy = true; $("#submit").setAttribute("aria-disabled", "true");
+  const wanted = yes.checked, asked = wanted ? askDevice() : null; // the browser asks only inside the press
   try {
-    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, owner_email: ownerMail.value.trim() || null, website: normUrl(website.value), a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add", diagnosis_enabled: !$("#diag_off").checked } });
+    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, owner_email: ownerMail.value.trim() || null, website: normUrl(website.value), a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add", diagnosis_enabled: !$("#diag_off").checked, notifications: wanted } });
+    if (!wanted) notifyOff();
+    showDevice(wanted);
+    if (wanted && (await asked) === "granted") { await device.ready; await device.enable(asked); }
     if (first) { location.replace("/pages/home.html"); return; }
     website.value = normUrl(website.value) ?? ""; // shown as it was saved ("example.co.il" -> "https://example.co.il")
     announce("✓ הפרטים נשמרו");
