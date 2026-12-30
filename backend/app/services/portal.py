@@ -403,7 +403,7 @@ async def appointment_response(request, id: UUID, body) -> dict:
     if body.requested_starts_at is not None:
         check_future(body.requested_starts_at)
     # saved before the approval, so the queued e-mail finds it. Only fills an empty field: a link holder can never replace an address.
-    email_added = bool(body.email) and bool(await sv.update("customers", {"id": eq(UUID(customer["id"])), "owner_id": eq(UUID(t["owner_id"])), "email": IS_NULL},
+    email_added = request.app.state.settings.customer_email and bool(body.email) and bool(await sv.update("customers", {"id": eq(UUID(customer["id"])), "owner_id": eq(UUID(t["owner_id"])), "email": IS_NULL},
                                                             {"email": body.email}))
     # all three response fields are always sent, so a new response never inherits an old note or requested time
     patch = {"status": RESULT[body.response.value].value, "responded_by": t["id"], "response_note": body.note,

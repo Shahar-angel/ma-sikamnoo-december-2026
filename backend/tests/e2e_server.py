@@ -79,7 +79,7 @@ def build(port: int):
     fake = FakeSupabase(KEY.public_key(), KID)
     fake.jwks_keys = [jwk(KEY, KID)]
     fake.signing_key = KEY
-    s = settings(rate_limit_per_minute=100_000)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
+    s = settings(rate_limit_per_minute=100_000, customer_email=True)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes

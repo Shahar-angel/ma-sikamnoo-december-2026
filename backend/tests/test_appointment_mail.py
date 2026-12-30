@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 
 import pytest
 
+from app.core.config import Settings
 from app.services.reminders import build_text, calendar_file
+from run_local import config_js
 from tests.conftest import A
 from tests.helpers import API, link, open_wo, post, ptok, view
 from tests.test_appointments import at, change, item, mk_ap, respond, resched
@@ -156,6 +158,11 @@ def test_the_invite_text_is_for_the_customer_only():
 
 
 # ---- the address the customer may give when approving ----
+@pytest.fixture
+def mail_on(make_client):
+    return make_client(customer_email=True)
+
+
 def answer(client, fake, email, response="confirm", expect=200, existing=None):
     w = open_wo(client)
     tok = link(client, w)
@@ -167,19 +174,41 @@ def answer(client, fake, email, response="confirm", expect=200, existing=None):
     return tok, fake.tables["customers"][0].get("email")
 
 
-def test_the_customers_address_is_saved_on_approval_and_never_returned(client, fake):
-    tok, stored = answer(client, fake, CUSTOMER_MAIL)
+def test_the_customers_address_is_saved_on_approval_and_never_returned(mail_on, fake):
+    tok, stored = answer(mail_on, fake, CUSTOMER_MAIL)
     assert stored == CUSTOMER_MAIL
-    v = view(client, tok)
+    v = view(mail_on, tok)
     assert v["has_email"] is True and CUSTOMER_MAIL not in str(v)
     assert not [a for a in fake.tables["audit_log"] if CUSTOMER_MAIL in str(a)]
 
 
-def test_a_link_holder_never_replaces_an_address(client, fake):
-    assert answer(client, fake, "other@example.test", existing=CUSTOMER_MAIL)[1] == CUSTOMER_MAIL
+def test_a_link_holder_never_replaces_an_address(mail_on, fake):
+    assert answer(mail_on, fake, "other@example.test", existing=CUSTOMER_MAIL)[1] == CUSTOMER_MAIL
 
 
 @pytest.mark.parametrize("email,response", [("not-an-address", "confirm"), ("a@b.test\r\nBcc: c@d.test", "confirm"), ("a@b.test,c@d.test", "confirm"),
                                             ("", "confirm"), ("x" * 250 + "@b.test", "confirm"), (CUSTOMER_MAIL, "decline")])
-def test_a_bad_address_or_an_answer_that_is_not_an_approval_is_refused(client, fake, email, response):
-    assert answer(client, fake, email, response, expect=422)[1] is None
+def test_a_bad_address_or_an_answer_that_is_not_an_approval_is_refused(mail_on, fake, email, response):
+    assert answer(mail_on, fake, email, response, expect=422)[1] is None
+
+
+def test_while_customer_email_is_off_the_portal_address_is_ignored_and_the_approval_stands(make_client, fake):
+    client = make_client()
+    w = open_wo(client)
+    tok = link(client, w)
+    ap = mk_ap(client, w)
+    respond(client, tok, item(client, tok, ap["id"]), "confirm", email=CUSTOMER_MAIL)
+    assert fake.tables["customers"][0].get("email") is None and CUSTOMER_MAIL not in str(fake.tables["audit_log"])
+
+
+@pytest.mark.parametrize("value,ok", [("", False), ("on", True), ("off", None), ("ON", None), ("true", None)])
+def test_customer_email_setting_is_on_or_blank(monkeypatch, value, ok):
+    monkeypatch.setenv("SUPABASE_URL", "https://x.example.test")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "k")
+    monkeypatch.setenv("CUSTOMER_EMAIL", value)
+    if ok is None:
+        with pytest.raises(RuntimeError, match="CUSTOMER_EMAIL"):
+            Settings.from_env()
+    else:
+        assert Settings.from_env().customer_email is ok
+        assert f'"customerEmail": {str(ok).lower()}' in config_js(Settings.from_env())

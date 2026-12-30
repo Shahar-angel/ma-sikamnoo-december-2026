@@ -64,6 +64,9 @@ class Spy:
     def dest_hash(self, channel, dest):
         return "a" * 64
 
+    def fingerprint(self):
+        return "f" * 64
+
     async def send(self, channel, to, text, ref, link=None):
         self.calls.append((channel, to, text))
         if self.boom:

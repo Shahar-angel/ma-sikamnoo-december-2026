@@ -1,7 +1,7 @@
 """One-shot sender for a scheduled task: claims what is due, sends it through the configured sender (simulation, or live),
 records the results and prints counters. The settings come from the process environment; no env file is read here.
 Exit code 0: the run finished and every result was recorded. 1: the settings were refused, the queue was unreachable or a
-result could not be recorded. There is no HTTP route that sends."""
+result could not be recorded, or the hash key changed. There is no HTTP route that sends."""
 import asyncio
 import logging
 import sys
@@ -24,7 +24,7 @@ async def run(settings: Settings, transport: httpx.AsyncBaseTransport | None = N
         print("reminders: failed", getattr(e, "code", "settings"))
         return 1
     print("reminders:", " ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "nothing due")
-    return 1 if counts["finish_errors"] else 0
+    return 1 if counts["finish_errors"] or counts["key_mismatch"] else 0
 
 
 def main() -> int:

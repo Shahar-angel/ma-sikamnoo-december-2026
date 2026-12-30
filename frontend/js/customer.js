@@ -35,7 +35,7 @@ async function card(silent = false) {
   if (!w) {
     if (silent && JSON.stringify(s) === lastSig) return;
     lastSig = JSON.stringify(s);
-    content.replaceChildren(head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), prev, mail); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
+    content.replaceChildren(head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), prev, ...(mail ? [mail] : [])); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
     return;
   }
   const full = await api(`/work-orders/${w.id}`);
@@ -46,12 +46,13 @@ async function card(silent = false) {
   if (silent && sg === lastSig) return;
   lastSig = sg;
   const flow = flowOf({ status: full.status, appts, agreements, diag: diagOn() });
-  const bottom = [mail, el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
+  const bottom = [...(mail ? [mail] : []), el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
   mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, parts, again, top: [head], bottom, page: "card" });
 }
 
 // the customer's e-mail (optional): where their appointments are sent, to add to their own calendar. A link to a sheet, so the card stays focused.
 function emailPart(c) {
+  if (!window.MS_CONFIG.customerEmail && !c.email) return null; // sending is off: nothing to offer; an address that exists can still be fixed or removed
   const opener = el("button", { type: "button", class: "link", id: "cust-mail-open" }, c.email ? "אימייל הלקוח" : "הוספת אימייל ללקוח");
   opener.addEventListener("click", () => emailSheet(c, opener));
   return el("p", { class: "text-links" }, opener);
@@ -61,7 +62,7 @@ function emailSheet(c, opener) {
   const input = el("input", { id: "cust-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: c.email || "", "aria-describedby": "cust-mail-hint cust-mail-err" });
   const save = el("button", { type: "submit", class: "btn secondary block", id: "cust-mail-save" }, "שמירת האימייל");
   const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "אימייל הלקוח (לא חובה)"),
-    el("span", { class: "hint", id: "cust-mail-hint" }, "לשליחת הפגישות ליומן ולתזכורות"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
+    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הפגישות ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault(); clearAnnounce();
     const v = input.value.trim();

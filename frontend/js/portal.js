@@ -248,7 +248,7 @@ function visit(a, v) {
   const picker = el("div", { class: "form", hidden: true, id: `pk-${a.id}` }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
   other.setAttribute("aria-expanded", "false"); other.setAttribute("aria-controls", picker.id);
   // optional, asked only when there is no address yet: the server fills an empty field and never replaces one
-  const mail = can.has("confirm") && !v.has_email ? el("input", { id: `m-${a.id}`, name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "email", "aria-describedby": `m-${a.id}-hint m-${a.id}-err` }) : null;
+  const mail = window.MS_CONFIG.customerEmail && can.has("confirm") && !v.has_email ? el("input", { id: `m-${a.id}`, name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "email", "aria-describedby": `m-${a.id}-hint m-${a.id}-err` }) : null;
   if (mail) card.append(el("div", { class: "field" }, el("label", { for: mail.id }, "אימייל (לא חובה)"),
     el("span", { class: "hint", id: `m-${a.id}-hint` }, "אם תאשרו עם אימייל, הוא יישמר אצל בעל המקצוע וישמש לשליחת הפגישה ליומן, עדכונים ותזכורות. ", el("a", { href: "/pages/privacy.html", target: "_blank", rel: "noopener" }, "מדיניות הפרטיות", newWindow())),
     mail, el("span", { class: "error", id: `m-${a.id}-err` })));

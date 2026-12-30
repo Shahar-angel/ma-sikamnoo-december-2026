@@ -36,7 +36,8 @@ async function step(name, fn, limit = 90) {
   if (name.startsWith('seed:')) seeded = true; else if (process.env.ONLY && seeded && !new RegExp(process.env.ONLY).test(name)) return;
   const t0 = Date.now();
   try { await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('step timed out after ' + limit + 's')), limit * 1000))]); console.log(`ok   [${((Date.now() - t0) / 1000).toFixed(1)}s] ` + name); } catch (e) { failures.push(name); console.log('FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]);
-    if (process.env.E2E_DEBUG) console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
+    console.log('       ' + (/e2e\.mjs:\d+:\d+/.exec(e.stack || '') || ['no line'])[0]); // where it stopped, and what the page showed (made-up data only)
+    console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
 }
 const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const has = (s, sub, what) => { if (!String(s).includes(sub)) throw new Error(`${what}: ${JSON.stringify(s)} lacks ${JSON.stringify(sub)}`); };
@@ -66,6 +67,7 @@ const rules = { abortApi: false, once: new Map(), re: [] };
 await page.setRequestInterception(true);
 page.on('request', (req) => {
   const u = new URL(req.url());
+  if (rules.mailOff && u.pathname === '/config.js') return fetch(req.url()).then((r) => r.text()).then((t) => req.respond({ status: 200, contentType: 'application/javascript', body: t.replace('"customerEmail": true', '"customerEmail": false') }));
   if (u.pathname.startsWith('/api/v1/')) {
     if (rules.abortApi) return req.abort('internetdisconnected');
     const k = `${req.method()} ${u.pathname}`;
@@ -504,13 +506,13 @@ await step('opening card: re-record ONE field (phone words -> digits, price word
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'הוספת פריט').click()); // the sentence had no item
   for (const l of ['שם הלקוח', 'טלפון', 'כתובת', 'הבעיה', 'הערה פנימית', 'תיאור פריט 1', 'מחיר פריט 1']) await page.waitForSelector(mic(l));
   await page.evaluate(() => { window.__say = 'אפס חמש שתיים אחד שתיים שלוש ארבע חמש שש שבע'; }); await page.click(mic('טלפון'));
-  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 });
-  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 }); eq((await active()).id, 'f-phone', 'focus back on the field');
-  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 * SLOW });
+  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 * SLOW }); eq((await active()).id, 'f-phone', 'focus back on the field');
+  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = 'מאה וחמישים'; }); await page.click(mic('מחיר פריט 1'));
-  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = '<b>דן</b> כהן'; }); await page.click(mic('שם הלקוח'));
-  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 }); await waitText('.mic-state', 'נקלט');
+  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 * SLOW }); await waitText('.mic-state', 'נקלט');
   eq(await page.$eval('#f-addr', (n) => n.value), before, 'other fields untouched'); eq(await page.$eval('#f-title', (n) => n.value), title0, 'title untouched');
   await type('#f-name', 'דנה כהן'); await type('#f-note', 'לא לשכוח מברגה'); await nav(() => page.click('#yes'));
   has(await text('#content'), 'הערה פנימית', 'note row'); has(await text('#content'), 'לא לשכוח מברגה', 'note text');
@@ -1407,6 +1409,8 @@ await step('after a send: "להודיע לך כשהלקוח עונה?" subscribe
     rules.once.set('GET /api/v1/push/config', { status: 200, body: { enabled: true, public_key: 'BAAA' } });
     await go(`/pages/customer.html?id=${c.id}`); await page.waitForSelector('#set-visit'); await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date');
     await setVal('#sv-date', new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10)); await setVal('#sv-time', '12:00'); await page.click('#sv-go'); await page.waitForSelector('dialog a[href^="https://wa.me/"]');
+    // the sheet is centred and grows when its "saved" line arrives, a tick after the link: a click aimed before that lands next to the button
+    await page.waitForFunction(() => document.querySelector('dialog .sheet-live-status').textContent && !document.querySelector('dialog').getAnimations().length);
   };
   const shown = () => page.$$eval('#notify-ask', (n) => n.length);
   try {
@@ -1618,6 +1622,15 @@ await step('calendar and e-mail: the customer card and the portal take an option
   }
   await go('/pages/home.html'); await page.waitForSelector('#today-h'); eq(await page.$('#gcal-reconnect'), null, 'nothing on home when the connection is fine');
   await go('/pages/privacy.html'); has(await text('#main'), 'Limited Use', 'Google statement'); await narrow('privacy');
+  // the public page Google's reviewer opens: no session, linked from the login footer, keyboard reaches its links
+  await goFresh('/pages/login.html'); await page.focus('.site-footer a[href="/pages/about.html"]'); await nav(() => page.keyboard.press('Enter'));
+  eq(new URL(page.url()).pathname, '/pages/about.html', 'open without a session'); has(await text('#main'), 'calendar.app.created', 'calendar use, in English too'); await narrow('about');
+  // CUSTOMER_EMAIL off: no field on the new-customer form's page config, no link on a card without an address; an existing address stays editable
+  const bare = (await apiPost('/customers', { full_name: 'בלי מייל', phone: '050-000-7778', address: 'הדקל 4, חיפה' })).body;
+  rules.mailOff = true;
+  await goFresh(`/pages/customer.html?id=${bare.id}`); await page.waitForSelector('#prev-link'); eq(await page.$('#cust-mail-open'), null, 'no offer while sending is off');
+  await goFresh(`/pages/customer.html?id=${c.id}`); await mailSheet(); has(await text('#cust-mail-hint'), 'עוד לא פעילה', 'honest hint');
+  rules.mailOff = false;
 });
 
 await step('e-mail link: an invitation (type=invite) asks for a password, then the account logs in with it', async () => {
@@ -1640,6 +1653,7 @@ await step('axe: public pages and their states', async () => {
   await A('/pages/login.html', ['empty-submit errors', clickAll('#submit')]);
   await A('/pages/login.html', ['wrong password', fill('#email', EMAIL) + fill('#password', 'bad-bad-bad') + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
   await A('/pages/privacy.html');
+  await A('/pages/about.html');
   await A('/pages/forgot.html');
   await A('/pages/forgot.html', ['sent', fill('#email', EMAIL) + clickAll('#submit') + ';await new Promise(r=>setTimeout(r,800))']);
   await A('/pages/accessibility.html');

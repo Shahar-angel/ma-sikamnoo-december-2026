@@ -100,6 +100,7 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 | `unsubscribe_tokens` | sha256 של האסימון → ערוץ וגיבוב יעד. נמחק אחרי 90 יום (`message_housekeeping`) |
 | `message_gate` | לפני כל שליחה אמיתית: תור תפוס, גרסה/ביטול/מחיקה (`stale`), הסרה, מכסות (בדיקה ואז ספירה), רישום האסימון |
 | `anonymise_customer` | מבטלת גם את ההודעות שבתור |
+| `message_key`, `message_key_check` | טביעת אצבע של `MESSAGE_HASH_KEY` (שורה אחת, `service_role` בלבד); מפתח אחר עוצר את השליחה |
 | `unsubscribe`, `response_pushed` | דף ההסרה; התראה שנמסרה מבטלת את ההודעה לבעל המקצוע |
 | `finish_reminder` | מקבלת גם `skipped` ו-`defer` (חזרה לתור למחר) |
 

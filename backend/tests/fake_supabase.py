@@ -126,8 +126,14 @@ def _next_morning():
     return _from_local((t + timedelta(hours=_off(t)) + timedelta(days=1)).replace(hour=7, minute=0, second=0, microsecond=0, tzinfo=None))
 
 
+_last = datetime.min.replace(tzinfo=timezone.utc)
+
+
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    """Strictly increasing: the OS clock can repeat or step back (time sync, resume from sleep), and "latest by created_at" must not flip."""
+    global _last
+    _last = max(datetime.now(timezone.utc), _last + timedelta(microseconds=1))
+    return _last.isoformat()
 
 
 class Err(Exception):
@@ -140,6 +146,7 @@ class FakeSupabase:
         self.public_key, self.kid = public_key, kid
         self.tables = {t: [] for t in ALL}
         self.usage = {}  # usage_hit counters: scope -> hits today
+        self.key_fingerprint = None  # message_key
         self.optouts = set()  # message_optouts: (channel, dest_hash)
         self.unsubscribe_tokens = {}  # token_hash -> (channel, dest_hash)
         self.auth_emails = {}  # owner id -> auth.users e-mail (read by claim_reminders)
@@ -339,6 +346,9 @@ class FakeSupabase:
             return self.ok(200, self.finish_reminder(body))
         if role == "service" and fn == "message_gate":
             return self.ok(200, [{"code": self.message_gate(body)}])
+        if role == "service" and fn == "message_key_check":
+            self.key_fingerprint = self.key_fingerprint or body["p_fingerprint"]
+            return self.ok(200, self.key_fingerprint == body["p_fingerprint"])
         if role == "service" and fn == "message_housekeeping":
             return self.ok(200, True)
         if role == "service" and fn == "unsubscribe":
@@ -1062,9 +1072,12 @@ class FakeSupabase:
         a = self.by_id("appointments", r["appointment_id"])
         newer = any((x["appointment_id"], x["audience"], x["channel"], x["kind"]) == (r["appointment_id"], r["audience"], r["channel"], r["kind"])
                     and x["appointment_version"] > r["appointment_version"] and x["status"] != "cancelled" for x in self.tables["reminders"])
+        covered = r["kind"] == "day_before" and any(
+            (x["appointment_id"], x["audience"], x["channel"], x["kind"]) == (r["appointment_id"], r["audience"], r["channel"], "hours_before")
+            and x["status"] in ("pending", "sending", "sent") and _dt(x["send_at"]) <= _next_morning() for x in self.tables["reminders"])
         if b["p_result"] in ("retry", "defer") and (a["version"] != r["appointment_version"] or newer):
             r.update(status="cancelled", finished_at=now(), error_code=b["p_code"], simulated=bool(b["p_simulated"]))
-        elif b["p_result"] == "defer" and _dt(r["starts_at"]) > _next_morning():
+        elif b["p_result"] == "defer" and not covered and _dt(r["starts_at"]) > _next_morning():
             r.update(status="pending", send_at=_iso(_next_morning()), claimed_at=None, attempts=r["attempts"] - 1, error_code=b["p_code"])
         elif b["p_result"] == "retry" and r["attempts"] < 3:
             r.update(status="pending", send_at=_iso(datetime.now(timezone.utc) + timedelta(minutes=5 * r["attempts"])), claimed_at=None,

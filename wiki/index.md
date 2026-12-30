@@ -44,6 +44,6 @@
 
 עדכון 19.12.2026: רענון העיצוב והלוגו החדש מוזגו ל-main (PR 38), ומדריך המשתמש עודכן ([[log]]).
 
-עדכון 30.12.2026: הגרסה הראשית מוכנה; `app-prod` באוויר (חסר `OPENAI_API_KEY`), ושרת הניסיון עוד בלי העיצוב החדש ([[log]]). בענף `feature/calendar-mail` (לא הוחל): חיבור מחדש ליומן Google, `docs/GOOGLE_VERIFICATION.md` ואימייל פגישה עם קובץ יומן ([[log]], [[database]], [[security]]).
+עדכון 30.12.2026: הגרסה הראשית מוכנה; `app-prod` באוויר (חסר `OPENAI_API_KEY`), ושרת הניסיון עוד בלי העיצוב החדש ([[log]]). בענף `feature/calendar-mail` (לא הוחל): חיבור מחדש ליומן Google, `docs/GOOGLE_VERIFICATION.md`, אימייל פגישה עם קובץ יומן (כבוי עד `CUSTOMER_EMAIL=on`) ודף `about.html` ([[log]], [[database]], [[security]]).
 
 עדכון קודם: בענף `feature/phone-error-push-hint`: תיקון הטלפון השגוי, הסברי התראות, הצעת התראות אחרי שליחה ופסקה בפרטיות; עוד לא מוזג.

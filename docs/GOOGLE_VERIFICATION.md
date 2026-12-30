@@ -11,7 +11,7 @@
 ## השלבים ב-Google Cloud (console.cloud.google.com)
 
 א. ליצור פרויקט, ואז APIs & Services > Library > **Google Calendar API** > Enable.
-ב. Google Auth Platform > **Branding**: שם האפליקציה, אימייל תמיכה, לוגו, Application home page `https://APP_DOMAIN/`, Privacy policy `https://APP_DOMAIN/pages/privacy.html`, Terms `https://APP_DOMAIN/pages/terms.html`, Authorized domain (הדומיין), אימייל ליצירת קשר.
+ב. Google Auth Platform > **Branding**: שם האפליקציה, אימייל תמיכה, לוגו, Application home page `https://APP_DOMAIN/pages/about.html`, Privacy policy `https://APP_DOMAIN/pages/privacy.html`, Terms of service: להשאיר ריק (שדה לא חובה; אין עדיין דף תנאים פומבי), Authorized domain (הדומיין), אימייל ליצירת קשר.
 ג. **Audience**: External. במצב Testing מוסיפים Test users (עד שמפרסמים). **במצב Testing החיבור פג אחרי 7 ימים** והאפליקציה מבקשת חיבור מחדש.
 ד. **Data Access** > Add or remove scopes > להוסיף רק את ההרשאה שלמעלה.
 ה. **Clients** > Create client > Web application. Authorized redirect URI, בדיוק: `https://APP_DOMAIN/pages/calendar-return.html` (אפשר להוסיף `http://localhost:8000/pages/calendar-return.html` לניסוי מקומי). להעתיק Client ID ו-Client secret.
@@ -22,11 +22,11 @@
 
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `GOOGLE_REDIRECT_URI` (זהה תו לתו לשלב ה), `TOKEN_ENCRYPTION_KEY` (סודי, מפתח Fernet). כולם יחד או אף אחד. המשימה: `python run_calendar.py` כל 5 דקות.
 
-## לפני ההגשה: פער שצריך לסגור
+## לפני ההגשה
 
-Google דורשת **דף בית פומבי** שמסביר מה האפליקציה עושה ומקשר למדיניות הפרטיות. היום הכתובת הראשית מפנה למסך שדורש התחברות. צריך להוסיף דף פתיחה פומבי, על אותו דומיין, לפני שלב ו.
-
-בנוסף: מדיניות הפרטיות עדיין טיוטה (שם המפעיל ואימייל לפרטיות מוגדרים בפריסה) וכדאי שעורך דין יעבור עליה.
+- דף הבית הפומבי הוא `/pages/about.html` (בלי התחברות, עם פסקה באנגלית לבודק). `/` ממשיך להפנות לאפליקציה, לכן בטופס מזינים את הכתובת המלאה של הדף.
+- מדיניות הפרטיות עדיין טיוטה (שם המפעיל ואימייל לפרטיות מוגדרים בפריסה) וכדאי שעורך דין יעבור עליה.
+- אין דף תנאי שימוש פומבי (`terms.html` הוא מסך אישור למחוברים).
 
 ## Consent screen texts (English)
 
@@ -40,7 +40,7 @@ Google דורשת **דף בית פומבי** שמסביר מה האפליקצי�
 
 ## Demo video script (English, unlisted YouTube video, about 2 minutes)
 
-1. Show the public home page at https://APP_DOMAIN/ and open the privacy policy, scrolled to the Google Calendar section.
+1. Show the public home page at https://APP_DOMAIN/pages/about.html and open the privacy policy, scrolled to the Google Calendar section.
 2. Sign in as a test professional. Open "My appointments" and press "Connect Google Calendar".
 3. On Google's consent screen: switch the language to English, show the app name, show the address bar with the client_id, show the requested permission, press Allow.
 4. Back in the app: the message that the calendar is connected.

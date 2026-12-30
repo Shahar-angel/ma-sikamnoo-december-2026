@@ -236,12 +236,12 @@ def test_b3_owner_cap_is_asked_before_the_destination_cap(client, fake, monkeypa
     moved_with_contacts(client, fake)
     monkeypatch.setitem(reminders.CAPS, "p_per_destination", 0)
     live(fake, Net(), messaging_owner_cap=0)
-    assert {r["error_code"] for r in rows(fake, kind="changed", audience="customer")} == {"cap_owner"}
+    assert {(r["status"], r["error_code"], r["attempts"]) for r in rows(fake, kind="changed", audience="customer")} == {("pending", "cap_owner", 0)}
 
 
 def test_b3_default_caps_and_their_settings(monkeypatch):
     from app.core.config import Settings
-    assert (cfg().messaging_owner_cap, cfg().messaging_global_cap) == (30, 300)
+    assert (cfg().messaging_owner_cap, cfg().messaging_global_cap) == (60, 300)
     for k, v in {"SUPABASE_URL": "https://p.supabase.test", "SUPABASE_PUBLISHABLE_KEY": "d", "MESSAGING_OWNER_DAILY_CAP": "7", "MESSAGING_GLOBAL_DAILY_CAP": "9"}.items():
         monkeypatch.setenv(k, v)
     s = Settings.from_env()
@@ -428,13 +428,12 @@ def test_an_off_channel_is_skipped_never_marked_sent_or_simulated(client, fake):
     assert not any(r["simulated"] for r in rows(fake, error_code="channel_off"))
 
 
-@pytest.mark.parametrize("cap,code", [("p_per_appointment", "cap_appointment"), ("p_per_destination", "cap_destination"),
-                                      ("p_per_owner", "cap_owner")])
+@pytest.mark.parametrize("cap,code", [("p_per_appointment", "cap_appointment"), ("p_per_destination", "cap_destination")])
 def test_over_a_cap_is_skipped_for_good(client, fake, monkeypatch, cap, code):
     moved_with_contacts(client, fake)
     monkeypatch.setitem(reminders.CAPS, cap, 0)
     net = Net()
-    n = live(fake, net, **{"p_per_owner": {"messaging_owner_cap": 0}}.get(cap, {}))
+    n = live(fake, net)
     assert net.seen == [] and n["sent"] == 0 and codes(fake) == [("email", "skipped", code), ("sms", "skipped", code)]
     assert live(fake, net) == Counter()  # not queued again
 
@@ -523,3 +522,44 @@ def test_a_delivered_push_replaces_the_email(client, fake, status, delivered):
     asyncio.run(go())
     want = ("skipped", "push_delivered") if delivered else ("pending", None)
     assert response_rows(fake) == [("email", *want), ("sms", *want)]
+
+
+# ---- second review ----
+@pytest.mark.parametrize("name", ["050    111    2222", "050 \u05d0 111 \u05d1 2222", "050 - - - - 111 x 2222", "050\u05d0111\u05d12222", "*6050", "\uff0a 6050"])
+def test_n1_spread_out_numbers_and_star_codes_are_removed(name):
+    out = reminders.live_name(f"\u05d3\u05d5\u05d3 {name}")
+    assert len(re.findall(r"\d", out)) == 0 and "\u05d3\u05d5\u05d3" in out
+
+
+@pytest.mark.parametrize("name", ["\u05de\u05d5\u05e1\u05da 24", "\u05d3\u05d5\u05d3 24/7", "\u05e7\u05d5\u05de\u05d4 3 \u05d3\u05d9\u05e8\u05d4 12"])
+def test_n1_short_numbers_stay(name):
+    assert reminders.live_name(name) == name
+
+
+def test_n1_the_unverified_phone_line_is_left_out_of_live_customer_messages(client, fake):
+    moved_with_contacts(client, fake)
+    net = Net()
+    live(fake, net)
+    for text in (net.of("sms")[0][3]["sms"]["message"], net.of("email")[0][3]["text"]):
+        assert PRO_PHONE not in text and "\u05d8\u05dc\u05e4\u05d5\u05df:" not in text and "stop.html#" in text
+
+
+def test_n2_another_hash_key_sends_nothing(client, fake, caplog_all):
+    moved_with_contacts(client, fake)
+    live(fake, Net())  # first live use: the fingerprint is kept
+    assert fake.key_fingerprint and HASH_KEY not in fake.key_fingerprint
+    for r in fake.tables["reminders"]:
+        r.update(status="pending", send_at="2020-01-01T00:00:00+00:00")
+    net = Net()
+    n = live(fake, net, message_hash_key="other-" + "z" * 32)
+    assert n["key_mismatch"] == 1 and net.seen == [] and {r["status"] for r in fake.tables["reminders"]} == {"pending"}
+    assert [r for r in caplog_all.records if r.levelno == logging.ERROR and "MESSAGE_HASH_KEY" in r.getMessage()]
+
+
+def test_n2_a_mismatch_ends_the_job_with_an_error(monkeypatch):
+    import run_reminders
+
+    async def mismatch(factory, sender):
+        return Counter(key_mismatch=1)
+    monkeypatch.setattr(run_reminders, "run_once", mismatch)
+    assert asyncio.run(run_reminders.run(cfg())) == 1

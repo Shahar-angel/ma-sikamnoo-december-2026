@@ -81,7 +81,7 @@ function step1() {
   const mail = el("input", { id: "c-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: w0.mail ?? "" });
   const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: w0.addr ?? (p.address || "") });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
-  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"), field(mail, "אימייל (לא חובה, לשליחת הפגישות ליומן)"));
+  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הפגישות ליומן)")] : []));
   const search = el("input", { id: "c-search", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "c-search-hint" });
   const found = el("div", { id: "found" });
   const finder = el("div", { class: "field" }, el("label", { for: "c-search" }, "לקוח אחר שכבר קיים"), el("span", { class: "hint", id: "c-search-hint" }, "שם, טלפון או כתובת"), search,
@@ -141,7 +141,7 @@ function step1() {
     if (!PHONE_RE.test(phone.value.trim())) errors.push({ input: phone, message: "יש להזין טלפון תקין, למשל 050-1234567" });
     if (!addr.value.trim()) errors.push({ input: addr, message: "יש להזין כתובת" });
     if (mail.value.trim() && !EMAIL_RE.test(mail.value.trim())) errors.push({ input: mail, message: "כתובת האימייל אינה תקינה. למשל: name@example.com" });
-    showErrors([name, phone, addr, mail], errors);
+    showErrors([name, phone, addr, ...(mail.isConnected ? [mail] : [])], errors); // no e-mail field while CUSTOMER_EMAIL is off
     if (errors.length) return;
     busy = true; go.setAttribute("aria-disabled", "true");
     try { // the same phone may be the same customer: a warning with two buttons, never a block (a family can share one number)
