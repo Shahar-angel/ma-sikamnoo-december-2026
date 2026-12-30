@@ -1,6 +1,6 @@
 # Python 3.14 = the version the tests and the hashed lock file (backend/requirements.txt, from requirements.in) use.
 # Railway: one service serves the API and the pages (backend/serve.py). Only backend/app and the served frontend folders are copied.
-FROM python:3.14-slim
+FROM python:3.15-slim
 WORKDIR /srv
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r backend/requirements.txt
