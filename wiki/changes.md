@@ -1801,3 +1801,8 @@
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-30 16:19] docs/voice-agent-plan
+- עודכן: ` CLAUDE.md `
+- נוסף: ` docs/VOICE_AGENT_PLAN.md `
+- עודכן: ` wiki/log.md `
