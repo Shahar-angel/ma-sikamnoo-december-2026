@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-768-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-786-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -26,7 +26,7 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2026-12-30 · גרסת האפליקציה בדמו: `67e86a6`
+עודכן לאחרונה: 2026-12-30 · גרסת האפליקציה בדמו: `507b8d0`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -282,20 +282,20 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 |---|---|
 | קבצי migration | 23 |
 | טבלאות במסד | 30 |
-| נקודות קצה ב-API | 85 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 654 |
+| נקודות קצה ב-API | 88 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 672 |
 | בדיקות מסד נתונים | 114 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2026-12-30` שיחה קולית: כל הבדיקות
+- `2026-12-30` שיחה קולית: סוכן שמדבר בחזרה (פתיחת עבודה)
 - `2026-12-30` בדיקת הדפדפן: דיווח על מקום התקיעה
 - `2026-12-30` שליחת הודעות: סקירה שנייה (N1–N4)
 - `2026-12-30` שליחת הודעות: תיקוני סקירת האבטחה (B1–B6)
 - `2026-12-30` שליחת SMS ואימייל אמיתית (שלב 1, לא הופעל)
-- `2026-12-30` תיקון טלפון שגוי בכרטיס ומתג ההתראות
-- `2026-12-30` השרת הקבוע באוויר (Railway production)
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

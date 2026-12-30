@@ -175,3 +175,14 @@
 - `kind: datetime` ב-`/ai/field-text` (ובפתיחה): התאריך מזוהה גם כ"ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים"; מספר היום בתאריך אינו נקרא יותר כשעה.
 - `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`, `other_time`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור, דחייה או מועד אחר) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
 
+## שיחה קולית (30.12.2026, ניסיוני)
+
+כולם עם JWT של בעל מקצוע. כש-`LIVE_VOICE` כבוי: 404.
+
+| נתיב | גוף | תשובה |
+|---|---|---|
+| `POST /ai/voice/session` | `{sdp}` (הצעת WebRTC, שמע בלבד, עד 32KB) | 201 `{id, sdp, max_seconds}`. `id` שלנו, לא של הספק. 409 `live_starting`, 422, 429 (מכסה), 502 `live_failed`, 503 `live_busy` |
+| `DELETE /ai/voice/session/{id}` | | 204 (גם לשיחה שנגמרה או שאינה שלכם; רק שלכם נסגרת) |
+| `POST /ai/voice/say` | `{card: {name, phone, address, title, when, question, items[{description, amount}]}, before?, asked[]}` | `{say, ask}`: סיכום עובדתי ושאלה אחת לכל היותר. לא שומר כלום |
+
+`/config.js` כולל `live: {maxSeconds}` רק כשהתכונה פעילה.
