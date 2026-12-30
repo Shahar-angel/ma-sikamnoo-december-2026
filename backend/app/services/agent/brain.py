@@ -30,6 +30,9 @@ They know nothing about the app, are in a hurry and speak messily, correct thems
 Rules:
 - Work out which customer, job, visit and action is meant from WHAT IS SAID. The current screen is only a hint. Use find_customer and the overview tools to get ids. Never guess between two customers: ask.
 - Several subjects in one breath: call one propose tool for EACH (they become open items). Then handle one at a time.
+- A job's title is what has to be done, in a few words: fill it whenever the problem or the work was said. description holds only extra details that the title does not.
+- A visit's kind stays null unless it was said.
+- An open item that has "day" was already given that day: an hour said now belongs to it.
 - A correction replaces the earlier value. To add to or fix an open item pass its item_id.
 - Pass only values that were said or that came from a tool. Never invent, complete or calculate a name, phone, amount, date or address. Leave a field null when it was not said; the server asks for it.
 - starts_at is local Israel time "YYYY-MM-DDTHH:MM", worked out from the current date below.
@@ -42,7 +45,30 @@ Rules:
 STR = {"type": ["string", "null"]}
 TYPES = {"money": STR, "int": {"type": ["integer", "null"]}, "bool": {"type": ["boolean", "null"]},
          "items": {"type": ["array", "null"], "items": {"type": "object", "additionalProperties": False, "required": ["kind", "description", "amount"],
-                   "properties": {"kind": {"type": "string", "enum": ["part", "labor", "other"]}, "description": {"type": "string"}, "amount": STR}}}}
+                   "properties": {"kind": {"type": "string", "enum": ["part", "labor", "other"], "description": "part: a thing or material that is supplied. labor: any work, repair, replacement or installation. other: only what is neither, such as travel or disposal."},
+                                  "description": {"type": "string", "description": "What this line is for."}, "amount": STR}}}}
+# said to the model only where two fields could be mistaken for each other
+HINTS = {
+    "full_name": "A person's name. In the profile: the professional's own. For a customer: the customer's.",
+    "customer_name": "The customer's name (never the professional's).",
+    "business_name": "The name of the professional's business, not of a person.",
+    "phone": "The phone of the person this action is about.",
+    "customer_phone": "The customer's phone.",
+    "owner_email": "The professional's own e-mail. An e-mail they give about themselves goes here.",
+    "email": "The customer's e-mail.",
+    "a11y_contact_name": "Only when a separate accessibility contact person is named.",
+    "a11y_contact_phone": "Only for a separate accessibility contact, when said so.",
+    "a11y_contact_email": "Only when the e-mail is said to be for accessibility. Otherwise use owner_email.",
+    "address": "Street, number and town.",
+    "title": "The job in a few words: what has to be done or what is broken.",
+    "description": "Extra details about the job beyond the title; null when there are none.",
+    "note": "A remark about the visit itself.",
+    "text": "What was found or done, to be written in the job's file.",
+    "summary": "What was done, when the work is finished.",
+    "scope": "What the money may be spent on.",
+    "visit_kind": "diagnosis: coming to check. work: coming to do the job. null unless said.",
+    "starts_at": "Local Israel time YYYY-MM-DDTHH:MM.",
+}
 
 
 def _fn(name, description, props: dict) -> dict:
@@ -56,6 +82,11 @@ def _schema(kind: str) -> dict:
     return TYPES.get(kind, STR)
 
 
+def _field(name: str) -> dict:
+    schema = _schema(C.FIELDS[name][0])
+    return {**schema, "description": HINTS[name]} if name in HINTS else schema
+
+
 READS = [
     _fn("find_customer", "Search the professional's customers by name, phone or address.", {"query": {"type": "string"}}),
     _fn("customer_overview", "A customer's jobs, the stage of each, the next step, and visits.", {"customer_id": {"type": "string"}}),
@@ -66,7 +97,7 @@ READS = [
     _fn("open_screen", "Show a screen.", {"screen": {"type": "string", "enum": ["home", "customers", "customer", "appointments", "profile", "job"]}, "customer_id": STR, "work_order_id": STR}),
     _fn("drop_item", "The professional gave up on an open subject.", {"item_id": {"type": "string"}}),
 ]
-TOOLS = READS + [_fn("propose_" + a.name, a.description, {"item_id": STR, **{t: STR for t in a.targets}, **{f: _schema(C.FIELDS[f][0]) for f in a.fields}})
+TOOLS = READS + [_fn("propose_" + a.name, a.description, {"item_id": STR, **{t: STR for t in a.targets}, **{f: _field(f) for f in a.fields}})
                  for a in C.ACTIONS.values()]
 ONBOARDING = [t for t in TOOLS if t["name"] in ("propose_set_profile", "drop_item")]  # before there is a profile, nothing else exists
 
@@ -77,6 +108,7 @@ class Ctx:
         self.turns = turns
         self.said = Said([t["text"] for t in turns if t["who"] == "user"], now)
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
+        self.sent_back = False
 
 
 def _uuid(v) -> str | None:
@@ -100,7 +132,7 @@ def card_of(row: dict) -> dict:
 
 def summary(row: dict) -> dict:
     r = row["result"]
-    return {"id": row["id"], "rev": row["rev"], "title": r["title"], "missing": [C.FIELDS.get(k, ("", k))[1] for k, _ in r.get("missing", [])], "status": row["status"]}
+    return {"id": row["id"], "rev": row["rev"], "title": r["title"], "missing": [C.FIELDS.get(k, ("", "לקוח"))[1] for k, _ in r.get("missing", [])], "status": row["status"]}
 
 
 def spoken(card: dict) -> str:
@@ -143,6 +175,13 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
     return f"יש כמה לקוחות בשם {key}: {', '.join(names)}. למי הכוונה?"
 
 
+async def _names_a_customer(c: Ctx) -> bool:
+    """Do the latest words name an existing customer?"""
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in H.term_variants(t)}
+    # shortcut: the 100 newest customers; search by each word if a professional has more
+    return any(latest & set(H.tokens(x["full_name"])) for x in (await c.api.get("/customers?limit=100"))["items"])
+
+
 def _match(items: list[dict], action: str, targets: dict, fields: dict) -> dict | None:
     for row in reversed(items):
         r = row["result"]
@@ -168,10 +207,18 @@ def _planned(result: dict, action: C.Action, plan: C.Plan, missing: list) -> dic
             "fp": fingerprint(plan, sensitive)}
 
 
+def _short(text: str, limit: int = 60) -> str:
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:-")
+
+
 async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dict, new: dict, asks: list) -> dict:
     """Merge the checked fields into the item, plan it, and store the card. `row` None = a new open item."""
     old = row["result"] if row else {}
     fields = {**old.get("fields", {}), **new}
+    if action.name == "open_job" and fields.get("description"):  # the model sometimes puts the whole fault in the details
+        fields.setdefault("title", _short(fields["description"]))
+        if fields["description"] == fields["title"]:
+            del fields["description"]  # never the same words twice
     targets = {t: targets.get(t) or old.get(t) for t in action.targets}
     plan = await action.plan(c, {**fields, **{k: v for k, v in targets.items() if v}})
     refused = [(k, q) for k, q in asks if k not in new]
@@ -200,6 +247,11 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     row = next((i for i in items if i["id"] == args.get("item_id") and i["result"]["action"] == name), None)
     raw = {k: v for k, v in args.items() if k in action.fields}
     row = row or _match(items, name, targets, raw)
+    # open_job may be for a new customer; every other action with a target is about someone who already exists
+    if name != "open_job" and action.targets and not targets.get(action.targets[0]) and not (row and row["result"].get(action.targets[0])) and not c.sent_back:
+        if await _names_a_customer(c):
+            c.sent_back = True  # once a turn: a model that cannot find the id still gets its item kept
+            return None, "A customer was named: call find_customer (then customer_overview for the job id) and propose again with the id. If unsure which customer, propose again without it."
     kept = row and row["result"].get("day")
     c.said.day = date.fromisoformat(kept) if kept else None
     if "starts_at" in action.fields:
@@ -369,7 +421,7 @@ def _context(c: Ctx, items: list[dict], shown: list[dict]) -> str:
     data = {"now": local.strftime("%A %Y-%m-%d %H:%M"), "screen": c.screen, "screen_ids": c.ids, "profile_exists": bool(c.profile),
             "diagnosis_stage_enabled": bool((c.profile or {}).get("diagnosis_enabled")),
             "open_items": [{"item_id": i["id"], "action": i["result"]["action"], "title": i["result"]["title"], "fields": i["result"].get("fields"),
-                            "missing": [k for k, _ in i["result"].get("missing", [])], **{t: i["result"][t] for t in ("customer_id", "work_order_id") if i["result"].get(t)}}
+                            "missing": [k for k, _ in i["result"].get("missing", [])], **{t: i["result"][t] for t in ("customer_id", "work_order_id", "day") if i["result"].get(t)}}
                            for i in items[-8:]],
             "card_on_screen": [s["id"] for s in shown]}
     return "<context>\n" + json.dumps(data, ensure_ascii=False).replace("<", "‹") + "\n</context>"

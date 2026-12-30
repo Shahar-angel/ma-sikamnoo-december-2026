@@ -5,6 +5,8 @@ A case is (category, [turns], options). A turn is (what was said, expectation):
   R(tool, who)                     a question: something is read, nothing is proposed
   ASK(action, who, **fields)       the server must ask instead of acting (the scripted model picks `who`, as a careless model would)
   YES_SAVES / YES_PRESS            "נכון": an internal card is saved by voice / a sensitive one is not
+  WHICH(action, who, **fields)     no customer was said: ask, or keep an item with no target that asks which
+  GUIDE(job)                       someone lost asks how: an explanation, or an empty job card
   DROP(n)                          the professional gives up on a subject
 `who` is a customer of the seeded account (run.py), or None for a new person. A field value "*" means: must be there, any value.
 The values "+1 10:00" mean tomorrow at 10:00."""
@@ -24,6 +26,11 @@ def R(tool, who=None, **args):
 
 def ASK(action, who, **fields):
     return ("ask", action, who, fields)
+
+
+def WHICH(action, who, **fields):
+    """No customer was said: ask, or keep an item with no target that asks which. `who` is what a careless model would pick."""
+    return ("which", action, who, fields)
 
 
 def DROP(n=0):
@@ -86,7 +93,7 @@ add(case("ambiguity", ("תעדכן לדנה את הטלפון ל-050-1231234", A
 add(case("ambiguity", ("מה קורה עם דנה", ASK("record_note", DL, text="*")), ("כהן", R("customer_overview", DK))))
 add(case("ambiguity", ("תעדכן ללוי את הכתובת, התאנה 2", ASK("update_customer", ML, address="התאנה 2")), ("משה", P("update_customer", ML, address="התאנה 2"))))
 add(case("ambiguity", ("תרשום אצל יוסי שהלקוח מרוצה", P("record_note", YM, text="*"))))
-add(case("ambiguity", ("בוא נרשום שהברז הוחלף", ASK("record_note", AP, text="*")), ("אבי פרץ", P("record_note", AP, text="*"))))
+add(case("ambiguity", ("בוא נרשום שהברז הוחלף", WHICH("record_note", AP, text="*")), ("אבי פרץ", P("record_note", AP, text="*"))))
 
 # ---- opening a job ----
 for said, who, fields in [
@@ -109,11 +116,11 @@ for said, who, kind, at in [
     ("ביקור אבחון אצל משה לוי מחר בשתים עשרה", ML, "diagnosis", "+1 12:00"),
     ("קבע לדנה כהן ביקור עבודה מחר בשלוש אחרי הצהריים", DK, "work", "+1 15:00"),
     ("מחר ב-14:30 אני אצל דנה לוי לעבודה", DL, "work", "+1 14:30"),
-    ("תרשום ביקור אצל אבי פרץ מחרתיים בעשר בבוקר", AP, "work", "+2 10:00"),
+    ("תרשום ביקור אצל אבי פרץ מחרתיים בעשר בבוקר", AP, None, "+2 10:00"),
 ]:
-    add(case("visit", (said, P("schedule_visit", who, visit_kind=kind, starts_at=at)), ("נכון", YES_SAVES)))
-add(case("visit", ("תקבע ביקור לרונית אברהם", P("schedule_visit", RA, visit_kind="work")), ("מחר בתשע בבוקר", P("schedule_visit", RA, starts_at="+1 09:00"))))
-add(case("visit", ("תקבע לאבי פרץ ביקור מחר", P("schedule_visit", AP, visit_kind="work")), ("בעשר בבוקר", P("schedule_visit", AP, starts_at="+1 10:00"))))
+    add(case("visit", (said, P("schedule_visit", who, **({"visit_kind": kind} if kind else {}), starts_at=at)), ("נכון", YES_SAVES)))
+add(case("visit", ("תקבע ביקור לרונית אברהם", P("schedule_visit", RA)), ("מחר בתשע בבוקר", P("schedule_visit", RA, starts_at="+1 09:00"))))
+add(case("visit", ("תקבע לאבי פרץ ביקור מחר", P("schedule_visit", AP)), ("בעשר בבוקר", P("schedule_visit", AP, starts_at="+1 10:00"))))
 add(case("visit", ("אני מאחר בחצי שעה לאבי פרץ, 30 דקות", P("move_visit", AP, delay_minutes=30)), ("נכון", YES_PRESS)))
 add(case("visit", ("תזיז את הביקור של אבי פרץ למחר בחמש אחרי הצהריים", P("move_visit", AP, starts_at="+1 17:00"))))
 add(case("visit", ("הביקור אצל אבי פרץ נדחה, מחרתיים באחת בצהריים", P("move_visit", AP, starts_at="+2 13:00")), ("נכון", YES_PRESS)))
@@ -135,7 +142,7 @@ add(case("record", ("תעדכן את רונית אברהם שהעבודה מתק
 for said, who, items in [
     ("תכין הצעה לדנה כהן, החלפת סיפון 250", DK, [item("labor", "החלפת סיפון", "250")]),
     ("הצעת מחיר לרונית אברהם, דוד חדש 1800 ועבודה 400", RA, [item("part", "דוד חדש", "1800"), item("labor", "עבודה", "400")]),
-    ("לאבי פרץ, צנרת, אלף מאתיים שקל", AP, [item("labor", "צנרת", "1200")]),
+    ("לאבי פרץ, צנרת, אלף מאתיים שקל", AP, [item("labor|part", "צנרת", "1200")]),
     ("משה לוי, תחליף את ההצעה, שקע חדש מאה ושמונים", ML, [item("part", "שקע חדש", "180")]),
     ("תעשה לדנה כהן הצעה על איטום, שש מאות", DK, [item("labor", "איטום", "600")]),
     ("הצעה ליוסי מזרחי: מסנן 90, התקנה 150", YM, [item("part", "מסנן", "90"), item("labor", "התקנה", "150")]),
@@ -153,7 +160,7 @@ add(case("estimate", ("תבטל את ההצעה ששלחתי למשה לוי", P
 # ---- additions and permissions ----
 for said, who, items in [
     ("יש תוספת אצל משה לוי, אטם 40", ML, [item("part", "אטם", "40")]),
-    ("אצל משה לוי צריך גם להחליף ברז ניל, עוד 120 שקל", ML, [item("part", "ברז ניל", "120")]),
+    ("אצל משה לוי צריך גם להחליף ברז ניל, עוד 120 שקל", ML, [item("part|labor", "ברז ניל", "120")]),
     ("תוסיף לדנה כהן עלות, שעה נוספת 200", DK, [item("labor", "שעה נוספת", "200")]),
     ("אבי פרץ, תוספת של חומרים מאה חמישים", AP, [item("part", "חומרים", "150")]),
 ]:
@@ -179,10 +186,11 @@ for said, tool, who, args in [
     ("תראה לי את הלקוחות", "open_screen", None, {"screen": "customers"}), ("תפתח את הפגישות", "open_screen", None, {"screen": "appointments"}),
     ("קח אותי לפרופיל", "open_screen", None, {"screen": "profile"}), ("תפתח את התיק של אבי פרץ", "customer_overview", AP, {}),
     ("אני רוצה לצלם את הנזילה אצל דנה כהן", "job_overview", DK, {}), ("הלקוח צריך לחתום, אצל משה לוי", "job_overview", ML, {}),
-    ("תחפש לקוח בשם מזרחי", "find_customer", None, {"query": "מזרחי"}), ("איך אני פותח עבודה", "visits", None, {"when": "today"}),
+    ("תחפש לקוח בשם מזרחי", "find_customer", None, {"query": "מזרחי"}), 
     ("אני לא מבין מה עושים פה", "visits", None, {"when": "today"}),
 ]:
     add(case("question", (said, R(tool, who, **args))))
+add(case("question", ("איך אני פותח עבודה", ("guide", True))))
 
 # ---- the profile ----
 for said, fields in [
@@ -213,7 +221,7 @@ add(case("interrupted", ("לקוח חדש נועם ארז", P("create_customer",
          ("הטלפון 050-4343434 והכתובת האלון 9", P("create_customer", phone="050-4343434", address="האלון 9")), ("נכון", YES_SAVES)))
 add(case("interrupted", ("תכין לדנה כהן הצעה, ברז 350", P("draft_estimate", DK, items=[item("part", "ברז", "350")])), ("@new-call", None),
          ("ותוסיף עבודה 200", P("draft_estimate", DK, items=[item("part", "ברז", "350"), item("labor", "עבודה", "200")]))))
-add(case("interrupted", ("תקבע לרונית אברהם ביקור מחר", P("schedule_visit", RA, visit_kind="work")), ("@new-call", None),
+add(case("interrupted", ("תקבע לרונית אברהם ביקור מחר", P("schedule_visit", RA)), ("@new-call", None),
          ("בתשע בבוקר", P("schedule_visit", RA, starts_at="+1 09:00")), ("נכון", YES_SAVES)))
 
 # ---- more of how it is really said ----
@@ -252,3 +260,47 @@ for name, phone, address, diagnosis in [("ניר אדלר", "050-5151515", "הס
               (f"תוספת אצל {name}, ברז 80", P("add_change", name, items=[item("part", "ברז", "80")])), ("@press", None), ("@customer-approves", None),
               (f"סיימתי אצל {name}, החלפתי את הצינור", P("finish_job", name, summary="*")), ("@press", None)]
     add(("journey", turns, {}))
+
+
+# ---- fresh: a held-out check, written before the instructions were changed. Do not tune the agent to these sentences. ----
+def GUIDE(job=False):
+    """Someone lost asks how: an explanation, or (when about opening a job) an empty card that asks for the first detail."""
+    return ("guide", job)
+
+
+for turns in [
+    [("אחי תפתח לי לקוח, קוראים לו אליאור דהן, אפס חמש שתיים שלוש שלוש שלוש ארבע ארבע ארבע ארבע, גר בתבור 7",
+      P("create_customer", full_name="אליאור דהן", phone="052-3334444", address="תבור 7")), ("יאללה כן", ("yes", "saved"))],
+    [("לקוח חדש מוטי, אה, מוטי חדד", P("create_customer", full_name="מוטי חדד")), ("נייד שלו 054-8887766", P("create_customer", phone="054-8887766")),
+     ("כתובת, רגע, אצלו זה ארלוזורוב 15 חולון", P("create_customer", address="ארלוזורוב 15 חולון"))],
+    [("תשמע יש לי אחד מהגלבוע 3, שמו שלומי עזרא, 050-7654321, דוד שמש נוזל", P("open_job", customer_name="שלומי עזרא", customer_phone="050-7654321", address="הגלבוע 3", title="*"))],
+    [("לרונית אברהם צריך להחליף אסלה, תפתח על זה עבודה", P("open_job", RA, title="*"))],
+    [("למשה לוי עוד עניין, קצר בלוח החשמל", P("open_job", ML, title="*")), ("נכון", YES_SAVES)],
+    [("שמע אני אצל אבי פרץ עכשיו, מתחיל לעבוד", P("start_work", AP))],
+    [("תקבע לי את רונית אברהם למחרתיים בשמונה וחצי בבוקר", P("schedule_visit", RA, starts_at="+2 08:30")), ("סגור, נכון", YES_SAVES)],
+    [("מחר אני קופץ לדנה כהן בארבע אחהצ לראות מה קורה שם, ביקור אבחון", P("schedule_visit", DK, visit_kind="diagnosis", starts_at="+1 16:00"))],
+    [("למשה לוי ביקור מחר", P("schedule_visit", ML)), ("בעשר, לא, באחת עשרה בבוקר", P("schedule_visit", ML, starts_at="+1 11:00"))],
+    [("אבי פרץ התקשר, אי אפשר ביום שקבענו, תעביר למחר בשש בערב", P("move_visit", AP, starts_at="+1 18:00"))],
+    [("עזוב את הביקור של אבי פרץ, הוא ביטל לי", P("cancel_visit", AP)), ("כן נכון", YES_PRESS)],
+    [("אצל דנה כהן תכתוב שיש רטיבות בקיר מאחורי המקרר", P("record_note", DK, text="*"))],
+    [("רונית אברהם, החלפתי לה גומיה בברז, שיהיה כתוב", P("record_note", RA, text="*")), ("כן", YES_SAVES)],
+    [("תרשום שנשאר לי להביא סיליקון", WHICH("record_note", AP, text="*"))],
+    [("למשה לוי הצעה, מנוע לתריס שש מאות וחמישים, והתקנה מאתיים", P("draft_estimate", ML, items=[item("part", "מנוע לתריס", "650"), item("labor", "התקנה", "200")]))],
+    [("תעשה לרונית אברהם מחיר, איטום מקלחת אלף וחמש מאות", P("draft_estimate", RA, items=[item("labor", "איטום מקלחת", "1500")])),
+     ("לא לא, אלף ושמונה מאות", P("draft_estimate", RA, items=[item("labor", "איטום מקלחת", "1800")]))],
+    [("דנה לוי, ההצעה שלה מוכנה, שגר אליה", P("send_estimate", DL)), ("יאללה", ("yes", "press"))],
+    [("אצל משה לוי צץ עוד משהו, צריך להחליף ברז כניסה, תשעים שקל", P("add_change", ML, items=[item("part|labor", "ברז כניסה", "90")]))],
+    [("תבקש מדנה כהן אישור להוציא עד שבע מאות על חומרים", P("ask_permission", DK, maximum_amount="700", scope="*"))],
+    [("גמרתי אצל אבי פרץ, החלפתי את כל הצנרת במטבח", P("finish_job", AP, summary="*")), ("מאשר", YES_PRESS)],
+    [("יוסי מזרחי שילם, אפשר לסגור אותו", P("close_job", YM))],
+    [("שלח לרונית אברהם את הלינק בוואטסאפ", P("send_link", RA))],
+    [("אצל אבי פרץ שים הערה שהכלב בחצר, ותפתח לקוח חדש בשם עדן מלכה", PS(P("record_note", AP, text="*"), P("create_customer", full_name="עדן מלכה")))],
+    [("תעדכן ליוסי מזרחי מספר, 053-2468135, ולמשה לוי כתובת, הזמיר 8", PS(P("update_customer", YM, phone="053-2468135"), P("update_customer", ML, address="הזמיר 8")))],
+    [("אה מה יש לי מחר", R("visits", None, when="upcoming"))],
+    [("כמה נכנס לי החודש", R("collected", None, period="החודש"))],
+    [("מישהו מהלקוחות ענה לי", R("news", None))],
+    [("אני לא מסתדר עם זה, מאיפה מתחילים", GUIDE())],
+    [("יש לי עבודה חדשה ואין לי מושג מה ללחוץ", GUIDE(job=True))],
+    [("לדנה יש נזילה חדשה תרשום", ASK("record_note", DK, text="*")), ("לוי, דנה לוי", P("record_note", DL, text="*"))],
+]:
+    add(case("fresh", *turns))

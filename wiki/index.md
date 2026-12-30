@@ -4,7 +4,7 @@
 
 ## הסוכן הקולי (30.12.2026)
 
-בענף `feature/agent-core`: סוכן אחד לכל האפליקציה (שלבים 1 עד 3 ב-`docs/VOICE_AGENT_PLAN.md`), כבוי (`LIVE_VOICE`), נבדק עם תחליפים בלבד. ממתין לניסוי (`docs/VOICE_TRIAL.md`), למבחן מול המודל האמיתי (`tools/agent-exam`). סקירת אבטחה עצמאית נעשתה והממצאים תוקנו. ראו [[decisions]], [[security]], [[database]].
+בענף `feature/agent-core`: סוכן אחד לכל האפליקציה (שלבים 1 עד 3 ב-`docs/VOICE_AGENT_PLAN.md`), כבוי (`LIVE_VOICE`), נבדק עם תחליפים בלבד. ממתין לניסוי (`docs/VOICE_TRIAL.md`), למבחן חוזר מול המודל האמיתי (`tools/agent-exam`; בריצה הראשונה 124/141, הממצאים תוקנו). סקירת אבטחה עצמאית נעשתה והממצאים תוקנו. ראו [[decisions]], [[security]], [[database]].
 
 ## מצב ב-30.11.2026
 

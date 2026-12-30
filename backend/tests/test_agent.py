@@ -366,3 +366,70 @@ def test_numbers_and_days_as_people_say_them(app):
     assert s.phone("052-6262626") == "052-6262626"
     at, question = Said(["למחר בחמש אחרי הצהריים"], now).when(tomorrow(17))
     assert question is None and to_local(datetime.fromisoformat(at)).hour == 17
+
+
+# ---- findings of the real-model exam (30.12.2026) ----
+def test_a_job_with_only_details_gets_its_title_from_them(app, fake):
+    customer(app)
+    cid = fake.tables["customers"][-1]["id"]
+    script(app).add([call("propose_open_job", customer_id=cid, description="נזילה במטבח")])
+    card = Talk(app).send("אצל דנה כהן יש נזילה במטבח")["cards"][0]
+    assert card["ready"] and [line["value"] for line in card["lines"]] == ["נזילה במטבח"]  # once, as the job
+    script(app).add([call("propose_open_job", customer_id=cid, description="המים מטפטפים מתחת לכיור כבר שבוע והארון התנפח, צריך לבדוק גם את הסיפון")])
+    card = Talk(app).send("אצל דנה כהן, תפתח עוד עבודה")["cards"][0]
+    title = next(line["value"] for line in card["lines"] if line.get("key") == "title")
+    assert len(title) <= 60 and card["ready"]
+
+
+def test_the_day_of_an_open_item_reaches_the_model(app):
+    w = job(app, customer(app))
+    t = Talk(app, ids={"work_order_id": w["id"]})
+    script(app).add([call("propose_schedule_visit", work_order_id=w["id"])])
+    t.send("תקבע ביקור מחר")
+    again = Talk(app)
+    script(app).add([text("באיזו שעה?")])
+    again.send("בתשע בבוקר")
+    context = script(app).seen[-1][1][0]["content"]
+    assert f'"day": "{tomorrow()[:10]}"' in context
+
+
+def test_a_named_customer_without_a_target_is_sent_back_to_be_looked_up(app, fake):
+    w = job(app, customer(app))
+    seen = []
+
+    def retry(items):
+        seen.append(items[-1]["output"])
+        return [call("propose_record_note", work_order_id=w["id"], text="להביא אטם")]
+
+    script(app).add([call("propose_record_note", text="להביא אטם")], retry)
+    card = Talk(app).send("אצל דנה כהן תרשום להביא אטם")["cards"][0]
+    assert "find_customer" in seen[0] and card["ready"] and len(fake.tables["ai_tasks"]) == 1
+    fake.tables["ai_tasks"].clear()
+    script(app).add([call("propose_record_note", text="להביא אטם")], [call("propose_record_note", text="להביא אטם")])
+    card = Talk(app).send("אצל דנה תרשום להביא אטם")["cards"][0]  # a model that insists: the words are still kept, once
+    assert len(fake.tables["ai_tasks"]) == 1 and card["missing"][0]["question"] == "אצל איזה לקוח?"
+
+
+def test_with_no_name_the_item_is_kept_and_asks_whose(app, fake):
+    job(app, customer(app))
+    script(app).add([call("propose_record_note", text="הוחלף")])
+    r = Talk(app).send("תרשום שהוחלף")
+    assert r["say"] == "הערה בתיק. אצל איזה לקוח?" and len(script(app).seen) == 1
+    assert r["items"][0]["missing"] == ["לקוח"]
+
+
+def test_a_missing_thing_is_said_plainly(app):
+    w = job(app, customer(app))
+    for action, title in (("cancel_visit", "ביטול ביקור"), ("withdraw_estimate", "ביטול הצעת מחיר")):
+        script(app).add([call(f"propose_{action}", work_order_id=w["id"])])
+        say = Talk(app, ids={"work_order_id": w["id"]}).send("תבטל")["say"]
+        assert say.startswith(title + ". אין ") and say.endswith("אצל איזה לקוח התכוונתם?"), say
+
+
+def test_fields_that_look_alike_are_described_to_the_model():
+    tools = {t["name"]: t["parameters"]["properties"] for t in brain.TOOLS}
+    for tool, field in (("propose_set_profile", "owner_email"), ("propose_set_profile", "a11y_contact_email"), ("propose_open_job", "title"),
+                        ("propose_open_job", "description"), ("propose_schedule_visit", "visit_kind")):
+        assert tools[tool][field]["description"]
+    kind = tools["propose_draft_estimate"]["items"]["items"]["properties"]["kind"]
+    assert "labor" in kind["description"] and "part" in kind["description"]

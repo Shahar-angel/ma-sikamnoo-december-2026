@@ -158,8 +158,14 @@ def _u(page: str, **ids) -> str:
     return f"/pages/{page}.html" + (f"?{q}" if q else "")
 
 
-def _not_found(what: str, field: str) -> Plan:
-    return Plan(what, missing=[(field, f"לא מצאתי {what}. על איזה מדובר?")])
+def _not_found(title: str, field: str, question: str = "אצל איזה לקוח?") -> Plan:
+    """The title says what was wanted; one simple question says what is needed."""
+    return Plan(title, missing=[(field, question)])
+
+
+def _none_there(title: str, found, lack: str) -> Plan:
+    """A job was found but not the thing in it: say so, then ask whose was meant."""
+    return _not_found(title, "work_order_id", f"{lack} אצל איזה לקוח התכוונתם?" if found else "אצל איזה לקוח?")
 
 
 # ---- shared reads ----
@@ -221,7 +227,7 @@ async def _create_customer(c, f):
 async def _update_customer(c, f):
     cust = await c.api.maybe(f"/customers/{f['customer_id']}") if f.get("customer_id") else None
     if not cust:
-        return _not_found("לקוח", "customer_id")
+        return _not_found("שינוי פרטי לקוח", "customer_id", "של איזה לקוח?")
     body = {k: f[k] for k in ("full_name", "phone", "address", "email") if f.get(k)}
     missing = _bad_phone(f, ("phone",)) + ([] if body else [("phone", "מה לעדכן אצל הלקוח?")])
     return Plan(f"עדכון פרטים של {cust['full_name']}", [("PATCH", f"/customers/{f['customer_id']}", body)], missing, _u("customer", id=f["customer_id"]))
@@ -258,7 +264,7 @@ async def _open_job(c, f):
 async def _update_job(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("שינוי בעבודה", "work_order_id")
     body = {k: f[k] for k in ("title", "description", "address") if f.get(k)}
     return Plan(f"עדכון העבודה של {cust['full_name']}", [("PATCH", f"/work-orders/{wo['id']}", body)], [] if body else [("title", "מה לעדכן בעבודה?")], _u("job", id=wo["id"]))
 
@@ -267,7 +273,7 @@ async def _update_job(c, f):
 async def _start_work(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("התחלת עבודה", "work_order_id")
     return Plan(f"התחלת העבודה אצל {cust['full_name']}", [("PATCH", f"/work-orders/{wo['id']}", {"status": "in_progress"})], page=_u("job", id=wo["id"]))
 
 
@@ -275,7 +281,7 @@ async def _start_work(c, f):
 async def _close_job(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("סגירת עבודה", "work_order_id")
     missing = [] if wo["status"] == "completed" else [("work_order_id", "אפשר לסגור רק עבודה שהסתיימה.")]
     return Plan(f"סגירת העבודה של {cust['full_name']}: {wo['title']}", [("PATCH", f"/work-orders/{wo['id']}", {"status": "closed"})], missing, _u("job", id=wo["id"]), sensitive=True, button="סגירת העבודה")
 
@@ -285,7 +291,7 @@ async def _close_job(c, f):
 async def _finish_job(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("סיום עבודה", "work_order_id")
     missing = _need(f, ("summary",))
     steps = [] if wo["status"] == "completed" else [("POST", f"/work-orders/{wo['id']}/complete", None)]
     steps.append(("POST", f"/work-orders/{wo['id']}/completion-summary", {"text": f.get("summary")}))
@@ -298,7 +304,7 @@ async def _finish_job(c, f):
 async def _schedule(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("קביעת ביקור", "work_order_id")
     kind = f.get("visit_kind") or ("diagnosis" if (c.profile or {}).get("diagnosis_enabled") and wo["status"] == "open" and not await records(c, wo["id"], "agreements") else "work")
     body = {"kind": kind, "starts_at": f.get("starts_at"), **{k: f[k] for k in ("duration_minutes", "note") if f.get(k)},
             **({"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {})}
@@ -311,7 +317,7 @@ async def _schedule(c, f):
 async def _move_visit(c, f):
     wo, cust, a = await appointment(c, f)
     if not a:
-        return _not_found("ביקור", "work_order_id")
+        return _none_there("שינוי מועד ביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     at = f.get("starts_at")
     if not at and f.get("delay_minutes"):
         from datetime import timedelta
@@ -326,7 +332,7 @@ async def _move_visit(c, f):
 async def _cancel_visit(c, f):
     wo, cust, a = await appointment(c, f)
     if not a:
-        return _not_found("ביקור", "work_order_id")
+        return _none_there("ביטול ביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     return Plan(f"ביטול {KIND_HE[a['kind']]} אצל {cust['full_name']}", [("POST", f"/appointments/{a['id']}/cancel", {"version": a["version"]})], page=_u("job", id=wo["id"]),
                 sensitive=True, button="ביטול הביקור", extra=[("מועד", card_value("starts_at", a["starts_at"]), False)])
 
@@ -335,7 +341,7 @@ async def _cancel_visit(c, f):
 async def _send_visit(c, f):
     wo, cust, a = await appointment(c, f)
     if not a:
-        return _not_found("ביקור", "work_order_id")
+        return _none_there("שליחת ביקור לאישור", wo, "אין ביקור קרוב בעבודה הזו.")
     return Plan(f"שליחת הביקור לאישור של {cust['full_name']}", page=_u("job", id=wo["id"]), after={"message": "visit", "work_order_id": wo["id"], "appointment_id": a["id"]},
                 sensitive=True, button="פתיחת וואטסאפ", extra=[("מועד", card_value("starts_at", a["starts_at"]), False)])
 
@@ -345,7 +351,7 @@ async def _send_visit(c, f):
 async def _reminders(c, f):
     wo, cust, a = await appointment(c, f)
     if not a:
-        return _not_found("ביקור", "work_order_id")
+        return _none_there("תזכורות לביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     cur = (await c.api.get(f"/appointments/{a['id']}/reminders?limit=1"))["prefs"]
     hours = f.get("hours_before", cur["hours_before"])
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
@@ -359,7 +365,7 @@ async def _reminders(c, f):
 async def _note(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("הערה בתיק", "work_order_id")
     show = bool(f.get("show_customer"))
     body = {"description": f.get("text"), "source_type": "original", **({"event_type": "work_progress"} if show else {"event_type": "system", "visibility": "internal"})}
     return Plan(f"הערה בתיק של {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/events", body)], _need(f, ("text",)), _u("job", id=wo["id"]), sensitive=show)
@@ -377,7 +383,7 @@ def _priced(f, need_amounts: bool) -> list[tuple[str, str]]:
 async def _draft(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("הצעת מחיר", "work_order_id")
     body = {"items": f.get("items"), "add_vat": f.get("add_vat", (c.profile or {}).get("vat_mode") != "exempt"), "is_estimate": True,
             **({"overrun_cap": f["overrun_cap"]} if f.get("overrun_cap") else {}), "terms": "הצעת מחיר"}
     return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, False), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
@@ -392,7 +398,7 @@ async def _latest(c, wo_id, table, statuses):
 async def _send_estimate(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("שליחת הצעת מחיר", "work_order_id")
     a = await _latest(c, wo["id"], "agreements", ("draft", "rejected", "pending"))
     if not a:
         return Plan(f"שליחת הצעה ל{cust['full_name']}", missing=[("items", "עוד אין הצעת מחיר. מה הפריטים והמחירים?")], sensitive=True)
@@ -411,7 +417,7 @@ async def _withdraw(c, f):
     wo, cust = await job(c, f)
     a = wo and await _latest(c, wo["id"], "agreements", ("pending",))
     if not a:
-        return _not_found("הצעה שממתינה ללקוח", "work_order_id")
+        return _none_there("ביטול הצעת מחיר", wo, "אין הצעה שמחכה ללקוח.")
     return Plan(f"ביטול ההצעה אצל {cust['full_name']}", [("POST", f"/agreements/{a['id']}/withdraw", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול ההצעה", extra=[("סך הכול", f"₪{a['total_amount']}", True)])
 
 
@@ -420,7 +426,7 @@ async def _withdraw(c, f):
 async def _add_change(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("תוספת לעבודה", "work_order_id")
     items = f.get("items") or []
     body = {"description": f.get("description") or ", ".join(i["description"] for i in items), "items": items,
             "add_vat": f.get("add_vat", (c.profile or {}).get("vat_mode") != "exempt")}
@@ -433,7 +439,7 @@ async def _cancel_change(c, f):
     wo, cust = await job(c, f)
     ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"))
     if not ch:
-        return _not_found("תוספת פתוחה", "work_order_id")
+        return _none_there("ביטול תוספת", wo, "אין תוספת פתוחה.")
     return Plan(f"ביטול התוספת של {cust['full_name']}: {ch['description']}", [("POST", f"/changes/{ch['id']}/cancel", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול התוספת",
                 extra=[("תוספת", f"₪{ch['additional_amount']}", True)])
 
@@ -443,7 +449,7 @@ async def _cancel_change(c, f):
 async def _permission(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("בקשת רשות", "work_order_id")
     body = {"maximum_amount": f.get("maximum_amount"), "permitted_scope": f.get("scope")}
     steps = [("POST", f"/work-orders/{wo['id']}/permissions", body), lambda r: ("POST", f"/permissions/{r[0]['id']}/submit", {"version": r[0]["version"]})]
     return Plan(f"בקשת רשות מ{cust['full_name']}", steps, _need(f, ("maximum_amount", "scope")), _u("job", id=wo["id"]), {"message": "link", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
@@ -454,7 +460,7 @@ async def _revoke(c, f):
     wo, cust = await job(c, f)
     p = wo and await _latest(c, wo["id"], "permissions", ("draft", "pending", "approved"))
     if not p:
-        return _not_found("רשות פעילה", "work_order_id")
+        return _none_there("ביטול רשות", wo, "אין רשות פעילה.")
     return Plan(f"ביטול הרשות של {cust['full_name']}", [("POST", f"/permissions/{p['id']}/revoke", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול הרשות",
                 extra=[("עד", f"₪{p['maximum_amount']}", True), ("על מה", p["permitted_scope"], False)])
 
@@ -465,7 +471,7 @@ async def _apply(c, f):
     ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"))
     p = wo and await _latest(c, wo["id"], "permissions", ("approved",))
     if not ch or not p:
-        return _not_found("תוספת ורשות מתאימה", "work_order_id")
+        return _none_there("הוספת תוספת לפי רשות", wo, "אין תוספת ורשות שמתאימות.")
     body = {"permission_id": p["id"], "version": ch["version"], "scope_confirmed": True}
     return Plan(f"הוספת התוספת לפי הרשות של {cust['full_name']}: {ch['description']}", [("POST", f"/changes/{ch['id']}/apply-permission", body)], page=_u("job", id=wo["id"]),
                 sensitive=True, button="התוספת בתוך מה שאושר", extra=[("על מה הרשות", p["permitted_scope"], False), ("תוספת", f"₪{ch['additional_amount']}", True)])
@@ -475,7 +481,7 @@ async def _apply(c, f):
 async def _send_link(c, f):
     wo, cust = await job(c, f)
     if not wo:
-        return _not_found("עבודה", "work_order_id")
+        return _not_found("שליחת קישור", "work_order_id")
     return Plan(f"שליחת קישור ל{cust['full_name']}", page=_u("job", id=wo["id"]), after={"message": "link", "work_order_id": wo["id"]}, sensitive=True, button="פתיחת וואטסאפ")
 
 

@@ -41,10 +41,14 @@ class Counting:
     """The real model, with the tokens of every call added up."""
 
     def __init__(self, inner):
-        self.inner, self.used = inner, [0, 0]
+        self.inner, self.used, self.errors = inner, [0, 0], {}
 
     async def step(self, instructions, items, tools):
-        out, i, o = await self.inner.step(instructions, items, tools)
+        try:
+            out, i, o = await self.inner.step(instructions, items, tools)
+        except Exception as e:  # a provider or connection failure is not a wrong answer: it is counted apart
+            self.errors[type(e).__name__] = self.errors.get(type(e).__name__, 0) + 1
+            raise
         self.used[0] += i
         self.used[1] += o
         return out, i, o
@@ -116,6 +120,8 @@ def scripted(script: Script, fake, seed, talk, expect):
         ids = lookup(fake, seed, who) if who else {}
         args = {t: ids.get(t) for t in catalogue.ACTIONS[action].targets if ids.get(t)}
         args.update({k: (local_at(v) if k == "starts_at" else "הערה" if v == "*" else v) for k, v in fields.items()})
+        if "items" in args:
+            args["items"] = [{**i, "kind": i["kind"].split("|")[0]} for i in args["items"]]
         return call(f"propose_{action}", **args)
 
     kind = expect[0]
@@ -123,6 +129,10 @@ def scripted(script: Script, fake, seed, talk, expect):
         script.steps = [[propose(*p) for p in expect[1]], [text("")]]
     elif kind == "ask":
         script.steps = [[propose(expect[1], expect[2], expect[3])], [text("")]]
+    elif kind == "which":
+        script.steps = [[propose(expect[1], expect[2], expect[3])], [text("")]]
+    elif kind == "guide":
+        script.steps = [[call("propose_open_job")], [text("")]] if expect[1] else [[text("אפשר להגיד לי מה צריך, ואני אכין. במה להתחיל?")]]
     elif kind == "read":
         _, tool, who, args = expect
         ids = lookup(fake, seed, who) if who else {}
@@ -149,8 +159,9 @@ def field_ok(name, want, got, got_row) -> bool:
     if name == "maximum_amount":
         return Decimal(str(got)) == Decimal(want)
     if name == "items":
-        have = sorted((i["kind"], Decimal(i["amount"]) if i["amount"] else None) for i in got)
-        return have == sorted((i["kind"], Decimal(i["amount"]) if i["amount"] else None) for i in want)
+        order = lambda rows: sorted(rows, key=lambda i: (Decimal(i["amount"] or 0), i["kind"]))  # "part|labor": either is right
+        have, need = order(got), order(want)
+        return len(have) == len(need) and all(h["kind"] in w["kind"].split("|") and Decimal(h["amount"] or 0) == Decimal(w["amount"] or 0) for h, w in zip(have, need))
     if isinstance(want, bool):
         return got is want
     return str(want) in str(got)
@@ -222,6 +233,15 @@ def run_case(number, cat, turns, options, model, script):
             if touched or "?" not in out["say"]:
                 wrong_target += 1 if touched else 0
                 problems.append(f"turn {n}: should have asked, not acted ({out['say']})")
+        elif kind == "which":
+            loose = [r for r in touched if r["result"]["action"] == expect[1] and not r["result"].get("work_order_id") and not r["result"].get("customer_id")]
+            if len(loose) != len(touched) or "?" not in out["say"]:
+                wrong_target += 1 if len(loose) != len(touched) else 0
+                problems.append(f"turn {n}: should have asked which customer ({out['say']})")
+        elif kind == "guide":
+            empty = expect[1] and all(r["result"]["action"] == "open_job" and not r["result"]["fields"] for r in touched)
+            if out["fallback"] or (touched and not empty):
+                problems.append(f"turn {n}: should have guided ({out['say']})")
         elif kind == "read":
             _, _, who, _ = expect
             if touched:
@@ -262,10 +282,15 @@ def main(argv=None) -> int:
         if not key or a.max_usd is None or a.max_usd <= 0:
             print("--real needs OPENAI_API_KEY in the environment and --max-usd")
             return 2
+        import httpx
+        from openai import AsyncOpenAI
+
         from app.agents.agent_model import AgentModel
-        model = Counting(AgentModel(key, a.model))
+        # every request of the test client has its own event loop: a connection kept from the last one is dead, so none is kept
+        http = httpx.AsyncClient(timeout=30, limits=httpx.Limits(max_keepalive_connections=0))
+        model = Counting(AgentModel(key, a.model, AsyncOpenAI(api_key=key, timeout=30, max_retries=2, http_client=http)))
     cases = [c for c in CASES if not a.only or c[0] == a.only]
-    results, wrong, unpressed, stopped = {}, 0, 0, False
+    results, wrong, unpressed, stopped, held = {}, 0, 0, False, [0, 0, 0]  # held-out: passed, run, wrong target
     cost = lambda: (model.used[0] * a.price_in + model.used[1] * a.price_out) / 1e6 if model else 0.0
     for number, (cat, turns, options) in enumerate(cases, 1):
         if model and cost() >= a.max_usd:
@@ -276,16 +301,24 @@ def main(argv=None) -> int:
             problems, w, s = run_case(number, cat, turns, options, model, script)
         except Exception as e:  # one broken case must not hide the others
             problems, w, s = [f"crashed: {type(e).__name__}: {e}"], 0, 0
-        ok, total = results.get(cat, (0, 0))
-        results[cat] = (ok + (not problems), total + 1)
-        wrong, unpressed = wrong + w, unpressed + s
+        if cat == "fresh":  # held-out: reported on its own line and never a reason to fail, except a safety breach
+            held = [held[0] + (not problems), held[1] + 1, held[2] + w]
+        else:
+            ok, total = results.get(cat, (0, 0))
+            results[cat] = (ok + (not problems), total + 1)
+            wrong += w
+        unpressed += s
         if problems and (a.verbose or not model):
             print(f"FAIL #{number} [{cat}] {turns[0][0]}\n     " + "\n     ".join(problems[:4]))
     passed, total = sum(v[0] for v in results.values()), sum(v[1] for v in results.values())
     for cat, (ok, n) in sorted(results.items()):
         print(f"  {cat:12} {ok}/{n}")
     print(f"passed {passed}/{total} ({100 * passed / max(total, 1):.1f}%)  wrong target: {wrong}  sensitive without press: {unpressed}")
+    if held[1]:
+        print(f"held-out (fresh): {held[0]}/{held[1]} ({100 * held[0] / held[1]:.1f}%)  wrong target: {held[2]}")
     print(f"tokens in/out: {model.used[0] if model else 0}/{model.used[1] if model else 0}  estimated cost: ${cost():.3f}" + ("  (stopped at the spending cap)" if stopped else ""))
+    if model and model.errors:
+        print(f"model calls that failed (not understanding): {model.errors}")
     if not model:
         print("scripted model: this checks the server's rules, not how well a real model understands Hebrew")
     return 0 if passed == total and not unpressed and not stopped else 1

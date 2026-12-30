@@ -59,6 +59,13 @@ const PHONE = { width: 375, height: 700, deviceScaleFactor: 1 };
 await page.setViewport(PHONE);
 const SLOW = Number(process.env.E2E_SLOW) || 1; // shortcut: the shared CI runner stalls for seconds at random (a different step timed out on each run), so CI waits 3x longer; upgrade by finding a real stall if one step keeps failing
 page.setDefaultTimeout(25000 * SLOW);
+// A "done" line is announced a tick after the value it reports and pushes the page down (65px on the opening card), so a click aimed
+// in between lands beside its button. Every click first waits for its target to stand still.
+const realClick = page.click.bind(page);
+page.click = async (sel, options) => {
+  await page.waitForFunction((s) => { const n = document.querySelector(s); if (!n) return false; const y = n.getBoundingClientRect().top; return new Promise((r) => setTimeout(() => r(n.getBoundingClientRect().top === y), 80)); }, {}, sel);
+  return realClick(sel, options);
+};
 page.on('pageerror', (e) => failures.push('pageerror: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) failures.push('console error: ' + m.text()); });
 
