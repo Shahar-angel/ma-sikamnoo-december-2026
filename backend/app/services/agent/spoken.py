@@ -12,9 +12,13 @@ class Said:
     def __init__(self, turns: list[str], now: datetime):
         self.now = now
         self.turns = turns
-        self.tokens = [H.tokens(t) for t in turns]
+        self.day = None  # the day last understood; an open item keeps it, so "tomorrow" survives a cut call until the hour is said
+        self.tokens = [[w[1:] if w in ("למחר", "למחרתיים", "להיום") else w for w in H.tokens(t)] for t in turns]
         self.words = {v for toks in self.tokens for t in toks for v in H.term_variants(t)}
-        self.phones = [p for toks in self.tokens if (p := H.phone_from_speech(toks))]
+        self.phones = []
+        for t, toks in zip(turns, self.tokens):  # digits as typed by the transcription, then digit words: "מהשיטה 11, 052-..." must not merge
+            written = [p for m in re.findall(r"(?<![0-9])0[0-9]{1,2}[- ]?[0-9]{3}[- ]?[0-9]{4}(?![0-9])", t) if (p := il_phone(m))]
+            self.phones += written or [p for p in [H.phone_from_speech(toks)] if p]
         self.amounts = {a["value"] for toks in self.tokens for a in H.amounts(toks) if a["value"] is not None}
         self.numbers = self.amounts | {Decimal(m) for t in turns for m in re.findall(r"[0-9]+", t)}
 
@@ -44,6 +48,12 @@ class Said:
     def number(self, v) -> int | None:
         return int(v) if isinstance(v, int) and Decimal(v) in self.numbers else None
 
+    def find_day(self):
+        """The latest day said, kept for the open item (self.day)."""
+        local_now = H.to_local(self.now)
+        for toks in self.tokens:
+            self.day = H.find_date(toks, local_now)[0] or self.day
+
     def when(self, v: str) -> tuple[str | None, str | None]:
         """A local "YYYY-MM-DDTHH:MM" -> (UTC ISO, None) or (None, the one question). The rules' own reading of the words wins over the model's."""
         try:
@@ -60,8 +70,10 @@ class Said:
                 at = time(*t)
             elif isinstance(t, str) and d:
                 at = None
-        if day is None:
+        day = day or self.day
+        if day is None or day < local_now.date():
             return None, H.DAY_QUESTION
+        self.day = day
         if at is None:
             h = model.hour
             if not ({Decimal(h), Decimal(h % 12 or 12)} & self.numbers):

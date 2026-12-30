@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 from uuid import UUID
@@ -115,26 +115,31 @@ def spoken(card: dict) -> str:
 
 # ---- proposals ----
 async def _same_name(c: Ctx, customer_id: str) -> str | None:
-    """None when it is certain which customer was meant, else the one question. The screen and an open item are certain; a name must be said,
-    and between two with the same first name the latest mention of a surname decides."""
+    """None when it is certain which customer was meant, else the one question. The screen is certain, and so is an open item's customer when
+    no name is said now; otherwise the name must be said, and between two who share the word that was said, the latest mention decides."""
     cust = await c.api.maybe(f"/customers/{customer_id}")
-    if not cust or customer_id == c.ids.get("customer_id") or customer_id in c.known:
+    if not cust or customer_id == c.ids.get("customer_id"):
         return None
     words = H.tokens(cust["full_name"])
     if not words:
         return None
-    others = [x for x in (await c.api.get(f"/customers?q={quote(words[0][:40])}&limit=20"))["items"]
-              if x["id"] != customer_id and H.tokens(x["full_name"])[:1] == words[:1]]
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in H.term_variants(t)}
+    if customer_id in c.known and not latest & set(words):
+        return None
+    said = next((w for w in words if w in c.said.words), None)
+    key = said or words[0]  # the part of the name that was used: a first name, or a surname alone
+    others = [x for x in (await c.api.get(f"/customers?q={quote(key[:40])}&limit=20"))["items"]
+              if x["id"] != customer_id and key in H.tokens(x["full_name"])]
     if not others:
-        return None if any(w in c.said.words for w in words) else f"מדובר אצל {cust['full_name']}? אמרו את השם."
-    rest = lambda name: set(H.tokens(name)[1:])
+        return None if said else f"מדובר אצל {cust['full_name']}? אמרו את השם."
+    rest = lambda name: set(H.tokens(name)) - {key}
     for toks in reversed(c.said.tokens):
         heard = {v for t in toks for v in H.term_variants(t)}
         hit = [x for x in [cust, *others] if rest(x["full_name"]) & heard]
         if len(hit) == 1:
             return None if hit[0]["id"] == customer_id else f"התכוונתם ל{hit[0]['full_name']}?"
     names = [cust["full_name"], *(x["full_name"] for x in others)][:3]
-    return f"יש כמה לקוחות בשם {words[0]}: {', '.join(names)}. למי הכוונה?"
+    return f"יש כמה לקוחות בשם {key}: {', '.join(names)}. למי הכוונה?"
 
 
 def _match(items: list[dict], action: str, targets: dict, fields: dict) -> dict | None:
@@ -158,7 +163,8 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
     refused = [(k, q) for k, q in asks if k not in new]
     missing = refused + [m for m in plan.missing if m[0] not in {k for k, _ in refused}]
     result = {"action": action.name, "fields": fields, "title": plan.title, "missing": missing, "sensitive": plan.sensitive or action.cls == "sensitive",
-              "button": plan.button, "page": plan.page, "extra": plan.extra, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {})}
+              "button": plan.button, "page": plan.page, "extra": plan.extra, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
+              **({"day": c.said.day.isoformat()} if c.said.day else {"day": old["day"]} if old.get("day") else {})}
     status = "needs_clarification" if missing else "completed"
     if row is None:
         return await store.create(c.sb, c.user_id, result, status)
@@ -181,6 +187,10 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     row = next((i for i in items if i["id"] == args.get("item_id") and i["result"]["action"] == name), None)
     raw = {k: v for k, v in args.items() if k in action.fields}
     row = row or _match(items, name, targets, raw)
+    kept = row and row["result"].get("day")
+    c.said.day = date.fromisoformat(kept) if kept else None
+    if "starts_at" in action.fields:
+        c.said.find_day()
     new, asks = C.clean(raw, c.said, (row or {}).get("result", {}).get("fields", {}))
     saved = await save_proposal(c, action, row, targets, new, asks)
     items[:] = [i for i in items if i["id"] != saved["id"]] + [saved]
@@ -387,6 +397,10 @@ async def _call(c: Ctx, o: dict, items: list[dict], dropped: list, allowed: set)
 async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     items = await store.open_items(c.sb, c.user_id)
     c.known = {i["result"].get("customer_id") for i in items} - {None}
+    for wid in {i["result"].get("work_order_id") for i in items} - {None}:
+        wo = await c.api.maybe(f"/work-orders/{wid}")
+        if wo:
+            c.known.add(wo["customer_id"])
     out = {"say": "", "cards": [], "navigate": None, "after": None, "done": None, "fallback": False, "usage": {"input": 0, "output": 0, "calls": 0}}
     heard = next((t["text"] for t in reversed(c.turns) if t["who"] == "user"), "")
 

@@ -1873,3 +1873,11 @@
 - עודכן: ` frontend/tests/stage.test.mjs `
 - עודכן: ` wiki/decisions.md `
 - ועוד 1
+
+## [2026-12-30 17:24] feature/agent-core
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_exam.py `
+- נוסף: ` tools/agent-exam/cases.py `
+- נוסף: ` tools/agent-exam/run.py `

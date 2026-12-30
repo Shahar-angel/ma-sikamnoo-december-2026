@@ -343,3 +343,26 @@ def test_daily_turns_are_counted_in_the_database(app, fake):
     fake.usage[f"agent:{A}"] = 400
     r = app.post(f"{API}/agent/turn", json={"request_id": str(uuid.uuid4()), "start": True}, headers=hdr())
     assert r.status_code == 429
+
+
+def test_a_shared_surname_alone_is_asked_about_and_an_open_item_stays_certain(app, fake):
+    levi, moshe = customer(app, "דנה לוי", "050-2222222"), customer(app, "משה לוי", "050-3333333")
+    t = Talk(app)
+    script(app).add([call("propose_update_customer", customer_id=moshe["id"], address="התאנה 2")])
+    r = t.send("תעדכן ללוי את הכתובת, התאנה 2")
+    assert "משה לוי" in r["say"] and "דנה לוי" in r["say"] and not r["items"]
+    w = job(app, levi)
+    script(app).add([call("propose_record_note", work_order_id=w["id"], text="להביא אטם")])
+    assert t.send("אצל דנה לוי תרשום להביא אטם")["items"]
+    fresh = Talk(app)  # a new conversation: the open item still says who
+    script(app).add([call("propose_record_note", work_order_id=w["id"], text="להביא שני אטמים")])
+    assert "שני אטמים" in json.dumps(fresh.send("בעצם שני אטמים")["cards"], ensure_ascii=False)
+
+
+def test_numbers_and_days_as_people_say_them(app):
+    from app.services.agent.spoken import Said
+    now = datetime.now(timezone.utc)
+    s = Said(["בועז מהשיטה 11, 052-6262626"], now)
+    assert s.phone("052-6262626") == "052-6262626"
+    at, question = Said(["למחר בחמש אחרי הצהריים"], now).when(tomorrow(17))
+    assert question is None and to_local(datetime.fromisoformat(at)).hour == 17

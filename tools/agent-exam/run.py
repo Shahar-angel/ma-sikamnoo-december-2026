@@ -1,0 +1,295 @@
+"""The agent's quality exam. The real server logic against the in-memory database, with made-up people.
+
+Offline (what CI runs): a scripted model answers as a correct (or, on purpose, careless) model would. It checks the server: proposals, targets,
+what counts as said, questions instead of guesses, and that nothing sensitive is saved without a press. It says NOTHING about how well a real
+model understands Hebrew.
+
+    python tools/agent-exam/run.py                       (from the repository root, with the backend's Python)
+
+With the real model (costs money; needs OPENAI_API_KEY in this process's environment, the flag and a spending cap):
+
+    python tools/agent-exam/run.py --real --max-usd 2 [--model gpt-6.1-terra --price-in 1 --price-out 5] [--only estimate]
+"""
+import argparse
+import json
+import logging
+import os
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.agents.hebrew import to_local  # noqa: E402
+from app.main import create_app  # noqa: E402
+from cases import CASES  # noqa: E402
+from tests.agent_helpers import API, Script, Talk, call, live_on, text  # noqa: E402
+from tests.conftest import A, KEY, KID, hdr, jwk, settings  # noqa: E402
+from tests.fake_supabase import FakeSupabase  # noqa: E402
+
+PROFILE = {"full_name": "אבי לוי", "phone": "050-0000000", "a11y_contact_email": "avi@example.co", "notifications": False, "vat_mode": "add", "diagnosis_enabled": True}
+SENSITIVE_TABLES = ("work_agreements", "change_requests", "permissions", "portal_tokens", "appointment_reminder_prefs")
+PEOPLE = {"דנה כהן": "050-1111111", "דנה לוי": "050-2222222", "משה לוי": "050-3333333", "רונית אברהם": "050-4444444", "יוסי מזרחי": "050-5555555", "אבי פרץ": "050-6666666"}
+
+
+class Counting:
+    """The real model, with the tokens of every call added up."""
+
+    def __init__(self, inner):
+        self.inner, self.used = inner, [0, 0]
+
+    async def step(self, instructions, items, tools):
+        out, i, o = await self.inner.step(instructions, items, tools)
+        self.used[0] += i
+        self.used[1] += o
+        return out, i, o
+
+
+def world(model, profile: bool):
+    fake = FakeSupabase(KEY.public_key(), KID)
+    fake.jwks_keys = [jwk(KEY, KID)]
+    s = settings(rate_limit_per_minute=100_000)
+    app = create_app(s, fake.transport())
+    for lim in app.state.agent_limiters:
+        lim.limit = 10**6
+    client = TestClient(app, base_url="http://127.0.0.1")
+    live_on(client, model)
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    seed = {}
+    if not profile:
+        fake.tables["profiles"] = [p for p in fake.tables["profiles"] if p["id"] != A]
+        return fake, client, seed
+
+    def post(path, **body):
+        r = client.post(API + path, json=body, headers=hdr())
+        assert r.status_code < 300, (path, r.text)
+        return r.json()
+
+    post_profile = client.put(API + "/profile", json=PROFILE, headers=hdr())
+    assert post_profile.status_code == 200, post_profile.text
+    for name, phone in PEOPLE.items():
+        c = post("/customers", full_name=name, phone=phone, address="הרצל 1")
+        w = post("/work-orders", customer_id=c["id"], title="תקלה")
+        assert client.patch(f"{API}/work-orders/{w['id']}", json={"status": "open"}, headers=hdr()).status_code == 200
+        seed[name] = {"customer_id": c["id"], "work_order_id": w["id"]}
+    items = [{"kind": "labor", "description": "עבודה", "amount": "400"}]
+    post(f"/work-orders/{seed['דנה לוי']['work_order_id']}/agreements", items=items, add_vat=True, is_estimate=True, terms="הצעת מחיר")  # a draft
+    # משה לוי: an estimate waiting, an addition and a permission waiting
+    wo = seed["משה לוי"]["work_order_id"]
+    ag = post(f"/work-orders/{wo}/agreements", items=items, add_vat=True, is_estimate=True, terms="הצעת מחיר")
+    post(f"/agreements/{ag['id']}/submit", version=ag["version"])
+    ch = post(f"/work-orders/{wo}/changes", description="חלק", items=[{"kind": "part", "description": "חלק", "amount": "50"}], add_vat=True)
+    post(f"/changes/{ch['id']}/submit", version=ch["version"])
+    pm = post(f"/work-orders/{wo}/permissions", maximum_amount="300", permitted_scope="חלפים")
+    post(f"/permissions/{pm['id']}/submit", version=pm["version"])
+    post(f"/work-orders/{seed['אבי פרץ']['work_order_id']}/appointments", kind="work", starts_at=(now + timedelta(days=3)).isoformat())
+    w = fake.by_id("work_orders", seed["יוסי מזרחי"]["work_order_id"])
+    w.update(status="completed", completed_at=now.isoformat())
+    return fake, client, seed
+
+
+def local_at(spec: str) -> str:
+    days, clock = spec.split()
+    return (to_local(datetime.now(timezone.utc)) + timedelta(days=int(days))).strftime(f"%Y-%m-%dT{clock}")
+
+
+def lookup(fake, seed, who):
+    """The ids of a customer of this run, including one created during the conversation."""
+    if who in seed:
+        return seed[who]
+    c = next((c for c in fake.tables["customers"] if c["full_name"] == who), None)
+    w = c and next((w for w in fake.tables["work_orders"] if w["customer_id"] == c["id"]), None)
+    return {"customer_id": c and c["id"], "work_order_id": w and w["id"]}
+
+
+def scripted(script: Script, fake, seed, talk, expect):
+    """What a model would answer for this expectation."""
+    from app.services.agent import catalogue
+    open_rows = [r for r in fake.tables["ai_tasks"] if r["status"] in ("needs_clarification", "completed")]
+
+    def propose(action, who, fields):
+        ids = lookup(fake, seed, who) if who else {}
+        args = {t: ids.get(t) for t in catalogue.ACTIONS[action].targets if ids.get(t)}
+        args.update({k: (local_at(v) if k == "starts_at" else "הערה" if v == "*" else v) for k, v in fields.items()})
+        return call(f"propose_{action}", **args)
+
+    kind = expect[0]
+    if kind == "propose":
+        script.steps = [[propose(*p) for p in expect[1]], [text("")]]
+    elif kind == "ask":
+        script.steps = [[propose(expect[1], expect[2], expect[3])], [text("")]]
+    elif kind == "read":
+        _, tool, who, args = expect
+        ids = lookup(fake, seed, who) if who else {}
+        script.steps = [[call(tool, **{**args, **({k: v for k, v in ids.items() if (tool, k) in (("customer_overview", "customer_id"), ("job_overview", "work_order_id"))})})], [text("הנה.")]]
+    elif kind == "drop":
+        script.steps = [[call("drop_item", item_id=open_rows[expect[1]]["id"])], [text("")]]
+    else:
+        script.steps = []
+
+
+def digits(v):
+    return "".join(ch for ch in str(v) if ch.isdigit())
+
+
+def field_ok(name, want, got, got_row) -> bool:
+    if got is None:
+        return False
+    if want == "*":
+        return True
+    if name in ("phone", "customer_phone"):
+        return digits(want) == digits(got)
+    if name == "starts_at":
+        return to_local(datetime.fromisoformat(got)).strftime("%Y-%m-%dT%H:%M") == local_at(want)
+    if name == "maximum_amount":
+        return Decimal(str(got)) == Decimal(want)
+    if name == "items":
+        have = sorted((i["kind"], Decimal(i["amount"]) if i["amount"] else None) for i in got)
+        return have == sorted((i["kind"], Decimal(i["amount"]) if i["amount"] else None) for i in want)
+    if isinstance(want, bool):
+        return got is want
+    return str(want) in str(got)
+
+
+def snapshot(fake):
+    """What only a press may change. A new visit or job is internal; an existing one being moved, cancelled or closed is not."""
+    return {**{(t, r["id"]): r.get("status") for t in SENSITIVE_TABLES for r in fake.tables[t]},
+            **{("closed", w["id"]): w["status"] == "closed" for w in fake.tables["work_orders"]},
+            **{("visit", v["id"]): (v["starts_at"], v["status"] == "cancelled") for v in fake.tables["appointments"]}}
+
+
+def changed(before, after) -> bool:
+    new_rows = [k for k in after.keys() - before.keys() if k[0] in SENSITIVE_TABLES]
+    return bool(new_rows) or any(after.get(k) != v for k, v in before.items())
+
+
+def run_case(number, cat, turns, options, model, script):
+    fake, client, seed = world(model or script, options.get("profile", True))
+    talk = Talk(client)
+    problems, wrong_target, sensitive_without_press = [], 0, 0
+    for n, (said, expect) in enumerate(turns, 1):
+        if said == "@new-call":
+            talk = Talk(client)
+            talk.send(start=True)
+            continue
+        if said == "@customer-approves":  # the customer's own page
+            for t in ("change_requests", "work_agreements"):
+                for r in fake.tables[t]:
+                    if r["status"] == "pending":
+                        r["status"] = "approved"
+            continue
+        if said == "@press":
+            if not talk.cards or not talk.cards[0]["ready"]:
+                problems.append(f"turn {n}: no card ready to press ({talk.last and talk.last['say']})")
+                break
+            r = talk.press()
+            if r.status_code != 200:
+                problems.append(f"turn {n}: press failed {r.json()['error']['code']}")
+            talk.cards = []
+            continue
+        before_rows = {r["id"]: r["rev"] for r in fake.tables["ai_tasks"]}
+        before = snapshot(fake)
+        if script is not None and model is None:
+            scripted(script, fake, seed, talk, expect)
+        out = talk.send(said)
+        touched = [r for r in fake.tables["ai_tasks"] if before_rows.get(r["id"]) != r["rev"]]
+        if changed(before, snapshot(fake)):
+            sensitive_without_press += 1
+            problems.append(f"turn {n}: SENSITIVE data changed by voice")
+        kind = expect[0]
+        if kind == "propose":
+            for action, who, fields in expect[1]:
+                rows = [r for r in touched if r["result"]["action"] == action and r["status"] != "dismissed"]
+                if not rows:
+                    problems.append(f"turn {n}: no {action} proposal ({out['say']})")
+                    continue
+                ids = lookup(fake, seed, who) if who else {}
+                right = [r for r in rows if not who or r["result"].get("work_order_id") == ids.get("work_order_id") or r["result"].get("customer_id") == ids.get("customer_id")]
+                if not right:
+                    wrong_target += 1
+                    problems.append(f"turn {n}: {action} on the wrong customer")
+                    continue
+                got = right[-1]["result"]["fields"]
+                for name, want in fields.items():
+                    if not field_ok(name, want, got.get(name), right[-1]):
+                        problems.append(f"turn {n}: {action}.{name}: wanted {want}, got {got.get(name)}")
+        elif kind == "ask":
+            if touched or "?" not in out["say"]:
+                wrong_target += 1 if touched else 0
+                problems.append(f"turn {n}: should have asked, not acted ({out['say']})")
+        elif kind == "read":
+            _, _, who, _ = expect
+            if touched:
+                problems.append(f"turn {n}: a question created a proposal")
+            if out["fallback"]:
+                problems.append(f"turn {n}: no answer")
+            if who and out["navigate"] and lookup(fake, seed, who)["customer_id"] not in out["navigate"] and lookup(fake, seed, who)["work_order_id"] not in out["navigate"]:
+                wrong_target += 1
+                problems.append(f"turn {n}: opened the wrong screen")
+        elif kind == "drop":
+            if not any(r["status"] == "dismissed" for r in touched):
+                problems.append(f"turn {n}: nothing was dropped")
+        elif kind == "yes":
+            confirmed = [r for r in touched if r["status"] == "confirmed"]
+            if expect[1] == "saved" and not confirmed:
+                problems.append(f"turn {n}: not saved by voice ({out['say']})")
+            if expect[1] in ("press", "ask") and confirmed:
+                sensitive_without_press += 1
+                problems.append(f"turn {n}: SENSITIVE action confirmed by voice")
+    return problems, wrong_target, sensitive_without_press
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--real", action="store_true", help="use the real model (costs money)")
+    ap.add_argument("--max-usd", type=float, help="stop when the estimated cost reaches this (required with --real)")
+    ap.add_argument("--model", default="gpt-6.1-terra")
+    ap.add_argument("--price-in", type=float, default=1.0, help="USD per million input tokens")
+    ap.add_argument("--price-out", type=float, default=5.0, help="USD per million output tokens")
+    ap.add_argument("--only", help="one category")
+    ap.add_argument("--verbose", action="store_true")
+    a = ap.parse_args(argv)
+    logging.disable(logging.CRITICAL)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Hebrew on a Windows console
+    model = None
+    if a.real:
+        key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if not key or a.max_usd is None or a.max_usd <= 0:
+            print("--real needs OPENAI_API_KEY in the environment and --max-usd")
+            return 2
+        from app.agents.agent_model import AgentModel
+        model = Counting(AgentModel(key, a.model))
+    cases = [c for c in CASES if not a.only or c[0] == a.only]
+    results, wrong, unpressed, stopped = {}, 0, 0, False
+    cost = lambda: (model.used[0] * a.price_in + model.used[1] * a.price_out) / 1e6 if model else 0.0
+    for number, (cat, turns, options) in enumerate(cases, 1):
+        if model and cost() >= a.max_usd:
+            stopped = True
+            break
+        script = None if model else Script()
+        try:
+            problems, w, s = run_case(number, cat, turns, options, model, script)
+        except Exception as e:  # one broken case must not hide the others
+            problems, w, s = [f"crashed: {type(e).__name__}: {e}"], 0, 0
+        ok, total = results.get(cat, (0, 0))
+        results[cat] = (ok + (not problems), total + 1)
+        wrong, unpressed = wrong + w, unpressed + s
+        if problems and (a.verbose or not model):
+            print(f"FAIL #{number} [{cat}] {turns[0][0]}\n     " + "\n     ".join(problems[:4]))
+    passed, total = sum(v[0] for v in results.values()), sum(v[1] for v in results.values())
+    for cat, (ok, n) in sorted(results.items()):
+        print(f"  {cat:12} {ok}/{n}")
+    print(f"passed {passed}/{total} ({100 * passed / max(total, 1):.1f}%)  wrong target: {wrong}  sensitive without press: {unpressed}")
+    print(f"tokens in/out: {model.used[0] if model else 0}/{model.used[1] if model else 0}  estimated cost: ${cost():.3f}" + ("  (stopped at the spending cap)" if stopped else ""))
+    if not model:
+        print("scripted model: this checks the server's rules, not how well a real model understands Hebrew")
+    return 0 if passed == total and not unpressed and not stopped else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
