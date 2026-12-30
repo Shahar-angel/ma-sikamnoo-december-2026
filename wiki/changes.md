@@ -1660,3 +1660,7 @@
 - עודכן: ` wiki/database.md `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2026-12-30 11:55] feature/messaging
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

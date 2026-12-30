@@ -36,7 +36,8 @@ async function step(name, fn, limit = 90) {
   if (name.startsWith('seed:')) seeded = true; else if (process.env.ONLY && seeded && !new RegExp(process.env.ONLY).test(name)) return;
   const t0 = Date.now();
   try { await Promise.race([fn(), new Promise((_, no) => setTimeout(() => no(new Error('step timed out after ' + limit + 's')), limit * 1000))]); console.log(`ok   [${((Date.now() - t0) / 1000).toFixed(1)}s] ` + name); } catch (e) { failures.push(name); console.log('FAIL ' + name + '\n       ' + String(e.message).split('\n')[0]);
-    if (process.env.E2E_DEBUG) console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
+    console.log('       ' + (/e2e\.mjs:\d+:\d+/.exec(e.stack || '') || ['no line'])[0]); // where it stopped, and what the page showed (made-up data only)
+    console.log('       at ' + await page.evaluate(() => JSON.stringify({ url: location.pathname + location.search, status: document.querySelector('#status')?.textContent, alert: document.querySelector('#alert')?.textContent, dlg: document.querySelector('dialog')?.textContent.slice(0, 200), content: document.querySelector('#content')?.textContent.slice(0, 200) })).catch(() => '?')); }
 }
 const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); };
 const has = (s, sub, what) => { if (!String(s).includes(sub)) throw new Error(`${what}: ${JSON.stringify(s)} lacks ${JSON.stringify(sub)}`); };
@@ -504,13 +505,13 @@ await step('opening card: re-record ONE field (phone words -> digits, price word
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'הוספת פריט').click()); // the sentence had no item
   for (const l of ['שם הלקוח', 'טלפון', 'כתובת', 'הבעיה', 'הערה פנימית', 'תיאור פריט 1', 'מחיר פריט 1']) await page.waitForSelector(mic(l));
   await page.evaluate(() => { window.__say = 'אפס חמש שתיים אחד שתיים שלוש ארבע חמש שש שבע'; }); await page.click(mic('טלפון'));
-  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 });
-  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 }); eq((await active()).id, 'f-phone', 'focus back on the field');
-  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-phone').value === '052-1234567', { timeout: 5000 * SLOW });
+  await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.includes('הוקלט: 052-1234567'), { timeout: 5000 * SLOW }); eq((await active()).id, 'f-phone', 'focus back on the field');
+  await page.evaluate(() => { window.__say = 'ניאגרה'; }); await page.click(mic('תיאור פריט 1')); await page.waitForFunction(() => document.querySelector('#f-i0-desc').value === 'ניאגרה', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = 'מאה וחמישים'; }); await page.click(mic('מחיר פריט 1'));
-  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#f-i0-amt').value === '150', { timeout: 5000 * SLOW });
   await page.evaluate(() => { window.__say = '<b>דן</b> כהן'; }); await page.click(mic('שם הלקוח'));
-  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 }); await waitText('.mic-state', 'נקלט');
+  await page.waitForFunction(() => document.querySelector('#f-name').value === '<b>דן</b> כהן', { timeout: 5000 * SLOW }); await waitText('.mic-state', 'נקלט');
   eq(await page.$eval('#f-addr', (n) => n.value), before, 'other fields untouched'); eq(await page.$eval('#f-title', (n) => n.value), title0, 'title untouched');
   await type('#f-name', 'דנה כהן'); await type('#f-note', 'לא לשכוח מברגה'); await nav(() => page.click('#yes'));
   has(await text('#content'), 'הערה פנימית', 'note row'); has(await text('#content'), 'לא לשכוח מברגה', 'note text');
