@@ -84,7 +84,7 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
         raise NOT_FOUND
     jobs = await sb.select_all("work_orders", {"customer_id": eq(customer_id), "order": "created_at.desc,id.desc"})
     cur = next((j for j in jobs if j["status"] != WorkOrderStatus.closed), None)
-    out = {"customer": {k: cust[0][k] for k in ("full_name", "phone", "address")}, "current_work": None,
+    out = {"customer": {k: cust[0][k] for k in ("full_name", "phone", "email", "address")}, "current_work": None,
            "previous_count": len(jobs) - (cur is not None)}
     if cur is None:
         return out
@@ -132,7 +132,7 @@ async def customer_history(customer_id: UUID, request: Request, start: datetime 
     cust = await sb.select("customers", {"id": eq(customer_id)})
     if not cust:
         raise NOT_FOUND
-    out = {"customer": {k: cust[0][k] for k in ("full_name", "phone", "address")}, **await history(sb, customer_id, start, end, limit, offset)}
+    out = {"customer": {k: cust[0][k] for k in ("full_name", "phone", "email", "address")}, **await history(sb, customer_id, start, end, limit, offset)}
     # audit.record never raises (project convention): if its write fails, the view is returned and the failure is logged without details
     await audit.record(request.app.state.sb, user.id, None, "professional", "customer_history_viewed",
                        {"customer_id": str(customer_id), "from": start and start.isoformat(), "to": end and end.isoformat()})

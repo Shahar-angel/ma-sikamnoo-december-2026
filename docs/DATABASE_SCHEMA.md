@@ -106,6 +106,12 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; הפונקציות `security definer` ל-`service_role` בלבד.
 
+## אימייל פגישה (migration `20261230110000_appointment_mail`, לא הוחלה)
+
+- `reminders.kind` כולל גם `invite` (אימייל ללקוח בלבד). הטריגר `appointment_invite` מוסיף שורה כשפגישה עוברת ל-`confirmed`.
+- `reminder_calendar(p_id)`: `security definer`, ל-`service_role` בלבד; פרטי הפגישה של שורת אימייל ללקוח שנתפסה (`sending`) בגרסה הנוכחית.
+- כתובת הלקוח היא `customers.email` הקיימת (RLS לפי בעלים, נמחקת באנונימיזציה).
+
 ## Google Calendar (P4b סבב 4, migration `20261201090000_google_calendar`)
 
 | | |

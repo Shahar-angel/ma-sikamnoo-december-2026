@@ -4,6 +4,7 @@ import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
 import { boot, APPT_KIND, APPT_STATUS, bdi, dayStart, fmtDT, guard, ilDate, ilInstant, newWindow, q } from "./ui.js";
+import { connectButton, reconnectBox } from "./gcal.js";
 import { requestedBox } from "./reqtime.js";
 import { waUrl } from "./visit.js";
 
@@ -99,7 +100,7 @@ function cancelSheet(a, opener) {
   no.focus();
 }
 
-const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני", response: "תשובת הלקוח", changed: "שינוי מועד", cancelled: "ביטול" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
+const R_KIND = { day_before: "יום לפני", hours_before: "שעות לפני", response: "תשובת הלקוח", invite: "זימון ליומן", changed: "שינוי מועד", cancelled: "ביטול" }, R_WHO = { customer: "ללקוח", professional: "אליכם" };
 const R_STATUS = { pending: "ממתינה", sending: "בשליחה", sent: "נשלחה", failed: "נכשלה", unknown: "לא ידוע אם נשלחה", cancelled: "בוטלה", skipped: "דולגה" };
 const R_CH = { sms: "מסרון", email: "אימייל" };
 const R_SKIP = { blocked: "אי אפשר לשלוח ללקוח הזה הודעות", stale: "הפגישה השתנתה", channel_off: "ערוץ כבוי", not_allowed: "מצב בדיקה, הנמען לא ברשימה", no_destination: "אין טלפון או אימייל", push_delivered: "קיבלתם התראה", phone_unverified: "מסרון אליכם עוד לא פעיל, הטלפון לא אומת", cap_appointment: "מכסת ההודעות לפגישה מלאה", cap_destination: "המכסה היומית לנמען מלאה", cap_owner: "המכסה היומית שלכם מלאה", cap_global: "המכסה היומית מלאה" };
@@ -124,23 +125,14 @@ async function remindersSheet(a, opener) {
 function calendarCard(s) {
   const card = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h" }, el("h2", { id: "gcal-h" }, "יומן Google"));
   if (!s.configured) card.append(el("p", {}, "החיבור ליומן Google עוד לא מוגדר. כשיוגדר, הפגישות יישמרו ביומן שלכם."));
-  else if (!s.connected) {
-    const b = el("button", { type: "button", class: "btn secondary block" }, "חיבור ליומן Google");
-    b.addEventListener("click", async () => {
-      b.setAttribute("aria-disabled", "true");
-      try {
-        const { auth_url } = await post("/calendar/google/start");
-        if (!/^https:\/\/accounts\.google\.com\//.test(auth_url)) throw new Error("כתובת החיבור אינה תקינה");
-        location.assign(auth_url);
-      } catch (e) { b.removeAttribute("aria-disabled"); if (e.status !== 401) announce(e.message, { error: true }); }
-    });
-    card.append(el("p", {}, "לא מחובר. הפגישות המאושרות יישמרו ביומן אחרי החיבור."), b);
-  } else {
+  else if (!s.connected) card.append(el("p", {}, "לא מחובר. הפגישות המאושרות יישמרו ביומן אחרי החיבור."), connectButton());
+  else {
     const b = el("button", { type: "button", class: "btn secondary block" }, "ניתוק היומן");
     b.addEventListener("click", async () => {
       try { await api("/calendar/google", { method: "DELETE" }); await changed("✓ היומן נותק. מה ששמרנו ביומן נשאר שם."); } catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
     });
-    card.append(el("p", {}, "✓ מחובר ליומן Google", s.last_error ? ". הייתה תקלה בסנכרון האחרון." : "."), b);
+    if (s.status === "needs_reconnect") card.append(...reconnectBox(), b);
+    else card.append(el("p", {}, "✓ מחובר ליומן Google", s.last_error ? ". הייתה תקלה בסנכרון האחרון." : "."), b);
   }
   return card;
 }

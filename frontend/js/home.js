@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
 import { notifyCard } from "./notify.js";
+import { reconnectBox } from "./gcal.js";
 import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
 
 if (boot("home")) guard($("#content"), load);
@@ -29,8 +30,11 @@ async function load() {
     !today.length && later ? el("p", { class: "mut", id: "today-next" }, "הביקור הבא: ", bdi(fmtDT(later.starts_at)), `, ${later.customer_name || "לקוח"}`) : null,
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
   const news = newsBox();
-  $("#content").replaceChildren(slot, news.node, todayCard); // the mic first, then what is new (only when there is something), then the quiet "today" box
-  const away = (h) => { todayCard.hidden = h; news.setAway(h); if (talkRow) talkRow.hidden = h; };
+  const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
+  $("#content").replaceChildren(slot, cal, news.node, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  let broken = false;
+  api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
+  const away = (h) => { todayCard.hidden = h; news.setAway(h); cal.hidden = h || !broken; if (talkRow) talkRow.hidden = h; };
   const mount = () => mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
   const talkRow = window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia ? liveEntry(slot, away, mount) : null;
   mount();

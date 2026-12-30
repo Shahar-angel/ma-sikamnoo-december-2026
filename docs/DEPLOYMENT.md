@@ -138,6 +138,7 @@
 | משתנה (שירות reminders בלבד) | סוד | הערה |
 |---|---|---|
 | `MESSAGING` | לא | `live`. ריק: הדמיה. בשירות app להשאיר ריק |
+| `CUSTOMER_EMAIL` | לא | **בשירות app**: `on` יחד עם `MESSAGING=live` בתזכורות. ריק: כבוי |
 | `MESSAGING_ALLOWLIST` | פרטי | טלפונים ואימיילים מופרדים בפסיק, לניסוי |
 | `MESSAGING_OPEN` | לא | `true` רק אחרי ניסוי ואישור משפטי |
 | `TEXTME_USERNAME`, `TEXTME_TOKEN`, `TEXTME_SOURCE` | **TOKEN** | שלושתם או אף אחד. `SOURCE` = שולח מאומת, עד 11 ספרות או אותיות באנגלית |
@@ -157,7 +158,11 @@
 
 ### Google Calendar
 
-הגדרות: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `GOOGLE_REDIRECT_URI` (דף בפרונטאנד, https; http רק ל-localhost), `TOKEN_ENCRYPTION_KEY` (סודי, מפתח Fernet; כמה מופרדים בפסיק לסבב). כולן ריקות: התכונה כבויה. חלקיות: ההפעלה נעצרת. ב-Google Cloud: להפעיל Calendar API, לקוח מסוג Web application, הרשאה אחת `https://www.googleapis.com/auth/calendar.app.created`, מצב Testing עם משתמשי ניסיון (אסימון פג אחרי 7 ימים) עד אימות. `run_calendar.py` כמשימה מתוזמנת; ריצה עד 4 דקות.
+הגדרות: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (סודי), `GOOGLE_REDIRECT_URI` (דף בפרונטאנד, https; http רק ל-localhost), `TOKEN_ENCRYPTION_KEY` (סודי, מפתח Fernet; כמה מופרדים בפסיק לסבב). כולן ריקות: התכונה כבויה. חלקיות: ההפעלה נעצרת. ב-Google Cloud: להפעיל Calendar API, לקוח מסוג Web application, הרשאה אחת `https://www.googleapis.com/auth/calendar.app.created`, מצב Testing עם משתמשי ניסיון (אסימון פג אחרי 7 ימים) עד אימות. `run_calendar.py` כמשימה מתוזמנת; ריצה עד 4 דקות. צעדי הקונסול, טקסטים ואימות: [GOOGLE_VERIFICATION.md](GOOGLE_VERIFICATION.md).
+
+### אימייל פגישה ללקוח (30.12.2026)
+
+נשלח מהמשימה `run_reminders.py`, בשער הרגיל, כש-`MESSAGING=live` ו-Resend מוגדר. **`CUSTOMER_EMAIL`** (בשירות app, לא סודי; ריק = כבוי, `on` = פעיל, כל ערך אחר עוצר את ההפעלה): רק כשהוא `on` המסכים מבקשים אימייל מלקוח והשרת מקבל אותו מהפורטל. מדליקים אותו יחד עם `MESSAGING=live` במשימת התזכורות, ולא לפני כן. דורש את המיגרציה `20261230110000_appointment_mail.sql` **לפני** פריסת הקוד (הקוד קורא לפונקציה `reminder_calendar`). קובץ היומן הוא צירוף (`METHOD:PUBLISH`) ולא זימון עם אישור או דחייה, כי תשובת הלקוח הייתה נשלחת לכתובת שולח שלא נקראת. לפני פתיחה לכולם: לבדוק ברשימה המותרת איך הקובץ נפתח ב-Gmail, ב-Apple Mail וב-Outlook, כולל עדכון וביטול.
 
 ### P4b – מתוכנן
 

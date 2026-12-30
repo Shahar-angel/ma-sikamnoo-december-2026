@@ -33,3 +33,7 @@
 ## 30.12.2026 (לא הוחל) – הודעות אמיתיות
 
 `20261230100000_messaging.sql`, תוספתית: `message_optouts`, `unsubscribe_tokens` (RLS, בלי הרשאות), `message_gate`, `unsubscribe`, `response_pushed`, `message_housekeeping`, `message_key_check` עם הטבלה `message_key` (ל-`service_role` בלבד), `finish_reminder` שמקבלת `skipped` ו-`defer`, ו-`anonymise_customer` שמבטלת הודעות בתור. בדיקות מסד: 114/114.
+
+## 30.12.2026 (לא הוחל) – אימייל פגישה
+
+`20261230110000_appointment_mail.sql`, תוספתית: סוג תזכורת `invite`, טריגר `appointment_invite`, פונקציה `reminder_calendar` (service_role בלבד). כתובת הלקוח היא `customers.email` הקיימת. בדיקות מסד: תור לאישור בלבד, גישה זרה נדחית, בלי כתובת לא נשלח, אנונימיזציה. ראו [[security]], [[log]].

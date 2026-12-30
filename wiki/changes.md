@@ -1644,6 +1644,43 @@
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
 
+## [2026-12-30 14:19] feature/calendar-mail
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/services/messaging.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/providers.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_appointment_mail.py `
+- עודכן: ` backend/tests/test_calendar.py `
+- עודכן: ` backend/tests/test_customers.py `
+- עודכן: ` backend/tests/test_history.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- נוסף: ` docs/GOOGLE_VERIFICATION.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- נוסף: ` frontend/js/gcal.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20261230110000_appointment_mail.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
 ## [2026-12-30 11:37] feature/messaging
 - עודכן: ` backend/app/core/config.py `
 - עודכן: ` backend/app/services/providers.py `
@@ -1665,8 +1702,76 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
 
+## [2026-12-30 15:41] feature/calendar-mail
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/providers.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/run_reminders.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_appointment_mail.py `
+- עודכן: ` backend/tests/test_providers.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/GOOGLE_VERIFICATION.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/pages/about.html `
+- עודכן: ` frontend/pages/login.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` supabase/migrations/20261230100000_messaging.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/database.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
 ## [2026-12-30 15:02] feature/voice-agent
 - עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` backend/.env.example `
+- נוסף: ` backend/app/api/live.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- נוסף: ` backend/app/services/live.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- נוסף: ` backend/tests/test_live.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/PHASES.md `
+- עודכן: ` docs/PRD.md `
+- נוסף: ` docs/VOICE_TRIAL.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/api.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/live.js `
+- עודכן: ` frontend/js/openform.js `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `
+
+## [2026-12-30 15:29] docs/status-30-12-pm
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/log.md `
+
+## [2026-12-30 15:44] feature/calendar-mail
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` README.md `
 - עודכן: ` backend/.env.example `
 - נוסף: ` backend/app/api/live.py `
 - עודכן: ` backend/app/core/config.py `
