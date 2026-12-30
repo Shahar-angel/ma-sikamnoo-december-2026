@@ -542,7 +542,9 @@ await step('opening a NEW customer with a free visit; the draft is typed, the ph
   const c0 = await count('customers'), a0 = await count('appointments');
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await nav(() => page.click('#yes'));
   await page.click('#who99'); await page.waitForSelector('#new-fields:not([hidden])'); eq(await page.$eval('#c-name', (n) => n.value), 'יעל ברק', 'prefilled');
-  await type('#c-phone', '053-555-1212'); await type('#c-addr', 'הגפן 7, חיפה'); await page.click('#go1'); await page.waitForSelector('#go2');
+  await type('#c-phone', '053-555-1212'); await type('#c-addr', 'הגפן 7, חיפה');
+  await type('#c-mail', 'bad-address'); await page.click('#go1'); has(await text('#c-mail-err'), 'אינה תקינה', 'e-mail checked'); eq((await active()).id, 'c-mail', 'focus on the e-mail'); await type('#c-mail', 'yael@example.test'); // optional
+  await page.click('#go1'); await page.waitForSelector('#go2');
   // G-25: back from step 2 keeps what was typed and the chosen option
   await page.goBack(); await page.waitForSelector('#go1'); eq(await page.$eval('#c-phone', (n) => n.value), '053-555-1212', 'back keeps the phone'); eq(await page.$eval('#c-addr', (n) => n.value), 'הגפן 7, חיפה', 'back keeps the address'); eq(await page.$eval('#who99', (n) => n.checked), true, 'back keeps the choice');
   await page.click('#go1'); await page.waitForSelector('#go2');
@@ -550,6 +552,7 @@ await step('opening a NEW customer with a free visit; the draft is typed, the ph
   eq(await count('customers'), c0 + 1, 'new customer'); eq(await count('appointments'), a0 + 1, 'free visit saved');
   const wo = new URL(await page.$eval('a.btn.primary', (n) => n.href)).searchParams.get('id'); const ap = (await apiGet(`/work-orders/${wo}/appointments`)).items[0];
   eq(ap.fee_total, null, 'free: no fee');
+  eq((await apiGet(`/customers?${new URLSearchParams({ q: 'יעל ברק' })}`)).items.length, 1, 'found');
 });
 
 await step('opening: offline on the last button keeps the screen; the second try saves once (no duplicates)', async () => {
@@ -1582,6 +1585,41 @@ await step('final fixes: mobile scroll at 320 and 390 with long lists and a long
 // ---------- axe on every page and state, at 1280 / 200% / 320 ----------
 const results = [];
 const A = async (target, state) => { results.push(...await check(page, base + target, state && { name: state[0], code: state[1] })); await page.setViewport(PHONE); };
+await step('calendar and e-mail: the customer card and the portal take an optional address; a broken Google connection shows one reconnect button (keyboard, 320px, axe)', async () => {
+  const c = (await apiPost('/customers', { full_name: 'אורי מייל', phone: '050-000-7777', address: 'הדקל 3, חיפה' })).body;
+  const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז' })).body;
+  await page.evaluate(async (id) => { const s = JSON.parse(sessionStorage['ms.session']); await fetch('/api/v1/work-orders/' + id, { method: 'PATCH', headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: '{"status":"open"}' }); }, w.id);
+  await apiPost(`/work-orders/${w.id}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 17) + '00Z' });
+  const tok = (await apiPost(`/work-orders/${w.id}/portal-link`, {})).body.url.split('#')[1];
+  const narrow = async (what) => { await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); const o = await overflow(); if (o.h > 0) throw new Error(`${what}: 320 horizontal overflow ${o.h}`); await page.setViewport(PHONE); };
+  // the customer card: a link that opens a sheet, keyboard only
+  const mailSheet = async () => { await page.waitForSelector('#cust-mail-open'); await page.focus('#cust-mail-open'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open] #cust-mail'); };
+  await go(`/pages/customer.html?id=${c.id}`); await mailSheet(); await page.focus('#cust-mail'); await page.keyboard.type('no-at'); await page.keyboard.press('Enter');
+  has(await text('#cust-mail-err'), 'אינה תקינה', 'checked'); eq((await apiGet(`/customers/${c.id}`)).email, null, 'nothing saved'); await narrow('card');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq((await active()).id, 'cust-mail-open', 'focus returns to the opener');
+  // the portal: asked only while there is no address, with its purpose and the privacy link
+  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('[id^=ok-]');
+  has(await text('[id^=m-][id$=-hint]'), 'לשליחת הפגישה ליומן', 'purpose'); eq(await page.$$eval('[id^=m-] a[href="/pages/privacy.html"]', (n) => n.length), 1, 'privacy link'); await narrow('portal');
+  await page.type('input[name=email]', 'ori@'); await page.click('[id^=ok-]'); has(await text('[id^=m-][id$=-err]'), 'אינה תקינה', 'bad address'); eq((await active()).tag, 'INPUT', 'focus on the field');
+  await page.goto('about:blank'); await A('/pages/portal.html#' + tok, ['portal visit with the e-mail field', 'await new Promise(r=>setTimeout(r,900));']);
+  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('[id^=ok-]'); await page.type('input[name=email]', 'ori@example.test'); await page.focus('[id^=ok-]'); await page.keyboard.press('Enter');
+  await waitText('#status', 'התשובה נשלחה'); eq(await page.$('input[name=email]'), null, 'not asked again');
+  eq((await apiGet(`/customers/${c.id}`)).email, 'ori@example.test', 'saved');
+  await go(`/pages/customer.html?id=${c.id}`); await mailSheet(); eq(await page.$eval('#cust-mail', (n) => n.value), 'ori@example.test', 'shown to the professional');
+  await page.focus('#cust-mail'); await page.keyboard.press('Enter'); await waitText('#status', 'האימייל נשמר'); eq(await page.$('dialog'), null, 'sheet closed');
+  // the connection expired (the server's answer is canned: the offline server has no Google settings)
+  const broken = () => rules.once.set('GET /api/v1/calendar/google', { status: 200, body: { configured: true, connected: true, status: 'needs_reconnect', connected_at: null, last_error: 'invalid_grant' } });
+  for (const p of ['/pages/home.html', '/pages/appointments.html']) {
+    broken(); await go(p); await page.waitForSelector('#gcal-reconnect'); has(await text('#gcal-expired'), 'פג או בוטל', p); eq(await page.$$eval('#gcal-reconnect', (n) => n.length), 1, 'one button'); await narrow(p);
+    rules.once.set('POST /api/v1/calendar/google/start', { status: 503, body: { error: { code: 'calendar_unavailable', message: 'חיבור היומן אינו מוגדר כרגע' } } });
+    await page.focus('#gcal-reconnect'); await page.keyboard.press('Enter'); await waitText('#alert', 'אינו מוגדר');
+    for (let i = 0; i < 3; i++) rules.re.push({ re: /^GET \/api\/v1\/calendar\/google$/, res: { status: 200, body: { configured: true, connected: true, status: 'needs_reconnect', connected_at: null, last_error: null } } }); // one per viewport
+    await A(p, ['calendar connection expired', 'await new Promise(r=>setTimeout(r,900));if(!document.querySelector("#gcal-reconnect"))throw new Error("state not shown");']);
+  }
+  await go('/pages/home.html'); await page.waitForSelector('#today-h'); eq(await page.$('#gcal-reconnect'), null, 'nothing on home when the connection is fine');
+  await go('/pages/privacy.html'); has(await text('#main'), 'Limited Use', 'Google statement'); await narrow('privacy');
+});
+
 await step('e-mail link: an invitation (type=invite) asks for a password, then the account logs in with it', async () => {
   await ctl('adduser', 'invited@example.co|temp-password-1|1|1');
   const tok = await ctl('mint', 'invited@example.co');

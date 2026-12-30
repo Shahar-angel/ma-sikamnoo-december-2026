@@ -11,7 +11,7 @@ from datetime import datetime
 
 from app.agents.hebrew import to_local
 from app.core.errors import AppError
-from app.services import messaging
+from app.services import ics, messaging
 from app.services.wrap import opening
 
 log = logging.getLogger("app")
@@ -81,6 +81,8 @@ def build_text(row: dict) -> str:
             text = f"מועד {kind} עודכן ל-{at}. אם הביקור עדיין ממתין לאישור, אשרו אותו בקישור שכבר קיבלתם."
         elif k == "cancelled":
             text = f"{kind} שנקבע ל-{at} בוטל."
+        elif k == "invite":
+            text = f"{kind} ב-{at} אושר."
         else:
             raise ValueError("kind")
         # the professional's name and phone wrap every customer message;
@@ -125,6 +127,19 @@ def sms_text(row: dict, link: str | None = None) -> str:
     return first + tail
 
 
+_SLASH = re.compile(r"(?<=[0-9])/(?=[0-9])")  # a house number "10/3", which clean() would read as part of a link
+
+
+def calendar_file(row: dict, a: dict) -> str:
+    """The .ics of one customer e-mail: the visit's kind, the business, the place and the time. `row` is the claimed row (names already
+    cleaned), `a` is reminder_calendar's answer. The UID is the appointment's, SEQUENCE rises with its version."""
+    where = _SLASH.sub("\u2044", str(a.get("location") or ""))
+    where = clean(live_name(where), 200).replace("\u2044", "/")
+    return ics.render({"id": a["appointment_id"], "version": a["version"], "updated_at": a["updated_at"], "starts_at": a["starts_at"],
+                       "duration_minutes": a["duration_minutes"], "status": row["appointment_status"], "kind": row["appointment_kind"]},
+                      f"{ics.KIND_LABEL[row['appointment_kind']]} - {clean(row.get('business_name'))}", where or None)
+
+
 async def _deliver(sv, sender, row: dict) -> messaging.Result:
     """The text, then (live only) the gate: channel on, allowed destination, not removed, under the caps. Then the send."""
     live = not getattr(sender, "simulated", False)
@@ -139,10 +154,22 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
         text = sms_text(row, link) if live and channel == "sms" else build_text(row)
     except (KeyError, ValueError):
         return messaging.failed("bad_data")  # nothing was sent
+    calendar = {}  # passed to the sender only when there is a file
     if live:
         dest, why = sender.check(channel, row["destination"])
         if why:
             return why
+        if customer and channel == "email" and row.get("kind") in ("invite", "changed", "cancelled"):
+            try:  # before the gate: a failure here uses up no cap
+                found = await sv.rpc_rows("reminder_calendar", {"p_id": row["id"]})
+                if found:
+                    calendar = {"ics": calendar_file(row, found[0])}
+                elif row["kind"] == "invite":
+                    return messaging.skipped("stale")
+            except AppError:
+                return messaging.retry("gate_unavailable")
+            except (KeyError, ValueError, TypeError):
+                return messaging.failed("bad_data")
         try:
             answer = await sv.rpc_rows("message_gate", {
                 "p_id": row["id"], "p_dest_hash": sender.dest_hash(channel, dest),
@@ -156,7 +183,7 @@ async def _deliver(sv, sender, row: dict) -> messaging.Result:
         if code != "ok":
             return messaging.skipped(code)
     try:
-        res = await sender.send(channel, row["destination"], text, row["id"], link if channel == "email" else None)
+        res = await sender.send(channel, row["destination"], text, row["id"], link if channel == "email" else None, **calendar)
         if not isinstance(res, messaging.Result):
             raise TypeError
         return res

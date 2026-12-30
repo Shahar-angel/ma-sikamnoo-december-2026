@@ -501,8 +501,9 @@ def test_an_answer_reaches_the_professional_by_email_only(client, fake):
     net = Net()
     live(fake, net)
     assert response_rows(fake) == [("email", "sent", None), ("sms", "skipped", "phone_unverified")]
-    [(_, _, _, body)] = net.of("email")
-    assert body["to"] == [PRO_MAIL] and "headers" not in body and "stop.html" not in body["html"]
+    invite, body = sorted((b for *_, b in net.of("email")), key=lambda b: b["to"] == [PRO_MAIL])  # the customer's calendar e-mail, and the professional's
+    assert body["to"] == [PRO_MAIL] and "headers" not in body and "stop.html" not in body["html"] and "attachments" not in body
+    assert invite["to"] == [CUSTOMER_MAIL] and invite["attachments"][0]["filename"] == "appointment.ics"
 
 
 @pytest.mark.parametrize("status,delivered", [(201, True), (410, False), (0, False)])

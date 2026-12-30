@@ -496,9 +496,9 @@ def test_paging_is_bounded(client, fake):
     ap = mk_ap(client, w)
     tok = link(client, w)
     respond(client, tok, item(client, tok, ap["id"]), "confirm")
-    assert len(rem(client, ap["id"], query="?limit=100").json()["items"]) == 10
+    assert len(rem(client, ap["id"], query="?limit=100").json()["items"]) == 11  # incl. the customer's calendar e-mail
     assert len(rem(client, ap["id"], query="?limit=3").json()["items"]) == 3
-    assert len(rem(client, ap["id"], query="?limit=3&offset=9").json()["items"]) == 1
+    assert len(rem(client, ap["id"], query="?limit=3&offset=10").json()["items"]) == 1
     for q in ("?limit=101", "?limit=0", "?offset=-1", "?limit=x"):
         err(rem(client, ap["id"], query=q), 422, "validation_error")
     assert len(rem(client, ap["id"]).json()["items"]) <= 50

@@ -274,7 +274,8 @@ async def portal_view(request) -> dict:
     sh = shown(v)
     sh["customer"] = {k: sh["customer"][k] for k in ("full_name", "address")}  # the phone is in the hash (shown()), never sent: a link holder does not need it
     sh["work_order"] = {**{k: sh["work_order"][k] for k in ("title", "address")}, "in_progress": v["wo"]["status"] == WorkOrderStatus.in_progress}  # the free description is what the professional said at the opening (prices, notes for himself): never sent to the customer; the hash still covers it
-    return {**sh, "expires_at": t["expires_at"],  # the page says how long the link lasts
+    return {**sh, "has_email": bool(v["customer"].get("email")),  # whether, never which (outside "customer": that is what was hashed)
+            "expires_at": t["expires_at"],  # the page says how long the link lasts
             "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")},
             "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
             "bill": build_bill(v["agreements"], v["changes"], appts, v["events"]),
@@ -401,6 +402,9 @@ async def appointment_response(request, id: UUID, body) -> dict:
         raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
     if body.requested_starts_at is not None:
         check_future(body.requested_starts_at)
+    # saved before the approval, so the queued e-mail finds it. Only fills an empty field: a link holder can never replace an address.
+    email_added = bool(body.email) and bool(await sv.update("customers", {"id": eq(UUID(customer["id"])), "owner_id": eq(UUID(t["owner_id"])), "email": IS_NULL},
+                                                            {"email": body.email}))
     # all three response fields are always sent, so a new response never inherits an old note or requested time
     patch = {"status": RESULT[body.response.value].value, "responded_by": t["id"], "response_note": body.note,
              "requested_starts_at": None if body.requested_starts_at is None else body.requested_starts_at.astimezone(timezone.utc).isoformat()}
@@ -410,7 +414,8 @@ async def appointment_response(request, id: UUID, body) -> dict:
         raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו את הדף")
     push.queue(request, t["owner_id"], t["work_order_id"], {"confirm": "confirm", "decline": "decline"}.get(body.response.value, "other_time"))
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "appointment_response",
-                       {"id": str(id), "response": body.response.value, "from_version": r["version"], "version": rows[0]["version"]})
+                       {"id": str(id), "response": body.response.value, "from_version": r["version"], "version": rows[0]["version"],
+                        **({"email_added": True} if email_added else {})})
     return {"id": str(id), "status": rows[0]["status"], "version": rows[0]["version"], "recorded": True}
 
 

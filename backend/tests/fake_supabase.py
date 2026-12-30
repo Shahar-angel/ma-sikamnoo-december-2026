@@ -333,6 +333,8 @@ class FakeSupabase:
             return self.ok(200, self.usage[body["p_scope"]] <= body["p_limit"])
         if role == "service" and fn == "claim_reminders":
             return self.ok(200, self.claim_reminders(body["p_limit"]))
+        if role == "service" and fn == "reminder_calendar":
+            return self.ok(200, self.reminder_calendar(body["p_id"]))
         if role == "service" and fn == "finish_reminder":
             return self.ok(200, self.finish_reminder(body))
         if role == "service" and fn == "message_gate":
@@ -886,7 +888,7 @@ class FakeSupabase:
         self.event(new, "appointment", d, "professional_confirmed" if new["last_actor"] == "professional"
                    else "customer_approved" if action == "confirmed" else "original", f"appointment {new['id']} v{new['version']}")
         if old is not None:
-            self.appt_reminders(new)
+            self.appt_reminders(new, old["status"])
         self.cal_enqueue(new, "delete" if new["status"] in ("cancelled", "declined") else "upsert")
 
     # ---- reminders: the appointment_reminders trigger, claim_reminders and finish_reminder (a port, one connection) ----
@@ -956,9 +958,11 @@ class FakeSupabase:
                     if at is not None:
                         self._add_reminder(a, audience, channel, kind, at)
 
-    def appt_reminders(self, a):
+    def appt_reminders(self, a, old_status):
         self._cancel(lambda r: r["appointment_id"] == a["id"] and r["appointment_version"] < a["version"])
         self.enqueue_times(a)
+        if a["status"] == "confirmed" and old_status != "confirmed":  # appointment_invite
+            self._add_reminder(a, "customer", "email", "invite", datetime.now(timezone.utc))
         kind = ("cancelled" if a["status"] == "cancelled" else "changed") if a["last_actor"] == "professional" else "response"
         for channel in ("sms", "email"):
             self._add_reminder(a, "customer" if a["last_actor"] == "professional" else "professional", channel, kind, datetime.now(timezone.utc))
@@ -1006,6 +1010,15 @@ class FakeSupabase:
             if len(out) >= limit:
                 break
         return out
+
+    def reminder_calendar(self, id):
+        r = self.by_id("reminders", id)
+        if not r or (r["status"], r["audience"], r["channel"]) != ("sending", "customer", "email") or r["kind"] not in ("invite", "changed", "cancelled"):
+            return []
+        a = self.by_id("appointments", r["appointment_id"])
+        if a["version"] != r["appointment_version"] or (r["kind"] == "invite" and (a["status"] != "confirmed" or _dt(a["starts_at"]) <= datetime.now(timezone.utc))):
+            return []
+        return [{"appointment_id": a["id"], **{k: a[k] for k in ("version", "starts_at", "duration_minutes", "location", "updated_at")}}]
 
     def message_gate(self, b):
         r = self.by_id("reminders", b["p_id"])

@@ -111,7 +111,7 @@ def card(client, c, who=A, expect=200):
 
 def test_card_without_work(client):
     c = mk_customer(client)
-    assert card(client, c) == {"customer": {"full_name": "דנה כהן", "phone": "050-123-4567", "address": "רחוב הרצל 1, תל אביב"},
+    assert card(client, c) == {"customer": {"full_name": "דנה כהן", "phone": "050-123-4567", "email": None, "address": "רחוב הרצל 1, תל אביב"},
                                "current_work": None, "previous_count": 0}
     err(client.get(f"{API}/customers/{c['id']}/summary", headers=hdr(B)), 404, "not_found")
     assert client.get(f"{API}/customers/{c['id']}/summary").status_code == 401

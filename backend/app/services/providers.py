@@ -22,6 +22,10 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 MAX_BYTES = 64 * 1024
 SUBJECT = "מה סיכמנו: הודעה על פגישה"
 STOP = "להפסקת ההודעות"
+# A plain attachment (METHOD:PUBLISH), not an invitation: an invitation needs an organizer address that receives the accept/decline
+# replies, and ours is a no-reply sender.
+ICS_NOTE = {False: "מצורף קובץ יומן. פתחו אותו כדי להוסיף את הפגישה ליומן או לעדכן אותה.",
+            True: "מצורף קובץ יומן שמסמן שהפגישה בוטלה. אם הפגישה עדיין מופיעה ביומן שלכם, מחקו אותה."}
 MAX_BASE = 90  # a longer PORTAL_BASE_URL leaves no room for the removal link inside one SMS
 _TEXTME_SERVER = {6, 970, 998, 999}  # a failure on their side: the message may or may not have gone out
 _DLR_FAILED = {1, 3, 4, 5, 6, 7, 14, 15, 16, 17, 18, 101, 201, 747, 998, *range(103, 133)} - {102}
@@ -95,12 +99,13 @@ class LiveSender:
         return f"{self.s.portal_base_url}/stop.html#{self.token(ref)}"
 
     # ---- sending ----
-    async def send(self, channel: str, to: str, text: str, ref: str, link: str | None = None) -> Result:
+    async def send(self, channel: str, to: str, text: str, ref: str, link: str | None = None, ics: str | None = None) -> Result:
+        """ics: a calendar file to attach (e-mail only)."""
         dest, why = self.check(channel, to)  # again: nothing leaves without passing it
         if why:
             return why
         try:
-            return await (self._sms(dest, text, ref) if channel == "sms" else self._email(dest, text, ref, link))
+            return await (self._sms(dest, text, ref) if channel == "sms" else self._email(dest, text, ref, link, ics))
         except _NotSent:
             return retry("unreachable")
 
@@ -162,11 +167,16 @@ class LiveSender:
             pass
         return unknown(code)
 
-    async def _email(self, dest: str, text: str, ref: str, link: str | None) -> Result:
+    async def _email(self, dest: str, text: str, ref: str, link: str | None, ics: str | None = None) -> Result:
+        if ics:
+            text = f"{text}\n{ICS_NOTE['STATUS:CANCELLED' in ics.splitlines()]}"
         body = {"from": self.s.email_from, "to": [dest], "subject": SUBJECT, "text": text, "html": email_html(text, link)}
         if link:
             body["text"] = f"{text}\n\n{STOP}: {link}"
             body["headers"] = {"List-Unsubscribe": f"<{link}>"}  # shortcut: no RFC 8058 one-click (the link is a page); add an endpoint if mail providers ask for it
+        if ics:
+            body["attachments"] = [{"filename": "appointment.ics", "content": base64.b64encode(ics.encode()).decode(),
+                                    "content_type": "text/calendar; charset=utf-8; method=PUBLISH"}]
         try:
             status, data = await self._post(RESEND_URL, body, {"Authorization": f"Bearer {self.s.resend_api_key}", "Idempotency-Key": f"reminder-{ref}"})
         except (httpx.HTTPError, ValueError):

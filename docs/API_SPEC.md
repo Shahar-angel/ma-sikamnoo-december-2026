@@ -97,19 +97,22 @@
 - `POST /work-orders/{id}/appointments`: 422 `diagnosis_disabled` כשביקורי אבחון כבויים בפרופיל (השרת אוכף, לא רק המסך). `GET /appointments`: `from`/`to` בשנים 2000 עד 2100 בלבד (422 אחרת).
 - `GET /portal`: גם `expires_at` (עד מתי הקישור בתוקף) ו-`bill.vat_by_rate[]` (שורת מע"מ לכל שיעור).
 - `GET /portal`: גם `appointments[]` (עם `actions` ו-`view_hash`) ו-`professional {business_name, full_name, phone}`.
-- `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?}`. אישור ביקור אינו אישור לעבודה.
+- `POST /portal/appointments/{id}/response` `{version, view_hash, response: confirm|decline|other_time, requested_starts_at?, note?, email?}`. אישור ביקור אינו אישור לעבודה. `email` רק עם `confirm` (אחרת 422) ונשמר רק כשללקוח אין כתובת. `GET /portal` מחזיר `has_email` בלבד, לא את הכתובת.
+- `GET /customers/{id}/summary` ו-`/history`: `customer` כולל `email`.
 
 ## תזכורות (P4b סבב 3)
 
 - `GET /appointments/{id}/reminders` ← `{prefs, items[], copy_text}`. `copy_text` רק לפגישה מאושרת ועתידית.
 - `PUT /appointments/{id}/reminders` `{day_before, hours_before: 1..23|null}`.
+- סוג `invite`: אימייל ללקוח כשביקור מאושר, עם קובץ יומן; גם `changed` ו-`cancelled` באימייל ללקוח מצרפים קובץ (אותו UID, SEQUENCE עולה). בשליחה אמיתית בלבד.
 - אין נתיב ששולח. `backend/run_reminders.py` הוא משימה מתוזמנת. `MESSAGING=simulated` (ברירת מחדל) או `live`.
 - `POST /unsubscribe` `{token}` (22 תווים, בלי התחברות, מוגבל לפי IP) ← `{result: done|already}`; אסימון לא מוכר: 404. אין GET. לא מוחזר דבר על הנמען.
 
 ## Google Calendar (P4b סבב 4)
 
 - `POST /calendar/google/start` ← `{auth_url}`; `POST /calendar/google/callback` `{code, state}` (דף ההפניה בפרונטאנד: `Referrer-Policy: no-referrer`, ומוחק `code` ו-`state` מהכתובת מיד).
-- `GET /calendar/google` ← `{configured, connected, status, connected_at}`; `DELETE /calendar/google`: ניתוק, עובד גם כשהתכונה כבויה.
+- `status: "needs_reconnect"`: החיבור פג או בוטל; המסך מציג כפתור חיבור מחדש, והשינויים נכתבים אחרי החיבור.
+- `GET /calendar/google` ← `{configured, connected, status, connected_at, last_error}`; `DELETE /calendar/google`: ניתוק, עובד גם כשהתכונה כבויה.
 - בלי הגדרות: 503 `calendar_unavailable`. הסנכרון ב-`backend/run_calendar.py`, משימה מתוזמנת; אין נתיב שכותב ליומן.
 
 ## לקוחות וחשבון (P4b סבב 4ב)

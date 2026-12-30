@@ -458,7 +458,7 @@ const ins = async (table, obj) => {
 }
 const J = JSON.stringify
 const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'reminder_calendar', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
@@ -1104,7 +1104,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1193,7 +1193,7 @@ test('reminders: creation sends nothing; confirming queues exactly 8 time rows (
   assert.deepEqual(await rems(a.id), [])
   await respond(a.id, 'confirmed')
   const rows = await rems(a.id)
-  assert.equal(rows.length, 10)
+  assert.equal(rows.length, 11) // 8 time rows, 2 to the professional, the customer's calendar e-mail
   const time = rows.filter(r => TIME.includes(r.kind))
   assert.equal(time.every(r => r.status === 'pending' && r.v === 2), true)
   assert.equal(new Set(time.map(r => `${r.audience}/${r.channel}/${r.kind}`)).size, 8)
@@ -1514,7 +1514,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 25) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping
+  assert.equal(defs.length, 27) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping; appointment mail: appointment_invite, reminder_calendar
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2362,4 +2362,57 @@ test('review B1/B4: anonymising cancels the queued messages and keeps the remova
   assert.deepEqual((await q('select token_hash t from unsubscribe_tokens where token_hash = any($1)', [[h256('tok-gone'), h256('young')]])).map(r => r.t), [h256('young')])
   await denied(pro(A, 'select message_housekeeping()'), /permission denied/)
   await denied(as('anon', null, 'select message_housekeeping()'), /permission denied/)
+})
+
+// ---- the customer's appointment e-mail (20261230110000) ----
+const invites = id => q(`select id, audience, channel, appointment_version v, status, error_code c from reminders where appointment_id=$1 and kind='invite' order by appointment_version`, [id])
+const calendarOf = id => svc('select * from reminder_calendar($1)', [id])
+const mailVisit = async (email) => {
+  const c = (await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'לקוח יומן','0501112222',$2,'x') returning id`, [A, email]))[0].id
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
+  const a = await mkAp(wo, { starts_at: await loc(`${Y + 1}-07-15 10:00`) })
+  return { c, wo, a: a.id }
+}
+const claimInvite = async (a) => {
+  await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
+  return (await claim(100)).find(x => x.kind === 'invite')
+}
+
+test('appointment e-mail: one invite per confirmation, to the customer by e-mail only; a small move sends no second one', async () => {
+  const v = await mailVisit('c@example.test')
+  assert.deepEqual(await invites(v.a), [])
+  await respond(v.a, 'confirmed')
+  assert.deepEqual((await invites(v.a)).map(r => [r.audience, r.channel, r.v, r.status]), [['customer', 'email', 2, 'pending']])
+  await move(v.a, plus(await loc(`${Y + 1}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
+  assert.equal((await apRow(v.a)).status, 'confirmed')
+  assert.deepEqual((await invites(v.a)).map(r => r.status), ['cancelled'])
+})
+
+test('appointment e-mail: the file is handed out for a claimed customer e-mail of the current version only, to the backend only', async () => {
+  const v = await mailVisit('c@example.test')
+  await respond(v.a, 'confirmed')
+  const id = (await invites(v.a))[0].id
+  assert.deepEqual(await calendarOf(id), []) // not claimed yet
+  const row = await claimInvite(v.a)
+  assert.equal(row.destination, 'c@example.test')
+  const [f] = await calendarOf(row.id)
+  assert.deepEqual([f.appointment_id, f.version, f.duration_minutes > 0], [v.a, 2, true])
+  for (const run of [() => pro(A, 'select * from reminder_calendar($1)', [row.id]), () => pro(B, 'select * from reminder_calendar($1)', [row.id]), () => as('anon', null, 'select * from reminder_calendar($1)', [row.id])])
+    await denied(run(), /permission denied/)
+  assert.equal((await pro(B, 'select id from reminders where id=$1', [row.id])).length, 0) // another professional does not see the row
+  assert.equal((await pro(B, 'select email from customers where id=$1', [v.c])).length, 0) // nor the address
+  await cancelAp(v.a)
+  assert.deepEqual(await calendarOf(row.id), []) // the version moved on
+})
+
+test('appointment e-mail: no address means no send, and anonymising removes the address and cancels the queued invite', async () => {
+  const none = await mailVisit(null)
+  await respond(none.a, 'confirmed')
+  assert.equal(await claimInvite(none.a), undefined)
+  assert.deepEqual((await invites(none.a)).map(r => [r.status, r.c]), [['skipped', 'no_destination']])
+  const gone = await mailVisit('gone@example.test')
+  await respond(gone.a, 'confirmed')
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, gone.c]))[0].ok, true)
+  assert.deepEqual((await invites(gone.a)).map(r => r.status), ['cancelled'])
+  assert.equal((await q('select email from customers where id=$1', [gone.c]))[0].email, null)
 })

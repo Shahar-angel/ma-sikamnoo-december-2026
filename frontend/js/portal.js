@@ -247,6 +247,11 @@ function visit(a, v) {
   const send2 = el("button", { type: "button", class: "btn primary block" }, "שליחת המועד");
   const picker = el("div", { class: "form", hidden: true, id: `pk-${a.id}` }, field(date, "מועד מתאים: תאריך"), field(time, "שעה"), send2);
   other.setAttribute("aria-expanded", "false"); other.setAttribute("aria-controls", picker.id);
+  // optional, asked only when there is no address yet: the server fills an empty field and never replaces one
+  const mail = can.has("confirm") && !v.has_email ? el("input", { id: `m-${a.id}`, name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "email", "aria-describedby": `m-${a.id}-hint m-${a.id}-err` }) : null;
+  if (mail) card.append(el("div", { class: "field" }, el("label", { for: mail.id }, "אימייל (לא חובה)"),
+    el("span", { class: "hint", id: `m-${a.id}-hint` }, "אם תאשרו עם אימייל, הוא יישמר אצל בעל המקצוע וישמש לשליחת הפגישה ליומן, עדכונים ותזכורות. ", el("a", { href: "/pages/privacy.html", target: "_blank", rel: "noopener" }, "מדיניות הפרטיות", newWindow())),
+    mail, el("span", { class: "error", id: `m-${a.id}-err` })));
   card.append(el("div", { class: "actions" }, ...[can.has("confirm") && ok, can.has("other_time") && other, can.has("decline") && no].filter(Boolean)), picker);
   let busy = false;
   const answer = async (response, extra = {}) => {
@@ -262,7 +267,12 @@ function visit(a, v) {
       announce(e.message, { error: true }); // network loss: the page and the typed time stay, press again
     } finally { busy = false; for (const b of [ok, other, no, send2]) b.removeAttribute("aria-disabled"); }
   };
-  ok.addEventListener("click", () => answer("confirm"));
+  ok.addEventListener("click", () => {
+    const email = mail?.value.trim();
+    if (email && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(email)) { showErrors([mail], [{ input: mail, message: "כתובת האימייל אינה תקינה. אפשר גם להשאיר ריק." }]); return; }
+    if (mail) showErrors([mail], []);
+    answer("confirm", email ? { email } : {});
+  });
   const actionsRow = card.querySelector(".actions"); // declining a visit is binding: it asks once more
   no.addEventListener("click", () => confirmFirst(actionsRow, `לדחות את ${VISIT_KIND[a.kind] || "הביקור"} ב-${fmtDT(a.starts_at)}?`, "כן, לדחות", () => answer("decline")));
   other.addEventListener("click", () => { picker.hidden = !picker.hidden; other.setAttribute("aria-expanded", String(!picker.hidden)); if (!picker.hidden) date.focus(); });

@@ -38,8 +38,9 @@ def skipped(code: str) -> Result:
 class Sender(Protocol):
     simulated: bool
 
-    async def send(self, channel: str, to: str, text: str, ref: str, link: str | None = None) -> Result:
-        """ref: the reminder's id (external id / idempotency key). link: the customer's removal link, for e-mail only (an SMS carries it in the text)."""
+    async def send(self, channel: str, to: str, text: str, ref: str, link: str | None = None, ics: str | None = None) -> Result:
+        """ref: the reminder's id (external id / idempotency key). link: the customer's removal link, for e-mail only (an SMS carries it in the text).
+        ics: a calendar file to attach to an e-mail (real sending only)."""
 
 
 def normalize_email(raw: str) -> str | None:

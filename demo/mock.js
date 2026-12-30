@@ -199,10 +199,11 @@
     db.customers.push(c); return ok(c, 201);
   });
   R("GET", `/customers/${ID}`, (m) => { const c = cust(m[1]); return c ? ok(c) : NOT_FOUND; });
+  R("PATCH", `/customers/${ID}`, (m, b) => { const c = cust(m[1]); if (!c) return NOT_FOUND; if ("email" in (b || {})) c.email = b.email; return ok(c); });
   R("GET", `/customers/${ID}/summary`, (m) => {
     const c = cust(m[1]); if (!c) return NOT_FOUND;
     const jobs = db.wos.filter((w) => w.customer_id === c.id), cur = current(c.id);
-    const out = { customer: { full_name: c.full_name, phone: c.phone, address: c.address }, current_work: null, previous_count: jobs.length - (cur ? 1 : 0) };
+    const out = { customer: { full_name: c.full_name, phone: c.phone, email: c.email, address: c.address }, current_work: null, previous_count: jobs.length - (cur ? 1 : 0) };
     if (!cur) return ok(out);
     const pending = [];
     if (db.ags.some((a) => a.work_order_id === cur.id && a.status === "pending")) pending.push("awaiting_customer");
@@ -219,7 +220,7 @@
     if (from && to) jobs = jobs.filter((w) => when(w) >= ts(from) && when(w) < ts(to));
     const { limit, offset } = page(q), sum = jobs.reduce((a, w) => a + Number(bill(w.id).total), 0);
     const items = jobs.slice(offset, offset + limit).map((w) => ({ work_order_id: w.id, title: w.title, status: w.status, opened_at: w.opened_at, completed_at: w.completed_at, agreed_total: bill(w.id).total, visit_fee: null, summary_text: bill(w.id).summary_text, changes_count: 0 }));
-    return ok({ customer: { full_name: c.full_name, phone: c.phone, address: c.address }, items, limit, offset, totals: { jobs: jobs.length, agreed_total_sum: m2(sum), visit_fees_sum: "0.00" } });
+    return ok({ customer: { full_name: c.full_name, phone: c.phone, email: c.email, address: c.address }, items, limit, offset, totals: { jobs: jobs.length, agreed_total_sum: m2(sum), visit_fees_sum: "0.00" } });
   });
 
   // work orders
@@ -373,7 +374,7 @@
       return { id: o.id, terms: o.terms, total_amount: o.total_amount, currency: o.currency, version: o.version, items: o.items, net_amount: o.net_amount, add_vat: o.add_vat, subtotal: o.subtotal, vat_rate: o.vat_rate, vat_amount: o.vat_amount, is_estimate: o.is_estimate,
         has_unknown: o.has_unknown, overrun_cap: o.overrun_cap, status: o.status, revised, awaiting_decision: pending, ...(pending ? { view_hash: view(a) } : {}) }; });
     const events = db.events.filter((e) => e.work_order_id === w.id && e.visibility === "customer").sort((a, b) => ts(a.created_at) - ts(b.created_at)).map((e) => ({ event_type: e.event_type, description: e.description, created_at: e.created_at, author: e.created_by ? "professional" : "system" }));
-    return ok({ work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
+    return ok({ work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, has_email: !!c.email, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
       professional: { business_name: p.business_name, full_name: p.full_name, phone: p.phone, website: p.website ?? null, a11y_contact_name: p.a11y_contact_name, a11y_contact_phone: p.a11y_contact_phone, a11y_contact_email: p.a11y_contact_email },
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
@@ -392,7 +393,7 @@
     const a = db.appts.find((y) => y.id === m[1] && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
     if (a.status !== "proposed" || a.version !== b.version || apptView(a) !== b.view_hash) return E(409, "status_changed", "הפגישה השתנתה. רעננו את הדף");
     const kind = a.kind === "diagnosis" ? "ביקור האבחון" : "הביקור לעבודה";
-    if (b.response === "confirm") { a.status = "confirmed"; a.confirmed_starts_at = a.starts_at; addEvent(x.w.id, "appointment", `הלקוח אישר: ${kind} ב-${local(ts(a.starts_at))}`, "customer_approved", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
+    if (b.response === "confirm") { if (b.email) cust(x.w.customer_id).email ||= b.email; a.status = "confirmed"; a.confirmed_starts_at = a.starts_at; addEvent(x.w.id, "appointment", `הלקוח אישר: ${kind} ב-${local(ts(a.starts_at))}`, "customer_approved", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
     else if (b.response === "decline") { a.status = "declined"; addEvent(x.w.id, "appointment", `הלקוח דחה: ${kind} ב-${local(ts(a.starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
     else if (b.response === "other_time" && b.requested_starts_at) { a.status = "change_requested"; a.requested_starts_at = iso(ts(b.requested_starts_at)); addEvent(x.w.id, "appointment", `הלקוח ביקש מועד אחר: ${local(ts(a.requested_starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
     else return body422;
