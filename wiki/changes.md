@@ -1809,3 +1809,7 @@
 
 ## [2026-12-30 16:24] docs/voice-agent-plan
 - עודכן: ` docs/VOICE_AGENT_PLAN.md `
+
+## [2026-12-30 16:44] docs/plan-log
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
