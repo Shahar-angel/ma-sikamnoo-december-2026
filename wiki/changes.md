@@ -1992,3 +1992,9 @@
 
 ## [2026-12-30 21:30] feature/agent-core
 - עודכן: ` docs/status.html `
+
+## [2026-12-30 21:55] docs/agent-released
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
