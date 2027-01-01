@@ -23,6 +23,8 @@ SIGN_SECONDS = 120
 AFTER_DONE_DAYS = 14  # a link stops this long after the job is finished (it still opens the final bill until then)
 MAX_LIVE_LINKS = 5  # per job: an earlier message still opens, but a forwarded or forgotten one does not stay alive for ever
 USED_EVERY = timedelta(minutes=1)  # last_used_at is written at most this often per link
+APP_DAYS = 30  # a job saved on the customer's phone: this long from the last use while the job is open
+MAX_APP_TOKENS = 5  # per job, counted apart from the links
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
     Kind.permission: {Status.pending, Status.approved, Status.rejected},
@@ -54,11 +56,17 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
     expires = datetime.now(timezone.utc) + timedelta(days=days)
     await sv.insert("portal_tokens", {"owner_id": str(owner_id), "work_order_id": str(wo_id),
                                       "token_hash": hash_token(token), "expires_at": expires.isoformat()})
-    live = await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "revoked_at": IS_NULL, "order": "created_at.desc,id.desc"})
-    for old in live[MAX_LIVE_LINKS:]:
-        await sv.update("portal_tokens", {"id": eq(UUID(old["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
+    await _cap(sv, owner_id, wo_id, "link", MAX_LIVE_LINKS)
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_created")
     return {"url": f"{settings.portal_base_url}/portal.html#{token}", "expires_at": expires}
+
+
+async def _cap(sv: Supabase, owner_id: UUID, wo_id: UUID, kind: str, keep: int) -> None:
+    """Only the newest `keep` tokens of this kind stay alive for the job."""
+    live = await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "kind": f"eq.{kind}", "revoked_at": IS_NULL,
+                                             "order": "created_at.desc,id.desc"})
+    for old in live[keep:]:
+        await sv.update("portal_tokens", {"id": eq(UUID(old["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
 
 
 async def cap_links(factory, owner_id: UUID, wo_id: UUID) -> None:
@@ -105,7 +113,30 @@ async def resolve(request) -> tuple[Supabase, dict]:
             await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"last_used_at": datetime.now(timezone.utc).isoformat()})
         except AppError:
             pass  # a bookkeeping column: never fails the customer's request
+    if t.get("kind") == "app":
+        await _extend(sv, t)
     return sv, t
+
+
+async def _extend(sv: Supabase, t: dict) -> None:
+    """A saved job in use stays for APP_DAYS more, written at most once a day, and only while the job is open: a finished job keeps the end
+    that cap_links gave it. Conditional on the end that was read, so a completion in between is not undone."""
+    now = datetime.now(timezone.utc)
+    if datetime.fromisoformat(t["expires_at"]) - now >= timedelta(days=APP_DAYS - 1):
+        return
+    try:
+        wo = await sv.select("work_orders", _wo(t))
+        if not wo or wo[0]["status"] not in OPEN_WO:
+            return
+        until = (now + timedelta(days=APP_DAYS)).isoformat()
+        if await sv.update("portal_tokens", {"id": eq(UUID(t["id"])), "expires_at": f"eq.{t['expires_at']}", "revoked_at": IS_NULL}, {"expires_at": until}):
+            t["expires_at"] = until
+    except AppError:
+        pass  # it keeps its current end
+
+
+def _wo(t: dict) -> dict:
+    return {"id": eq(UUID(t["work_order_id"])), "owner_id": eq(UUID(t["owner_id"]))}
 
 
 def _scope(t: dict) -> dict:
@@ -512,3 +543,74 @@ async def appointment_ics(request, id: UUID) -> str:
     r = await _own_appointment(sv, t, id)
     _, _, prof = await _appt_context(sv, t)
     return ics.render(r, f"{ics.KIND_LABEL[r['kind']]} - {prof.get('business_name') or prof['full_name']}", r["location"])
+
+
+# ---- the customer's side of the app: a saved job. A device knows only the jobs it holds a token for; nothing is ever looked up by a name or a number ----
+async def _resolve_kind(request, kind: str) -> tuple[Supabase, dict]:
+    sv, t = await resolve(request)
+    if t.get("kind", "link") != kind:
+        raise NOT_FOUND
+    return sv, t
+
+
+async def app_create(request) -> dict:
+    """A live LINK token makes an app token for the same job; an app token never makes another."""
+    sv, t = await _resolve_kind(request, "link")
+    wo = await sv.select("work_orders", _wo(t))
+    if not wo:
+        raise NOT_FOUND
+    owner, job = UUID(t["owner_id"]), UUID(t["work_order_id"])
+    token = secrets.token_urlsafe(32)
+    # a finished job: the saved copy ends when the link it came from ends
+    expires = (datetime.now(timezone.utc) + timedelta(days=APP_DAYS)).isoformat() if wo[0]["status"] in OPEN_WO else t["expires_at"]
+    row = await sv.insert("portal_tokens", {"owner_id": t["owner_id"], "work_order_id": t["work_order_id"], "kind": "app",
+                                            "token_hash": hash_token(token), "expires_at": expires})
+    await _cap(sv, owner, job, "app", MAX_APP_TOKENS)
+    await audit.record(request.app.state.sb, owner, job, "customer", "app_saved", {})
+    return {"token": token, "id": row["id"], "job": t["work_order_id"], "expires_at": expires}
+
+
+async def app_card(request) -> dict:
+    """The one line of the customer's job list."""
+    sv, t = await _resolve_kind(request, "app")
+    v = await _load(sv, t)
+    appts = await _appt_rows(sv, t)
+    prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
+    req = _request(v, appts)
+    now = datetime.now(timezone.utc)
+    visit = min((ics.ts(a["starts_at"]) for a in appts if a["status"] == AS.confirmed and ics.ts(a["starts_at"]) > now), default=None)
+    status = v["wo"]["status"]
+    state = ("finished" if status in (WorkOrderStatus.completed, WorkOrderStatus.closed) else "waiting" if req and not req["expired"]
+             else "work" if status == WorkOrderStatus.in_progress else "visit" if visit else "open")
+    return {"job": t["work_order_id"], "business": prof.get("business_name") or prof.get("full_name") or "", "title": v["wo"]["title"],
+            "state": state, "visit_at": visit.isoformat() if visit and state == "visit" else None}
+
+
+async def app_remove(request) -> dict:
+    """"Remove from this phone": the device's own token ends."""
+    sv, t = await _resolve_kind(request, "app")
+    await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
+    await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "app_removed", {})
+    return {"removed": True}
+
+
+async def push_config(request) -> dict:
+    await _resolve_kind(request, "app")
+    p = request.app.state.push
+    return {"enabled": p.enabled, "public_key": p.public_key if p.enabled else None}
+
+
+async def push_on(request, body) -> dict:
+    sv, t = await _resolve_kind(request, "app")
+    if not request.app.state.push.enabled:
+        raise AppError(503, "push_unavailable", "התראות לטלפון עדיין לא זמינות")
+    row = {"endpoint": body.endpoint, "p256dh": body.p256dh, "auth": body.auth}
+    if not await sv.update("customer_push_subscriptions", {"token_id": eq(UUID(t["id"]))}, {**row, "disabled_at": None}):
+        await sv.insert("customer_push_subscriptions", {"token_id": t["id"], **row})
+    return {"subscribed": True}
+
+
+async def push_off(request) -> dict:
+    sv, t = await _resolve_kind(request, "app")
+    await sv.update("customer_push_subscriptions", {"token_id": eq(UUID(t["id"]))}, {"disabled_at": datetime.now(timezone.utc).isoformat()})
+    return {"subscribed": False}

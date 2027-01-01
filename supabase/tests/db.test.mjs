@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 31) // voice agent: voice_usage; owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 32) // customer app: customer_push_subscriptions; voice agent: voice_usage; owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -2533,4 +2533,33 @@ test('answer_request: a failure at a later part rolls back the earlier ones; onl
   assert.deepEqual([await statusOf('work_agreements', agr.id), await statusOf('appointments', visit.id)], ['pending', 'proposed'])
   assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 0)
   await denied(pro(A, 'select answer_request($1,$2,$3,$4,$5::jsonb,$6::jsonb)', [A, wo, randomUUID(), 'approved', '{}', '[]']), /permission denied/)
+})
+
+test('customer app: token kind defaults to link; only the service role reads tokens or customer subscriptions; a subscription goes with its token', async () => {
+  const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,'ג','050-7','ג') returning id`, [A]))[0].id
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'ג') returning id`, [A, c]))[0].id
+  const tok = async (h, kind) => (await svc(`insert into portal_tokens (owner_id, work_order_id, token_hash, expires_at${kind ? ', kind' : ''})
+    values ($1,$2,$3, now() + interval '5 days'${kind ? `, '${kind}'` : ''}) returning id, kind`, [A, wo, h.repeat(64)]))[0]
+  assert.equal((await tok('b')).kind, 'link')
+  const app = await tok('c', 'app')
+  assert.equal(app.kind, 'app')
+  await denied(tok('d', 'admin'), /check constraint/)
+  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), ep = 'https://fcm.googleapis.com/fcm/send/c1234567890'
+  const add = (e, k = p256dh) => svc(`insert into customer_push_subscriptions (token_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [app.id, e, k, auth])
+  await denied(add('https://evil.example/fcm/send/1234567890'), /check constraint/)
+  await denied(add(ep, 'short'), /check constraint/)
+  await add(ep)
+  await svc(`update customer_push_subscriptions set disabled_at = now() where token_id = $1`, [app.id])
+  await denied(svc(`update customer_push_subscriptions set token_id = gen_random_uuid()`), /permission denied/)
+  await denied(svc(`delete from customer_push_subscriptions`), /permission denied/)
+  for (const [role, uid] of [['anon', null], ['authenticated', A]]) {
+    await denied(as(role, uid, `select * from customer_push_subscriptions`), /permission denied/)
+    await denied(as(role, uid, `insert into customer_push_subscriptions (token_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [app.id, ep, p256dh, auth]), /permission denied/)
+    await denied(as(role, uid, `select kind from portal_tokens`), /permission denied/)
+  }
+  // anonymising ends app tokens like links
+  await svc(`select anonymise_customer($1,$2)`, [A, c])
+  assert.ok((await svc(`select revoked_at from portal_tokens where id = $1`, [app.id]))[0].revoked_at)
+  await db.query(`delete from portal_tokens where id = $1`, [app.id]) // only the database owner can delete: the subscription goes with it
+  assert.equal((await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length, 0)
 })

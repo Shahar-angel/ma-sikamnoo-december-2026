@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 
 from app.api.deps import db, get_work_order
+from app.api.push import SubscribeIn
 from app.core.auth import AuthUser, current_user
 from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
@@ -90,3 +91,34 @@ async def appointment_response(appointment_id: UUID, body: ResponseIn, request: 
 async def appointment_calendar(appointment_id: UUID, request: Request):
     return Response(await portal.appointment_ics(request, appointment_id), media_type="text/calendar; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="appointment.ics"'})
+
+
+# the customer's side of the app. All under /portal/: the same token header, rate limits and single 404
+@router.post("/portal/app", status_code=201)
+async def app_create(request: Request):
+    return await portal.app_create(request)
+
+
+@router.get("/portal/app")
+async def app_card(request: Request):
+    return await portal.app_card(request)
+
+
+@router.post("/portal/app/remove")
+async def app_remove(request: Request):
+    return await portal.app_remove(request)
+
+
+@router.get("/portal/push")
+async def push_config(request: Request):
+    return await portal.push_config(request)
+
+
+@router.post("/portal/push", status_code=201)
+async def push_on(body: SubscribeIn, request: Request):
+    return await portal.push_on(request, body)
+
+
+@router.post("/portal/push/off")
+async def push_off(request: Request):
+    return await portal.push_off(request)

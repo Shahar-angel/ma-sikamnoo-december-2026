@@ -2134,3 +2134,17 @@
 
 ## [2027-01-01 12:59] feature/customer-app
 - נוסף: ` docs/CUSTOMER_APP.md `
+
+## [2027-01-01 13:15] feature/customer-app
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_customer_app.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- נוסף: ` supabase/migrations/20270102090000_customer_app.sql `
+- עודכן: ` supabase/tests/db.test.mjs `

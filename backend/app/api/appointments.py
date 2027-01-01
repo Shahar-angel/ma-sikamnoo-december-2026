@@ -3,7 +3,7 @@ this layer validates, makes every change conditional on the version and status t
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 
 from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
@@ -11,7 +11,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.core.exact import ExactRoute
 from app.models.records import AppointmentStatus as S
 from app.schemas.appointments import (AppointmentIn, AppointmentOut, CancelIn, MyAppointmentOut, Reschedule, check_future)
-from app.services import audit, ics
+from app.services import audit, ics, push
 from app.services.wrap import profile_flags
 from app.services.supabase import Supabase, any_ids, any_of, eq, gte, lt
 
@@ -32,8 +32,8 @@ async def _one(sb: Supabase, id: UUID) -> dict:
 
 
 @router.post("/work-orders/{work_order_id}/appointments", response_model=AppointmentOut, status_code=201)
-async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: Request, user: AuthUser = Depends(current_user),
-                             sb: Supabase = Depends(db)):
+async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: Request, bg: BackgroundTasks,
+                             user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     await get_work_order(sb, work_order_id)
     check_future(body.starts_at)
     if body.kind == "diagnosis" and not (await profile_flags(sb))["diagnosis_enabled"]:  # the profile switch is the server's rule too, not only the screen's
@@ -42,6 +42,7 @@ async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: 
     row = await sb.insert("appointments", {**body.model_dump(mode="json"), "owner_id": str(user.id), "work_order_id": str(work_order_id)})
     await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "appointment_created",
                        {"id": row["id"], "kind": row["kind"], "version": row["version"]})
+    bg.add_task(push.notify_customer, request.app.state, user.id, work_order_id, row["status"] == S.proposed)
     return out(row)
 
 
@@ -80,7 +81,7 @@ async def my_appointments(from_: datetime = Query(alias="from"), to: datetime | 
     return {"items": items, "limit": int(p["limit"]), "offset": int(p["offset"])}
 
 
-async def _change(request: Request, user: AuthUser, sb: Supabase, id: UUID, version: int, patch: dict, action: str):
+async def _change(request: Request, bg: BackgroundTasks, user: AuthUser, sb: Supabase, id: UUID, version: int, patch: dict, action: str):
     row = await _one(sb, id)
     if row["version"] != version:
         raise AppError(409, "stale_version", "הפגישה עודכנה. רעננו ונסו שוב")
@@ -94,19 +95,22 @@ async def _change(request: Request, user: AuthUser, sb: Supabase, id: UUID, vers
         raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו ונסו שוב")
     await audit.record(request.app.state.sb, user.id, row["work_order_id"], "professional", action,
                        {"id": str(id), "from_version": version, "version": rows[0]["version"], "status": rows[0]["status"]})
+    bg.add_task(push.notify_customer, request.app.state, user.id, UUID(row["work_order_id"]), rows[0]["status"] == S.proposed)
     return out(rows[0])
 
 
 @router.post("/appointments/{id}/reschedule", response_model=AppointmentOut)
-async def reschedule(id: UUID, body: Reschedule, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+async def reschedule(id: UUID, body: Reschedule, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user),
+                     sb: Supabase = Depends(db)):
     check_future(body.starts_at)
-    return await _change(request, user, sb, id, body.version, {"starts_at": body.starts_at.astimezone(timezone.utc).isoformat()},
+    return await _change(request, bg, user, sb, id, body.version, {"starts_at": body.starts_at.astimezone(timezone.utc).isoformat()},
                          "appointment_rescheduled")
 
 
 @router.post("/appointments/{id}/cancel", response_model=AppointmentOut)
-async def cancel(id: UUID, body: CancelIn, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
-    return await _change(request, user, sb, id, body.version, {"status": S.cancelled.value}, "appointment_cancelled")
+async def cancel(id: UUID, body: CancelIn, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user),
+                 sb: Supabase = Depends(db)):
+    return await _change(request, bg, user, sb, id, body.version, {"status": S.cancelled.value}, "appointment_cancelled")
 
 
 @router.get("/appointments/{id}/calendar.ics")
