@@ -2900,3 +2900,6 @@
 - עודכן: ` tools/agent-exam/scenarios2.py `
 - עודכן: ` tools/agent-exam/scenarios7.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 19:37] feature/agent-understanding
+- עודכן: ` backend/tests/test_agent_real_run7.py `

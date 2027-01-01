@@ -72,7 +72,7 @@ def test_send_with_a_waiting_price_card_sends_that_price(app, fake):
 def test_no_hours_are_never_shown_or_saved(app, fake, hours):
     live_on(app, Script())
     wo = job(app, customer(app))
-    app.post(f"{API}/work-orders/{wo['id']}/appointments", json={"kind": "work", "starts_at": "2099-01-05T09:00:00+00:00"}, headers=hdr())
+    app.post(f"{API}/work-orders/{wo['id']}/appointments", json={"kind": "work", "starts_at": "2027-03-05T09:00:00+00:00"}, headers=hdr())
     script(app).add([call("propose_set_reminders", work_order_id=wo["id"], day_before=True, hours_before=hours)])
     r = Talk(app).send("תזכיר לה יום לפני")
     assert "שעות לפני" not in str(r["cards"]), r["cards"]
@@ -197,11 +197,14 @@ def test_n7_a_guessed_job_is_named_and_a_plain_yes_does_not_approve_it():
 def test_day_before_alone_saves_no_hours_and_the_card_shows_every_change(app, fake):
     live_on(app, Script())
     wo = job(app, customer(app))
-    a = app.post(f"{API}/work-orders/{wo['id']}/appointments", json={"kind": "work", "starts_at": "2099-01-05T09:00:00+00:00"}, headers=hdr()).json()
+    a = app.post(f"{API}/work-orders/{wo['id']}/appointments", json={"kind": "work", "starts_at": "2027-03-05T09:00:00+00:00"}, headers=hdr()).json()
+    assert "id" in a, a
     assert app.put(f"{API}/appointments/{a['id']}/reminders", json={"day_before": False, "hours_before": 3}, headers=hdr()).status_code == 200
     script(app).add([call("propose_set_reminders", work_order_id=wo["id"], day_before=True)])
     t = Talk(app)
-    card = t.send("תזכיר לה יום לפני")["cards"][0]
+    r = t.send("תזכיר לדנה כהן יום לפני")
+    assert r["cards"], r["say"]
+    card = r["cards"][0]
     assert any("תבוטל" in x["value"] for x in card["lines"]), card
     assert t.press().status_code == 200
     assert app.get(f"{API}/appointments/{a['id']}/reminders", headers=hdr()).json()["prefs"] == {"day_before": True, "hours_before": None}
