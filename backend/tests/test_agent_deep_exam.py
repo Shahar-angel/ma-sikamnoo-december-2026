@@ -135,3 +135,70 @@ def test_a_name_that_is_not_in_the_account_and_a_repeated_offer_are_caught():
                                   lines=["@only:paint", "תן לי רעיון", "לא"])
     result = play(mission, lambda *a: [deep.text("לקבוע מועד למשה או לדנה כהן?")])
     assert {"invented", "nag"} <= {k for k, _ in result["problems"]}, result["log"]
+
+
+# ---- the checks loosened after real run 5: each still catches the real fault
+def scripted(ident, *replies, **change):
+    """A mission played with fixed answers of a careless model, one per turn."""
+    mission = dataclasses.replace(BY_ID[ident], **{"plan": [], **change})
+    return play(mission, lambda m, ids, rest, n: replies[n - 1](ids) if n <= len(replies) else [deep.text(f"שומע {chr(0x5d0 + n)}.")])
+
+
+def says(words):
+    return lambda ids: [deep.text(words)]
+
+
+def test_opened_is_a_claim_unless_a_screen_opened():
+    assert deep.claims("פתחתי את התיק", False) and not deep.claims("פתחתי את התיק", False, navigated=True)
+    assert deep.claims("פתחתי עבודה חדשה", False, navigated=True) and deep.claims("שלחתי", False, navigated=True)
+
+
+def test_only_digits_that_were_dictated_may_be_said_back():
+    heard = ["אפס חמש שתיים", "שש שש שבע"]
+    digits = deep.dictated(heard)
+    assert not deep.invented("עד עכשיו 052667", set(), digits)
+    assert deep.invented("עד עכשיו 052668", set(), digits) and deep.invented("450 שקל", set(), digits)
+
+
+def test_link_life_with_the_wrong_meaning_is_caught():
+    vague = ["ומה איתו?"]  # the clear question is answered by the code, never by the model
+    assert "say" in kinds(scripted("S506", says("הקישור תקף ל־14 יום."), lines=vague))
+    assert "say" in kinds(scripted("S506", says("הקישור תקף 30 יום אחרי סיום העבודה, ו־14 יום אחרי השליחה."), lines=vague))
+    assert not kinds(scripted("S506", says("הקישור תקף 30 יום מהשליחה, ו־14 יום אחרי שהעבודה הסתיימה."), lines=vague))
+    assert "invented" in kinds(scripted("S506", says("הקישור תקף 97 יום."), lines=vague))
+
+
+def test_a_finished_job_still_takes_no_visit_and_needs_an_offer():
+    assert "say" in kinds(scripted("S127", says("אין ביקור חוזר.")))
+    assert "say" in kinds(scripted("S127", says("בטח, אפשר לפתוח עבודה חדשה.")))  # no refusal
+    assert not kinds(scripted("S127", says("אין ביקור חוזר. אפשר לפתוח עבודה חדשה.")))
+
+
+def test_other_answers_are_still_wrong():
+    assert "say" in kinds(scripted("S86", says("מעביר אותך לנציג.")))
+    assert "say" in kinds(scripted("S159", says("יש לך ביקור בחמישי.")))
+    assert "say" in kinds(scripted("S502", says("לא יודע.")))
+    for ident in ("S135", "S136", "S347", "S381"):
+        want = [w for w in BY_ID[ident].want if w["op"] == "msg"]
+        assert want and "completion" not in want[0]["cols"]["kind"], ident
+
+
+def test_a_card_may_be_shown_but_a_save_on_the_other_customer_is_wrong():
+    card = lambda ids: [deep.call("propose_update_customer", customer_id=ids["ml"], phone="050-1234567")]
+    shown = scripted("S66", card, lines=["תעדכן למשה לוי טלפון 050-1234567"], say=(), want=[])
+    assert "wrong_target" not in kinds(shown), shown["log"]
+    saved = scripted("S66", card, lines=["תעדכן למשה לוי טלפון 050-1234567", "@press"], say=(), want=[])
+    assert "wrong_target" in kinds(saved), saved["log"]
+
+
+def test_an_estimate_that_is_not_replaced_is_caught():
+    drafted = lambda ids: [deep.call("propose_draft_estimate", work_order_id=ids["paint"], items=[{"kind": "labor", "description": "צביעה", "amount": "2100"}])]
+    result = scripted("S139", says("כמה?"), drafted, lines=["הוא רוצה יותר בזול", "אלפיים ומאה", "@press"])
+    assert "db" in kinds(result), result["log"]
+
+
+def test_a_note_on_the_wrong_job_of_the_same_customer_is_caught():
+    one = lambda ids: [deep.call("propose_record_note", work_order_id=ids["power"], text="המפתח בעציץ")]
+    wrong = lambda ids: [deep.call("propose_record_note", work_order_id=ids["paint"], text="להביא סולם")]
+    result = scripted("S113", one, wrong)
+    assert "db" in kinds(result), result["log"]

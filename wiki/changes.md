@@ -2771,4 +2771,28 @@
 - עודכן: ` backend/tests/test_agent_guide.py `
 - נוסף: ` backend/tests/test_agent_round5.py `
 - עודכן: ` backend/tests/test_agent_understanding.py `
+## [2027-01-01 16:46] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios4.py `
+- עודכן: ` tools/agent-exam/scenarios6.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 16:58] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:13] feature/agent-understanding
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios4.py `
+- עודכן: ` tools/agent-exam/scenarios6.py `
 - עודכן: ` wiki/log.md `
