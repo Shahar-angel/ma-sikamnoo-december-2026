@@ -20,6 +20,7 @@ router = APIRouter(prefix="/customer-news", tags=["news"])
 TYPES = {EventType.approval, EventType.appointment, EventType.customer_communication}
 FROM_CUSTOMER = {SourceType.original, SourceType.customer_approved}  # the database writes the professional's own appointment events as professional_confirmed
 NEEDS_ACTION = ("הלקוח דחה", "הלקוח ביקש מועד אחר")
+PART_WORD = {"agreement": "ההצעה", "change_request": "התוספת", "permission": "העבודה הנוספת"}
 MAX_UNSEEN = 20  # shortcut: the newest 100 customer events are read, the newest 20 unseen shown; raise when a professional has more than that between visits
 
 
@@ -52,6 +53,35 @@ def is_handled(ev: dict, wo: dict | None, appt: dict | None, later: list[str]) -
     return any(ics.ts(c) > ics.ts(ev["created_at"]) for c in later)
 
 
+def answers(rows: list[dict]) -> list[list[dict]]:
+    """One answer of the customer is one news item, however many parts it had (an approval or a visit event each)."""
+    out: list[list[dict]] = []
+    for r in rows:
+        head = out[-1][0] if out else None
+        if (head and r["event_type"] != EventType.customer_communication.value and head["event_type"] != EventType.customer_communication.value
+                and r["work_order_id"] == head["work_order_id"] and r["created_at"] == head["created_at"]  # one transaction: one time
+                and r["description"].startswith(NEEDS_ACTION) == head["description"].startswith(NEEDS_ACTION)):
+            out[-1].append(r)
+        else:
+            out.append([r])
+    return out
+
+
+def one_line(group: list[dict], declined: bool) -> str:
+    if len(group) == 1:
+        return shekel_text(group[0]["description"])
+    said = [("המועד" if e["event_type"] == EventType.appointment.value else PART_WORD.get((e.get("source_reference") or "").split(" ")[0], "")) for e in group]
+    said = sorted(dict.fromkeys(filter(None, said)), key=["המועד", "ההצעה", "התוספת", "העבודה הנוספת"].index)
+    return ("הלקוח לא אישר: " if declined else "הלקוח אישר: ") + " ו".join(said)
+
+
+def handled_part(ev: dict, wo: dict, appts: dict, later: list[str], resent: list[str]) -> bool:
+    """is_handled, and also: a new visit set after a "no" (the same time, sent again) answers it."""
+    m = APPT_REF.match(ev.get("source_reference") or "")
+    return is_handled(ev, wo, appts.get(m.group(1)) if m else None, later) or (
+        ev["event_type"] == EventType.appointment.value and any(ics.ts(c) > ics.ts(ev["created_at"]) for c in resent))
+
+
 @router.get("")
 async def customer_news(user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     prof = await sb.select("profiles", {"id": eq(user.id)})
@@ -65,28 +95,30 @@ async def customer_news(user: AuthUser = Depends(current_user), sb: Supabase = D
     opened = {str(r["event_id"]) for r in await sb.select("news_seen", {"event_id": any_ids({UUID(str(r["id"])) for r in rows}), "select": "event_id"})}
     wos = {w["id"]: w for w in await sb.select("work_orders", {"id": any_ids({UUID(str(r["work_order_id"])) for r in rows}), "select": "id,customer_id,status"})}
     act = [r for r in rows if r["description"].startswith(NEEDS_ACTION) and r["work_order_id"] in wos]
-    appts, later = {}, {}
+    appts, later, resent = {}, {}, {}
     if act:
         ids = {UUID(m.group(1)) for r in act if (m := APPT_REF.match(r.get("source_reference") or ""))}
         if ids:
             appts = {a["id"]: a for a in await sb.select("appointments", {"id": any_ids(ids), "select": "id,version"})}
         woids = any_ids({UUID(str(r["work_order_id"])) for r in act})
+        for a in await sb.select("appointments", {"work_order_id": woids, "select": "work_order_id,created_at", "limit": "1000"}):
+            resent.setdefault(a["work_order_id"], []).append(a["created_at"])
         for t in ("work_agreements", "change_requests"):
             for x in await sb.select(t, {"work_order_id": woids, "select": "work_order_id,created_at", "limit": "1000"}):
                 later.setdefault(x["work_order_id"], []).append(x["created_at"])
     names = {c["id"]: c["full_name"] for c in await sb.select("customers", {"id": any_ids({UUID(str(w["customer_id"])) for w in wos.values()}), "select": "id,full_name"})} if wos else {}
     items = []
-    for r in rows:
+    for group in answers(rows):
+        r = group[0]
         w = wos.get(r["work_order_id"])
         if w is None:
             continue
         needs = r["description"].startswith(NEEDS_ACTION)
-        m = APPT_REF.match(r.get("source_reference") or "")
-        done = needs and is_handled(r, w, appts.get(m.group(1)) if m else None, later.get(r["work_order_id"], []))
-        fresh = (seen is None or ics.ts(r["created_at"]) > ics.ts(seen)) and str(r["id"]) not in opened
+        done = needs and any(handled_part(e, w, appts, later.get(r["work_order_id"], []), resent.get(r["work_order_id"], [])) for e in group)
+        fresh = (seen is None or ics.ts(r["created_at"]) > ics.ts(seen)) and not any(str(e["id"]) in opened for e in group)
         if not (fresh or (needs and not done)):  # seen, opened, or older than "mark all": gone, unless it still waits for the professional
             continue
-        items.append({"id": r["id"], "created_at": r["created_at"], "text": shekel_text(r["description"]), "work_order_id": r["work_order_id"],
+        items.append({"id": r["id"], "created_at": r["created_at"], "text": one_line(group, needs), "work_order_id": r["work_order_id"],
                       "customer_id": w["customer_id"], "customer_name": names.get(w["customer_id"], "לקוח"),
                       "kind": "feedback" if r["source_reference"] == "feedback" else "answer",
                       "needs_action": needs and not done, "handled": bool(done)})

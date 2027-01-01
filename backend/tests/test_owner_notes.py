@@ -15,7 +15,7 @@ from app.api.news import is_handled, shekel_text
 from app.core.config import Settings
 from app.services import push
 from tests.conftest import A, B, hdr
-from tests.helpers import API, decide, link, mk, open_wo, post, ptok, submit, view
+from tests.helpers import asked_other_time, API, decide, link, mk, open_wo, post, ptok, submit, view
 from tests.test_appointments import at, item, mk_ap, resched, respond
 from tests.test_auth import err
 from tests.test_flow_focus import FB, finished, news
@@ -58,7 +58,7 @@ def test_reschedule_request_stays_until_the_professional_moves_the_visit(client,
     w = open_wo(client)
     t = link(client, w)
     ap = mk_ap(client, w)
-    respond(client, t, item(client, t, ap["id"]), "other_time", requested_starts_at=f"{at(8):%Y-%m-%dT%H:%MZ}", note="בבוקר")
+    asked_other_time(fake, ap["id"], f"{at(8):%Y-%m-%dT%H:%MZ}", "בבוקר")
     [n] = news(client)
     assert n["needs_action"] is True and n["handled"] is False and "ביקש מועד אחר" in n["text"]
     seen(client, n["id"])  # opened: an item that needs him stays
@@ -74,7 +74,7 @@ def test_handled_but_never_opened_shows_as_handled_then_leaves_when_opened(clien
     w = open_wo(client)
     t = link(client, w)
     ap = mk_ap(client, w)
-    respond(client, t, item(client, t, ap["id"]), "other_time", requested_starts_at=f"{at(8):%Y-%m-%dT%H:%MZ}")
+    asked_other_time(fake, ap["id"], f"{at(8):%Y-%m-%dT%H:%MZ}")
     cur = next(a for a in fake.tables["appointments"] if a["id"] == ap["id"])
     resched(client, {"id": ap["id"], "version": cur["version"]}, at(8))
     [n] = news(client)
@@ -324,8 +324,8 @@ def test_portal_events_send_a_short_push_after_the_answer(pc, fake):
     assert payload["body"] == f"{first} אישר/ה את ההצעה"
     assert fake.tables["customers"][0]["phone"] not in json.dumps(payload) and fake.tables["customers"][0]["address"] not in json.dumps(payload)  # no personal details but the first name
     ap = mk_ap(pc, w)
-    respond(pc, t, item(pc, t, ap["id"]), "other_time", note="מאוחר יותר")
-    assert rec.sent[-1][1]["body"].endswith("ביקש/ה מועד אחר")
+    respond(pc, t, item(pc, t, ap["id"]), "decline")
+    assert rec.sent[-1][1]["body"].endswith("דחה/תה את הביקור")
     w2, t2 = finished(pc)
     subscribe(pc, sub_body(5), B)
     n = len(rec.sent)

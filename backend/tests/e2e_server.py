@@ -27,6 +27,7 @@ from run_local import FRONTEND, mount_frontend
 from tests.agent_helpers import Script, call, text
 from tests.conftest import KEY, KID, jwk, settings
 from tests.fake_supabase import FakeSupabase
+from tests.helpers import asked_other_time
 
 FIXTURES = FRONTEND / "tests" / "fixtures"
 
@@ -142,6 +143,9 @@ def build(port: int):
             t = datetime.now(timezone.utc).replace(second=0, microsecond=0)
             a = fake.post("appointments", "user", w["owner_id"], {"owner_id": w["owner_id"], "work_order_id": value, "kind": "work", "starts_at": (t + timedelta(hours=1)).isoformat()})
             a.update(status="confirmed", starts_at=(t - timedelta(hours=2 + len([x for x in fake.tables["appointments"] if x["work_order_id"] == value]))).isoformat())
+        elif what == "asked":  # a request for another time as the portal wrote it before 1.1.2027 (it takes no new ones): "appointment|when"
+            appt, when = value.split("|")
+            asked_other_time(fake, appt, when, "בבוקר בבקשה")
         elif what == "expire":  # every portal link of this work order has expired a minute ago
             for t in fake.tables["portal_tokens"]:
                 if t["work_order_id"] == value:

@@ -174,7 +174,6 @@ details.disc details.disc{border-width:1px}
 .open-form h3{font-size:18px;margin:4px 0 0}
 .item-edit{display:flex;flex-direction:column;gap:6px}
 .wa-option{display:flex;flex-direction:column;gap:2px}
-.portal-visit .row .btn{flex:1 1 120px}
 .today-card{gap:4px}
 .today-card .item{min-height:0;padding:6px 12px}
 .today-card .sub{font-size:15px}
@@ -695,3 +694,7 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 /* recording and typing: two small links, not a second card of buttons */
 #voice .agent-alt .link,#voice:has(>.mic) .agent-alt #typing{background:none;border:0;padding:0 var(--s3);font-weight:600;font-size:16px;text-decoration:underline;border-radius:0}
 .voice-compact:has(>.agent-alt){background:none;box-shadow:none;padding:0}
+
+/* the customer page: what waits for an answer is first and short (the total and both buttons without scrolling); the split is folded under them */
+.portal-hero{padding:12px 16px;gap:2px}
+.portal-ask h2{font-size:22px}

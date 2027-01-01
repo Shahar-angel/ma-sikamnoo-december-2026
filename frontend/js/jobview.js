@@ -2,6 +2,7 @@
 // Every amount comes from the server (agreement / bill routes); this file never adds. Each part is a closed disclosure (details/summary: keyboard and screen-reader friendly).
 import { api, download } from "./api.js";
 import { announce, el } from "./dom.js";
+import { det } from "./disc.js";
 import { rescheduleSheet } from "./jobactions.js";
 import { billList, hasBill } from "./billview.js";
 import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag } from "./ui.js";
@@ -19,7 +20,7 @@ export function approvals(bill, agreements = []) {
   return out;
 }
 
-export const det = (title, kids, open = false) => el("details", { class: "disc", ...(open ? { open: true } : {}) }, el("summary", {}, title), el("div", { class: "disc-body" }, ...kids));
+export { det };
 
 // the database writes "סכום 1392.40 ILS" into approval events: shown as ₪1,392.40
 const shekel = (t) => t.replace(/(\d+(?:\.\d+)?) ILS\b/g, (_, n) => new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" }).format(+n));

@@ -6,7 +6,7 @@ import { micFor } from "./openform.js";
 import { fmtDT, grp, money, row, stateTag } from "./ui.js";
 import { draft } from "./steps.js";
 import { itemsEditor, amt } from "./itemsedit.js";
-import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted } from "./messages.js";
+import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted, msgVisit } from "./messages.js";
 import { sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
 import { requestedBox } from "./reqtime.js";
 import { loadProfile, vatMode } from "./wrap.js";
@@ -218,7 +218,7 @@ export function changeSheet({ w, cust, opener, saved }) {
       else await post(`/changes/${ch.id}/submit`, { version: ch.version });
       let link = null, failed = null;
       if (wa.on) {
-        try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgAddition({ items: ch.items || items, description, vat_rate: ch.vat_rate, vat_amount: ch.vat_amount, gross: ch.additional_amount, grand_total: (await billOf(w)).grand_total, approved: applied })() }); } catch (e) { failed = e.message; }
+        try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => { const bill = await billOf(w); return msgAddition({ ...ch, items: ch.items || items, description, approved_total: bill.total, grand_total: bill.grand_total, approved: applied })(); } }); } catch (e) { failed = e.message; }
       }
       out.replaceChildren(el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
         el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(ch.additional_amount))),
@@ -245,7 +245,7 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
     const moved = await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at });
     did = true;
     let link = null, failed = null;
-    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ kind: moved.kind, oldAt: appt.starts_at, newAt: moved.starts_at, address }) }); } catch (e) { failed = e.message; } }
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ ...moved, oldAt: appt.starts_at, newAt: moved.starts_at, address: moved.location || address }) }); } catch (e) { failed = e.message; } }
     form.replaceChildren(el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
       el("p", {}, link ? "וואטסאפ נפתח עם המועד החדש לאישור הלקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ המועד שונה");
@@ -332,3 +332,45 @@ export function resendButton({ id, text, w, cust, body }) {
 }
 // the same messages again, built from the LATEST data
 export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await billOf(w), title: w.title })(prof);
+
+// ---- "תיקון ושליחה שוב": the customer said no to the request. One sheet filled with what was sent; change the time, the estimate or both, and send ONE new request.
+// appt: the declined visit (or null); est: the rejected estimate (or null). What was not changed goes again as it was: the same time is a new visit (the declined one stays in the history).
+export function fixSheet({ w, cust, appt, est, opener, saved }) {
+  const f = appt ? visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "fx", only: appt.kind }) : null;
+  const ed = est ? itemsEditor("fx", (est.items || []).map((i) => ({ kind: i.kind, description: i.description, amount: i.amount ?? "" }))) : null;
+  const vat = est ? el("input", { type: "checkbox", id: "fx-vat", name: "vat", ...(est.add_vat ? { checked: true } : {}) }) : null;
+  const cap = est ? el("input", { id: "fx-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: est.overrun_cap || "" }) : null;
+  const wa = waOption({ phone: cust.phone, hasVisit: true, id: "fx-wa" });
+  const go = el("button", { type: "button", class: "btn primary block", id: "fx-send" }, "שליחה ללקוח");
+  const form = el("div", { class: "form" }, f?.node, ed?.node,
+    ed ? el("div", { class: "opt" }, vat, el("label", { for: "fx-vat" }, "להוסיף מע\"מ")) : null,
+    ed ? el("div", { class: "field" }, el("label", { for: "fx-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, el("span", { class: "error", id: "fx-cap-err" })) : null, wa.node, go);
+  const dlg = openSheet("תיקון ושליחה שוב", form, opener);
+  let sentEst = null, sentVisit = null, did = false; // a failure in the middle: pressing again does only what is left
+  dlg.addEventListener("close", () => { if (did) saved(); });
+  press(go, async () => {
+    const v = f?.read();
+    if (f && !v) return;
+    if (ed && !sentEst) {
+      const { items, errs } = ed.read();
+      const c = cap.value.trim().replace(",", ".");
+      setError(cap, "");
+      if (c && !amt(c)) errs.push({ input: cap, message: "יש להזין סכום תקין, או להשאיר ריק" });
+      if (errs.length) { showErrors([cap, ...ed.inputs()], errs); return; }
+      const ag = await post(`/work-orders/${w.id}/agreements`, { items, add_vat: vat.checked, is_estimate: true, ...(c ? { overrun_cap: amt(c) } : {}), terms: "הצעת מחיר" });
+      const sent = await post(`/agreements/${ag.id}/submit`, { version: ag.version });
+      sentEst = { ...sent, items: sent.items || items }; did = true;
+    }
+    if (f && !sentVisit) {
+      sentVisit = Date.parse(v.starts_at) === Date.parse(appt.starts_at)
+        ? await post(`/work-orders/${w.id}/appointments`, { kind: appt.kind, starts_at: v.starts_at, duration_minutes: appt.duration_minutes, ...(appt.note ? { note: appt.note } : {}), ...(appt.net_amount ? { net_amount: appt.net_amount, add_vat: appt.add_vat } : {}) })
+        : await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at: v.starts_at });
+      did = true;
+    }
+    let link = null, failed = null;
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: sentVisit ? msgVisit(sentVisit) : msgEstimate({ ...sentEst, revised: true }) }); } catch (e) { failed = e.message; } }
+    form.replaceChildren(el("p", { class: "tag" }, "✓ נשמר ומחכה לתשובת הלקוח"), el("p", {}, link ? "וואטסאפ נפתח עם ההודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), ...(link ? [waLinkNode(link)] : []));
+    announce("✓ נשלח ללקוח");
+  });
+  return dlg;
+}

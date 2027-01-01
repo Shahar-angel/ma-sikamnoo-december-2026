@@ -82,8 +82,8 @@ def test_full_flow_professional_and_customer(make_client, fake):
     ids["agreements"].append(ag["id"])
     tok = link(client, {"id": w}, C)
     ids["token"] = tok
-    other = client.post(f"{API}/work-orders/{w}/portal-link", headers=hdr(C))  # a new link revokes the old one
-    assert client.get(f"{API}/portal", headers=ptok(tok)).status_code == 404
+    other = client.post(f"{API}/work-orders/{w}/portal-link", headers=hdr(C))  # a second link; the first still works
+    assert client.get(f"{API}/portal", headers=ptok(tok)).status_code == 200
     tok = other.json()["url"].split("#")[1]
     ids["token"] = tok
     ow = client.post(f"{API}/customers", json=CUST, headers=hdr(A)).json()  # the attacker's own job and link

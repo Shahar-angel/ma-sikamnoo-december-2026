@@ -200,7 +200,7 @@ function step2(who) {
       if (sendOut && (made.appt || withEst) && !made.link) {
         try {
           if (withEst && made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
+          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, estimate: made.submitted ? made.estRow : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);

@@ -3,7 +3,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.models.records import Decision, Kind
-from app.schemas.base import Block, In
+from app.schemas.base import Block, Email, In
 
 
 class DecisionIn(In):
@@ -14,8 +14,13 @@ class DecisionIn(In):
     view_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class QuestionIn(In):
-    question: Block(1000)
+class AnswerIn(In):
+    decision: Decision
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class EmailIn(In):
+    email: Email
 
 
 class FeedbackIn(In):

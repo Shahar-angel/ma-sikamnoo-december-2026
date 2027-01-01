@@ -10,7 +10,7 @@ from tests.appointment_flow import appointment_story, z
 from tests.conftest import A, B, hdr
 from tests.money_flow import API as _API
 from tests.test_auth import err
-from tests.helpers import link, open_wo, post, ptok, sha, view
+from tests.helpers import asked_other_time, link, open_wo, post, ptok, sha, view
 from tests.test_api import mk_customer, mk_wo
 
 NOW = datetime.now(timezone.utc).replace(second=0, microsecond=0)
@@ -221,7 +221,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     v = view(client, tok)
     assert [i["id"] for i in v["appointments"]] == [a["id"], b_["id"], c["id"]] and v["professional"].keys() == {"business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}
     ia, ib, ic = v["appointments"]
-    assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline", "other_time"]
+    assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline"]
     assert ia["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"} and ib["fee"] is None
     assert not ic["awaiting_response"] and "view_hash" not in ic and ic["actions"] == []
     assert set(ia) == {"id", "kind", "starts_at", "duration_minutes", "location", "note", "fee", "version", "status", "requested_starts_at",
@@ -232,7 +232,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     assert v["agreed_total"] == "0.00"
 
 
-def test_confirm_decline_other_time_and_their_rules(client, fake, w):
+def test_confirm_decline_only_and_their_rules(client, fake, w):
     tok = link(client, w)
     # confirm, once
     ap = mk_ap(client, w)
@@ -246,26 +246,29 @@ def test_confirm_decline_other_time_and_their_rules(client, fake, w):
     after = item(client, tok, ap["id"])
     assert after["actions"] == [] and not after["awaiting_response"] and "view_hash" not in after and after["version"] == 2  # answered: information only
     for response, extra in (("confirm", {}), ("decline", {}), ("other_time", {"requested_starts_at": z(at(8))})):  # a second answer to the same version is refused, even with a made-up hash
-        err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": "0" * 64, "response": response, **extra}, headers=ptok(tok)), 409, "invalid_state")
-    # another time, on a visit that has not been answered yet
+        err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 2, "view_hash": "0" * 64, "response": response, **extra}, headers=ptok(tok)),
+            *((410, "not_offered") if response == "other_time" else (409, "invalid_state")))
+    # "another time" is not offered: an old page that still sends it gets a clear answer and changes nothing; an old request keeps showing
     ot = mk_ap(client, w, starts_at=z(at(7)))
-    out = respond(client, tok, item(client, tok, ot["id"]), "other_time", requested_starts_at=z(at(8)), note="לא מסתדר")
-    row = next(r for r in fake.tables["appointments"] if r["id"] == ot["id"])
-    assert out["status"] == "change_requested" and row["requested_starts_at"] == z(at(8)).replace("Z", "+00:00")
-    assert item(client, tok, ot["id"])["actions"] == [] and item(client, tok, ot["id"])["requested_starts_at"].endswith("Z")
+    it = item(client, tok, ot["id"])
+    for extra in ({"requested_starts_at": z(at(8)), "note": "לא מסתדר"}, {"note": "בבוקר?"}):
+        r = client.post(f"{_API}/portal/appointments/{ot['id']}/response", json={"version": 1, "view_hash": it["view_hash"], "response": "other_time", **extra}, headers=ptok(tok))
+        err(r, 410, "not_offered")
+        assert "לאשר או לא לאשר" in r.json()["error"]["message"]
+    assert item(client, tok, ot["id"])["version"] == 1 and item(client, tok, ot["id"])["status"] == "proposed"
+    asked_other_time(fake, ot["id"], z(at(8)), "לא מסתדר")
+    old = item(client, tok, ot["id"])
+    assert old["status"] == "change_requested" and old["actions"] == [] and old["requested_starts_at"].endswith("Z")
     # decline
     d = mk_ap(client, w, starts_at=z(at(9)))
     assert respond(client, tok, item(client, tok, d["id"]), "decline")["status"] == "declined"
-    # other time with a note only
-    n = mk_ap(client, w, starts_at=z(at(10)))
-    assert respond(client, tok, item(client, tok, n["id"]), "other_time", note="בבוקר?")["status"] == "change_requested"
     # shape errors never reach the database
     s = mk_ap(client, w, starts_at=z(at(11)))
     it = item(client, tok, s["id"])
     before = len([1 for m, t, *_ in fake.log if t == "appointments" and m == "PATCH"])
-    for bad in ({"response": "other_time"}, {"response": "confirm", "requested_starts_at": z(at(12))}, {"response": "decline", "requested_starts_at": z(at(12))},
-                {"response": "other_time", "requested_starts_at": z(NOW - timedelta(days=1))}, {"response": "other_time", "requested_starts_at": z(at(days=900))},
-                {"response": "other_time", "requested_starts_at": "2030-01-01T10:00:00"}, {"response": "cancel"}, {"response": "confirm", "extra": 1},
+    for bad in ({"response": "confirm", "requested_starts_at": z(at(12))}, {"response": "decline", "requested_starts_at": z(at(12))},
+                
+                {"response": "cancel"}, {"response": "confirm", "extra": 1},
                 {"response": "confirm", "note": ""}, {"response": "confirm", "note": "x" * 501}, {"response": "confirm", "view_hash": "zz"},
                 {"response": "confirm", "version": 0}):
         body = {"version": it["version"], "view_hash": it["view_hash"], **bad}
@@ -275,7 +278,7 @@ def test_confirm_decline_other_time_and_their_rules(client, fake, w):
     assert item(client, tok, s["id"])["version"] == 1
     # audit
     last = [r for r in fake.tables["audit_log"] if r["action"] == "appointment_response"]
-    assert len(last) >= 4 and all(r["actor"] == "customer" for r in last) and tok not in str(last)
+    assert len(last) >= 2 and all(r["actor"] == "customer" for r in last) and tok not in str(last)
 
 
 def test_portal_response_refusals(client, fake, w):
@@ -339,7 +342,7 @@ def test_stale_hash_changed_content_and_started(client, fake, w):
     # started: no actions any more, a late response is refused
     row["starts_at"] = z(NOW - timedelta(minutes=5))
     assert item(client, tok, ap["id"])["actions"] == []
-    err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 1, "view_hash": base, "response": "other_time", "note": "x"},
+    err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 1, "view_hash": base, "response": "decline"},
                     headers=ptok(tok)), 409, "invalid_state")
 
 
@@ -502,9 +505,7 @@ def test_extreme_times_are_422_never_500(client, fake, w):
             r = client.get(f"{_API}/appointments", params=q, headers=hdr())
             assert r.status_code == 422, (q, r.status_code)  # years outside 2000-2100 are refused (glibc strftime also does not pad year 1)
         for r in (post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": x}),
-                  post(client, f"/appointments/{ap['id']}/reschedule", {"version": 1, "starts_at": x}),
-                  client.post(f"{_API}/portal/appointments/{ap['id']}/response", headers=ptok(tok),
-                              json={"version": 1, "view_hash": it["view_hash"], "response": "other_time", "requested_starts_at": x})):
+                  post(client, f"/appointments/{ap['id']}/reschedule", {"version": 1, "starts_at": x})):
             assert r.status_code == 422, (x, r.text)
     assert fake.tables["appointments"][0]["version"] == 1
 
@@ -516,8 +517,6 @@ def test_whole_minutes_only(client, fake, w):
     for s in (z(at() + timedelta(seconds=30)), z(at() + timedelta(milliseconds=500)), z(at() + timedelta(microseconds=1))):
         assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": s}).status_code == 422, s
         assert post(client, f"/appointments/{ap['id']}/reschedule", {"version": 1, "starts_at": s}).status_code == 422, s
-        assert client.post(f"{_API}/portal/appointments/{ap['id']}/response", headers=ptok(tok),
-                           json={"version": 1, "view_hash": it["view_hash"], "response": "other_time", "requested_starts_at": s}).status_code == 422, s
     mk_ap(client, w, starts_at=z(at()).replace("Z", ".000Z"))
     assert fake.tables["appointments"][0]["version"] == 1
 

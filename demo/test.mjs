@@ -151,14 +151,12 @@ await step('send the estimate: the message is shown, WhatsApp is not opened; a11
   portalUrl = await page.$eval('#demo-wa a.btn.primary', (a) => a.href); await a11y('whatsapp panel');
 });
 
-await step('customer portal: visit + estimate, confirm step, "מאשר/ת"; a11y', async () => {
+await step('customer portal: visit + estimate are ONE request with one "מאשר/ת"; a11y', async () => {
   await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/portal.html')), page.click('#demo-wa a.btn.primary')]);
-  await page.waitForSelector('[id^=dec-ok-]'); has(await text('#h1'), 'תודה שפנית', 'headline');
-  has(await body(), 'הצעת מחיר', 'estimate'); has(await body(), '₪413', 'total'); await shot('portal-estimate'); await a11y('portal estimate');
-  await page.click('[id^=ok-]'); await waitText('#status', 'התשובה נשלחה'); await page.waitForSelector('[id^=dec-ok-]');
-  await page.click('[id^=dec-ok-]'); await page.waitForSelector('[id^=cf-][id$=-yes]');
-  has(await text('[id^=cf-]'), 'לאשר הצעה על ₪413', 'confirm question'); await a11y('portal confirm');
-  await page.click('[id^=cf-][id$=-yes]'); await page.waitForSelector('.portal-bill'); eq(await page.$$eval('[id^=dec-ok-]', (n) => n.length), 0, 'no more question');
+  await page.waitForSelector('#ans-ok'); has(await text('#h1'), 'תודה שפנית', 'headline');
+  has(await body(), 'הצעת מחיר', 'estimate'); has(await body(), '₪413', 'total'); has(await text('#ans-ok'), 'מאשר/ת את המועד ואת ההצעה, ₪413', 'what is approved'); await shot('portal-estimate'); await a11y('portal estimate');
+  await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
+  await page.waitForSelector('.portal-bill'); eq(await page.$$eval('#ans-ok', (n) => n.length), 0, 'no more question');
 });
 
 await step('back at the professional: the job moved to the work stage, the decision is in the news', async () => {
@@ -197,7 +195,7 @@ await step('seeded entries: the estimate link from the landing; the finished job
   await go('/'); await page.click('#reset'); await waitText('#reset-status', 'התחיל מחדש');
   eq(await page.evaluate(() => sessionStorage.length), 0, 'state cleared');
   await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/portal.html')), page.click('#enter-customer')]);
-  await page.waitForSelector('[id^=dec-ok-]'); has(await body(), '₪', 'estimate shown');
+  await page.waitForSelector('#ans-ok'); has(await body(), '₪', 'estimate shown');
   await go('/'); await go(`/pages/portal.html#${cfg.demoTokens.bill}`); await waitText('#h1', 'תודה שבחרת בנו'); has(await body(), 'החשבון הסופי', 'seeded final bill');
 });
 

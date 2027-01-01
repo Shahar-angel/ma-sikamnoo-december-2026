@@ -11,7 +11,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
-from app.services import audit, ics
+from app.services import audit, ics, nextstep, portal
 from app.services.ai_voice import find_rows
 from app.services.history import history
 from app.services.bill import money
@@ -66,6 +66,39 @@ async def list_customers(p: dict = Depends(page), q: str | None = Query(None, ma
 @router.post("", response_model=CustomerOut, status_code=201)
 async def create_customer(body: CustomerIn, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     return await sb.insert("customers", {**body.model_dump(), "owner_id": str(user.id)})  # owner always from the JWT
+
+
+@router.get("/board")
+async def customers_board(sb: Supabase = Depends(db)):
+    """Every customer with the group, the one status line and the next step (services/nextstep), most urgent first."""
+    # shortcut: 500 newest customers and one page of rows per table; page in the database when a professional outgrows it
+    people = await sb.select("customers", {"order": "created_at.desc,id.desc", "limit": "500"})
+    jobs = await sb.select("work_orders", {"status": any_of(set(WorkOrderStatus) - {WorkOrderStatus.closed}), "order": "created_at.desc,id.desc", "limit": "1000"})
+    newest = {}
+    for j in jobs:
+        newest.setdefault(j["customer_id"], j)
+    active = {j["id"] for j in newest.values() if j["status"] != "completed"}
+    rows = {}
+    for table in ("appointments", "work_agreements", "change_requests", "permissions"):
+        rows[table] = {}
+        if active:
+            for r in await sb.select(table, {"work_order_id": any_ids({UUID(i) for i in active}), "order": "created_at.asc,id.asc", "limit": "1000"}):
+                rows[table].setdefault(r["work_order_id"], []).append(r)
+    profile = await sb.select("profiles", {})
+    diag = not profile or profile[0].get("diagnosis_enabled") is not False
+    now, items = datetime.now(timezone.utc), []
+    for c in people:
+        job = newest.get(c["id"])
+        of = lambda table: rows[table].get(job["id"], []) if job else []
+        st = nextstep.customer_status(c["id"], job, of("appointments"), of("work_agreements"), of("change_requests"), of("permissions"), diag, now)
+        items.append({"id": c["id"], "full_name": c["full_name"], "phone": c["phone"], "address": c["address"], "title": job["title"] if job else None, **st})
+
+    def order(i):  # finished jobs newest first; everything else: rank, then the oldest wait or the nearest visit
+        t = datetime.fromisoformat(i["at"]).timestamp()
+        return (i["rank"], -t if i["group"] == "done" else t, i["full_name"])
+
+    items.sort(key=order)
+    return {"groups": [{"key": k, "label": v} for k, v in nextstep.GROUPS.items()], "items": [{k: v for k, v in i.items() if k not in ("rank", "at")} for i in items]}
 
 
 @router.get("/{customer_id}", response_model=CustomerOut)
@@ -140,8 +173,12 @@ async def customer_history(customer_id: UUID, request: Request, start: datetime 
 
 
 @router.patch("/{customer_id}", response_model=CustomerOut)
-async def patch_customer(customer_id: UUID, body: CustomerPatch, sb: Supabase = Depends(db)):
+async def patch_customer(customer_id: UUID, body: CustomerPatch, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    before = await sb.select("customers", {"id": eq(customer_id)})
     rows = await sb.update("customers", {"id": eq(customer_id)}, body.changes())
     if not rows:
         raise NOT_FOUND
+    if before and before[0]["phone"] != rows[0]["phone"]:  # the old number may belong to someone else now: its links stop
+        for job in await sb.select("work_orders", {"customer_id": eq(customer_id)}):
+            await portal.revoke_links(request.app.state.sb, user.id, UUID(job["id"]))
     return rows[0]

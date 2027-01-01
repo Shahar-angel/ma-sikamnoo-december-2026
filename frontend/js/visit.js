@@ -5,7 +5,7 @@ import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
 import { fmtDT, fmtT, grp, ilDate, ilInstant, newWindow } from "./ui.js";
-import { VISIT_KIND, fullText, msgVisit } from "./messages.js";
+import { LABEL, VISIT_KIND, fullText, msgVisit, withRequest } from "./messages.js";
 import { diagOn, loadProfile, vatMode } from "./wrap.js";
 import { VISIT_BUTTON } from "./stage.js";
 
@@ -144,15 +144,17 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
   // the link and the profile are fetched together with the message body: the shorter the wait after the press, the likelier the browser still lets WhatsApp open
-  const [{ url }, m, prof] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile()]);
-  const link = waUrl(phone, fullText(m, name, prof, url));
+  const [{ url }, own, prof, job, request] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), api(`/work-orders/${woId}`), api(`/work-orders/${woId}/request`)]);
+  if (own.label === LABEL.approve && request.expired) throw new Error("המועד של הביקור כבר עבר. קבעו מועד חדש ואז שלחו");
+  const m = withRequest(own, request);
+  const link = waUrl(phone, fullText(m, name, prof, url, job));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener"); // with noopener the browser returns null even when it opened: a refusal cannot be seen, so the result sheet always shows the button too
   return link;
 }
 
 // A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
-export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address, fee_total: appt.fee_total, add_vat: appt.add_vat }) });
+export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ ...appt, address: appt.location || address }) });
 
 // every send's result shows this button
 export function waLinkNode(link) {

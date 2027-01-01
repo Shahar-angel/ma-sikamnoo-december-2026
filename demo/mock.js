@@ -319,7 +319,7 @@
         const a = m && db.appts.find((x) => x.id === m[1]), done = needs && (!!w.completed_at || w.status === "closed" || (!!m && (!a || a.version > +m[2])));
         return { id: e.id, created_at: e.created_at, text: e.description, work_order_id: w.id, customer_id: c.id, customer_name: c.full_name, kind: e.source_reference === "feedback" ? "feedback" : "answer", needs_action: needs && !done, handled: !!done,
           keep: (ts(e.created_at) > seen && !opened.includes(e.id)) || (needs && !done) }; })
-      .filter((i) => i.keep).slice(0, 20).map(({ keep, ...i }) => i);
+      .filter((i) => i.keep).filter((i, n, all) => i.kind === "feedback" || all.findIndex((j) => j.work_order_id === i.work_order_id && j.created_at === i.created_at) === n).slice(0, 20).map(({ keep, ...i }) => i);
     return ok({ items });
   });
   R("POST", "/customer-news/seen", (_m, b) => { const up = Math.min(ts(b.up_to), Date.now()); if (isNaN(up)) return body422; db.profile.news_seen_at = isoMs(up); return ok({ seen_at: db.profile.news_seen_at }); });
@@ -362,11 +362,26 @@
     if (!t || t.exp < Date.now() || !wo(t.wo)) return null;
     const w = wo(t.wo); return { t, w, c: cust(w.customer_id) };
   }
+  // the one request: everything that waits on the job (the demo has visits and estimates only)
+  function waiting(w) {
+    const open = w.status !== "completed" && w.status !== "closed";
+    const visits = open ? db.appts.filter((a) => a.work_order_id === w.id && a.status === "proposed").sort((a, b) => ts(a.starts_at) - ts(b.starts_at)) : [];
+    const ags = db.ags.filter((a) => a.work_order_id === w.id && a.status === "pending").sort((a, b) => a.version - b.version).slice(-1);
+    const parts = [...visits.map((a) => ({ type: "appointment", id: a.id, version: a.version })), ...ags.map((a) => ({ type: "agreement", id: a.id, version: a.version }))];
+    return parts.length ? { visits, ags, parts, hash: hash([visits.map(apptView), ags.map(view)]), expired: visits.some((a) => ts(a.starts_at) <= Date.now()),
+      estimate_after_diagnosis: visits.some((a) => a.kind === "diagnosis") && !db.ags.some((a) => a.work_order_id === w.id && ["pending", "approved"].includes(a.status)) } : null;
+  }
+  R("GET", `/work-orders/${ID}/request`, (m) => {
+    const w = wo(m[1]); if (!w) return NOT_FOUND;
+    const r = waiting(w);
+    return ok({ parts: r ? [...r.visits.map((a) => ({ type: "appointment", ...apptOut(a), fee: a.fee_total ? { net_amount: a.net_amount, vat_rate: a.vat_rate, total: a.fee_total } : null })), ...r.ags.map((a) => ({ type: "agreement", ...agOut(a) }))] : [],
+      expired: !!r && r.expired, estimate_after_diagnosis: !!r && r.estimate_after_diagnosis, agreed_total: bill(w.id).total });
+  });
   R("GET", "/portal", (_m, _b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
     const { w, c, t } = x, p = db.profile, open = w.status !== "completed" && w.status !== "closed", fb = db.events.find((e) => e.work_order_id === w.id && e.source_reference === "feedback");
     const appts = db.appts.filter((a) => a.work_order_id === w.id).sort((a, b) => ts(a.starts_at) - ts(b.starts_at)).map((a) => {
-      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "other_time", "decline"] })[a.status] || [] : []; // one answer per version: an answered visit is information only
+      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "decline"] })[a.status] || [] : []; // one answer per version: an answered visit is information only
       return { id: a.id, kind: a.kind, starts_at: a.starts_at, duration_minutes: a.duration_minutes, location: a.location, note: a.note, fee: a.fee_total ? { net_amount: a.net_amount, vat_rate: a.vat_rate, total: a.fee_total } : null, version: a.version, status: a.status,
         requested_starts_at: a.requested_starts_at, response_note: a.response_note, awaiting_response: actions.length > 0, actions, ...(actions.length ? { view_hash: apptView(a) } : {}) };
     });
@@ -374,30 +389,28 @@
       return { id: o.id, terms: o.terms, total_amount: o.total_amount, currency: o.currency, version: o.version, items: o.items, net_amount: o.net_amount, add_vat: o.add_vat, subtotal: o.subtotal, vat_rate: o.vat_rate, vat_amount: o.vat_amount, is_estimate: o.is_estimate,
         has_unknown: o.has_unknown, overrun_cap: o.overrun_cap, status: o.status, revised, awaiting_decision: pending, ...(pending ? { view_hash: view(a) } : {}) }; });
     const events = db.events.filter((e) => e.work_order_id === w.id && e.visibility === "customer").sort((a, b) => ts(a.created_at) - ts(b.created_at)).map((e) => ({ event_type: e.event_type, description: e.description, created_at: e.created_at, author: e.created_by ? "professional" : "system" }));
-    return ok({ work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, has_email: !!c.email, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
+    const r = waiting(w);
+    return ok({ request: r && { parts: r.parts, hash: r.hash, expired: r.expired, estimate_after_diagnosis: r.estimate_after_diagnosis }, work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, has_email: !!c.email, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
       professional: { business_name: p.business_name, full_name: p.full_name, phone: p.phone, website: p.website ?? null, a11y_contact_name: p.a11y_contact_name, a11y_contact_phone: p.a11y_contact_phone, a11y_contact_email: p.a11y_contact_email },
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
   });
-  R("POST", "/portal/decisions", (_m, b, _q, h) => {
+  R("POST", "/portal/answer", (_m, b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
-    if (b?.type !== "agreement") return UNAVAILABLE;
-    const a = db.ags.find((y) => y.id === b.id && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
-    if (a.status !== "pending" || a.version !== b.version || view(a) !== b.view_hash) return E(409, "stale_version", "הבקשה עודכנה");
-    const yes = b.decision === "approved"; a.status = yes ? "approved" : "rejected";
-    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null);
-    return ok({ type: "agreement", id: a.id, decision: b.decision, recorded: true });
-  });
-  R("POST", `/portal/appointments/${ID}/response`, (m, b, _q, h) => {
-    const x = portalCtx(h); if (!x) return NOT_FOUND;
-    const a = db.appts.find((y) => y.id === m[1] && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
-    if (a.status !== "proposed" || a.version !== b.version || apptView(a) !== b.view_hash) return E(409, "status_changed", "הפגישה השתנתה. רעננו את הדף");
-    const kind = a.kind === "diagnosis" ? "ביקור האבחון" : "הביקור לעבודה";
-    if (b.response === "confirm") { if (b.email) cust(x.w.customer_id).email ||= b.email; a.status = "confirmed"; a.confirmed_starts_at = a.starts_at; addEvent(x.w.id, "appointment", `הלקוח אישר: ${kind} ב-${local(ts(a.starts_at))}`, "customer_approved", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else if (b.response === "decline") { a.status = "declined"; addEvent(x.w.id, "appointment", `הלקוח דחה: ${kind} ב-${local(ts(a.starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else if (b.response === "other_time" && b.requested_starts_at) { a.status = "change_requested"; a.requested_starts_at = iso(ts(b.requested_starts_at)); addEvent(x.w.id, "appointment", `הלקוח ביקש מועד אחר: ${local(ts(a.requested_starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else return body422;
-    a.version++; a.last_actor = "customer"; return ok({ id: a.id, status: a.status, version: a.version, recorded: true });
+    const r = waiting(x.w);
+    if (!r || r.hash !== b?.hash || r.expired || !["approved", "rejected"].includes(b.decision)) return E(409, "view_changed", "התוכן השתנה. רעננו את הדף");
+    const yes = b.decision === "approved", stamp = isoMs(Date.now()); // one answer: its events carry one time
+    for (const a of r.ags) {
+      a.status = yes ? "approved" : "rejected";
+      addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null).created_at = stamp;
+    }
+    for (const a of r.visits) {
+      const kind = a.kind === "diagnosis" ? "ביקור האבחון" : "הביקור לעבודה";
+      a.status = yes ? "confirmed" : "declined"; if (yes) a.confirmed_starts_at = a.starts_at;
+      addEvent(x.w.id, "appointment", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${kind} ב-${local(ts(a.starts_at))}`, yes ? "customer_approved" : "original", `appointment ${a.id} v${a.version + 1}`, "customer", null).created_at = stamp;
+      a.version++; a.last_actor = "customer";
+    }
+    return ok({ decision: b.decision, recorded: true });
   });
   R("POST", "/portal/feedback", (_m, b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
