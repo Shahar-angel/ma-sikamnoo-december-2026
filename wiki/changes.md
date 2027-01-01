@@ -2588,3 +2588,7 @@
 - עודכן: ` frontend/js/agentbar.js `
 - עודכן: ` frontend/js/agentcard.js `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 15:30] feature/agent-understanding
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` wiki/log.md `

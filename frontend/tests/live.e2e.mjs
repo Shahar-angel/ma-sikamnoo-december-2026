@@ -146,8 +146,22 @@ await step('home: one big agent button, recording and typing small under it; the
   eq(await live(() => window.__live.mics), 0, 'nothing asked of the microphone');
   await axe('home-idle');
   await page.goto(base + '/pages/customers.html', { waitUntil: 'networkidle0' });
-  await page.waitForSelector('#agent-start'); eq(await page.$$eval('#mic', (n) => n.length), 0, 'no second big mic');
+  await page.waitForSelector('#agent-start'); eq(await page.$$eval('button.mic', (n) => n.length), 0, 'no second big mic');
   eq(await live(() => { const b = document.querySelector('.agent-bar').getBoundingClientRect(); window.scrollTo(0, 1e6); const f = document.querySelector('.site-footer').getBoundingClientRect(); return f.bottom <= b.top + 1 || f.bottom <= innerHeight - b.height + 1; }), true, 'the bar covers nothing at the end of the page');
+});
+
+await step('the written line of the guide: one line and one button, no microphone asked, "לא עכשיו" keeps it quiet', async () => {
+  await home(); await page.waitForSelector('.agent-guide a.btn');
+  eq(await page.$$eval('.agent-guide', (n) => n.length), 1, 'one line');
+  eq(await live(() => window.__live.mics), 0, 'nothing asked of the microphone');
+  await axe('guide');
+  await page.setViewport({ width: 320, height: 700 });
+  eq(await live(() => document.documentElement.scrollWidth <= 320), true, 'fits 320px');
+  await page.setViewport({ width: 375, height: 700 });
+  const before = await text('.agent-guide');
+  await page.click('.agent-guide button'); eq(await page.$$eval('.agent-guide', (n) => n.length), 0, 'gone');
+  await home(); await new Promise((r) => setTimeout(r, 800));
+  eq(await live(() => document.querySelector('.agent-guide')?.textContent === undefined || document.querySelector('.agent-guide').textContent) !== before, true, 'that line stays quiet');
 });
 
 await step('first press: what is sent, then one more press; the greeting is the application\'s', async () => {
