@@ -1571,3 +1571,6 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 23:45] feature/main-plus
+- נוסף: ` docs/MAIN_PLUS.md `
