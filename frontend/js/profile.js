@@ -9,13 +9,13 @@ import { $, announce, clearAnnounce, el, focusHeading, openSheet, setError, show
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { isEmail, normUrl } from "./profilefields.js";
-import { notifyCard } from "./notify.js";
+import { askDevice, notifyDevice, notifyOff } from "./notify.js";
 
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone", "owner_email", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"].map((id) => $("#" + id)),
   [name, biz, phone, ownerMail, website, aName, aPhone, aMail] = fields;
 
-// A microphone for a GROUP of fields: one recording, the server reads it (the profile rules of the voice agent) and fills every field it heard; the rest stay as they are.
+// A microphone for a GROUP of fields: one recording, the server reads it (the server's profile rules) and fills every field it heard; the rest stay as they are.
 // The owner corrects by typing, or records the group again, and saves with the one button. map: { part said by the server: [input, its name] }
 function groupMic(kind, label, slot, map) {
   if (!canRecord()) return;
@@ -48,12 +48,18 @@ function emailMic(input, label) {
 }
 emailMic(ownerMail, "אימייל שלכם");
 emailMic(aMail, "אימייל איש הקשר לנגישות");
-let first = false, busy = false;
+let first = false, busy = false, device = null; // the notification block of this device: only while the saved choice is "yes"
+const yes = $("#notif_yes"), no = $("#notif_no");
+fields.push(yes);
+function showDevice(on) {
+  if (!on) { $("#push-slot").replaceChildren(); device = null; }
+  else if (!device) { device = notifyDevice(); $("#push-slot").replaceChildren(device.node); }
+}
 
 // The accessibility contact starts as the business owner (the coordinator may be the owner): while a contact field is still empty or was only filled by this default, it follows the details above.
 // Anything the owner types or records there is theirs from then on.
 const MIRROR = [[name, aName], [phone, aPhone], [ownerMail, aMail]];
-const follow = () => { for (const [src, dst] of MIRROR) if (!dst.dataset.own) { dst.value = src.value.trim(); } };
+const follow = () => { for (const [src, dst] of MIRROR) if (!dst.dataset.own) { dst.value = src.value.trim() || dst.dataset.start || ""; } };
 for (const [src, dst] of MIRROR) { src.addEventListener("input", follow); dst.addEventListener("input", () => { dst.dataset.own = "1"; }); } // the default is set from code, which fires no input event
 
 function validate(v) {
@@ -73,6 +79,7 @@ function validate(v) {
   else if (!PHONE_RE.test(ap)) e.push(["a11y_contact_phone", "מספר הטלפון אינו תקין. למשל 050-1234567"]);
   if (!am) e.push(["a11y_contact_email", "יש להזין אימייל של איש הקשר לנגישות"]);
   else if (!isEmail(am)) e.push(["a11y_contact_email", "כתובת האימייל אינה תקינה. באנגלית בלבד, למשל name@gmail.com"]);
+  if (!yes.checked && !no.checked) e.push(["notif_yes", "בחרו אם לקבל התראות לטלפון: כן או לא"]);
   return e;
 }
 
@@ -85,46 +92,66 @@ if (requireSession("profile")) {
   load();
 }
 
+function fill(p) {
+  name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? ""; ownerMail.value = p.owner_email ?? ""; website.value = p.website ?? "";
+  aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
+  $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
+  $(p.diagnosis_enabled === true ? "#diag_on" : "#diag_off").checked = true;
+  yes.checked = p.notifications === true; no.checked = p.notifications === false;
+  showDevice(yes.checked);
+  for (const [, dst] of MIRROR) if (dst.value) dst.dataset.own = "1"; // a contact that was saved is the owner's choice
+}
+
 async function load() {
   const box = $("#content"), hadFocus = box.contains(document.activeElement); // a retry button was just pressed
   clearAnnounce();
   form.hidden = true;
   box.replaceChildren(stateBox("loading", "טוענים…"));
   try {
-    const p = await api("/profile");
-    name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? ""; ownerMail.value = p.owner_email ?? ""; website.value = p.website ?? "";
-    aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
-    $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
-    $(p.diagnosis_enabled === true ? "#diag_on" : "#diag_off").checked = true;
-    for (const [, dst] of MIRROR) if (dst.value) dst.dataset.own = "1"; // a contact that was saved is the owner's choice
+    fill(await api("/profile"));
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
     first = true; // no profile yet
+    fill({});
+  }
+  if (!aMail.value) { // the sign-in address as a start; what they type (also as their own e-mail) replaces it
+    const d = await api("/profile/defaults").catch(() => null);
+    if (d?.email && !aMail.value) aMail.value = aMail.dataset.start = d.email;
   }
   box.replaceChildren();
   form.hidden = false;
-  if (!$("#push-h")) $("#push-slot").append(notifyCard().node);
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");
   if (hadFocus) focusHeading();
 }
+
+// the same words right by the button (the top line is read out; this one is only seen)
+function saveMsg(text, bad = false) { const m = $("#save-msg"); m.textContent = text; m.classList.toggle("error", bad); }
+form.addEventListener("input", () => saveMsg(""));
 
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (busy) return;
   clearAnnounce();
+  saveMsg("");
   const errors = validate({ full_name: name.value, business_name: biz.value, phone: phone.value, owner_email: ownerMail.value, website: website.value, a11y_contact_name: aName.value, a11y_contact_phone: aPhone.value, a11y_contact_email: aMail.value }).map(([k, message]) => ({ input: $("#" + k), message }));
   showErrors(fields, errors);
-  if (errors.length) return;
+  if (errors.length) { saveMsg(errors.length === 1 ? "לא נשמר. יש שדה אחד לתיקון." : `לא נשמר. יש ${errors.length} שדות לתיקון.`, true); return; }
   busy = true; $("#submit").setAttribute("aria-disabled", "true");
+  const wanted = yes.checked, asked = wanted ? askDevice() : null; // the browser asks only inside the press
   try {
-    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, owner_email: ownerMail.value.trim() || null, website: normUrl(website.value), a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add", diagnosis_enabled: !$("#diag_off").checked } });
+    await api("/profile", { method: "PUT", body: { full_name: name.value.trim(), business_name: biz.value.trim() || null, phone: phone.value.trim() || null, owner_email: ownerMail.value.trim() || null, website: normUrl(website.value), a11y_contact_name: aName.value.trim(), a11y_contact_phone: aPhone.value.trim(), a11y_contact_email: aMail.value.trim(), vat_mode: $("#vat_exempt").checked ? "exempt" : "add", diagnosis_enabled: !$("#diag_off").checked, notifications: wanted } });
+    if (!wanted) notifyOff();
+    showDevice(wanted);
+    if (wanted && (await asked) === "granted") { await device.ready; await device.enable(asked); }
     if (first) { location.replace("/pages/home.html"); return; }
     website.value = normUrl(website.value) ?? ""; // shown as it was saved ("example.co.il" -> "https://example.co.il")
     announce("✓ הפרטים נשמרו");
+    saveMsg("✓ הפרטים נשמרו");
   } catch (e) {
     if (e.status === 401) return;
     announce(e.message, { error: true });
+    saveMsg(e.message, true);
     if (e.refetch) load(); // 409: show what the server has now
   } finally { busy = false; $("#submit").removeAttribute("aria-disabled"); }
 });

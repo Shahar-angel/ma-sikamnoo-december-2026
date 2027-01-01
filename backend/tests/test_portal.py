@@ -12,7 +12,13 @@ from tests.helpers import API, PNG, decide, link, mk, open_wo, post, ptok, raw_a
 from tests.test_auth import err
 from tests.test_records import EV, up
 
-TOP = {"work_order", "customer", "expires_at", "agreed_total", "appointments", "professional", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates", "bill", "feedback", "can_feedback"}
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """The per-part rules (version, hash, trigger, audit) live under the one-part routes; their whole-request guard has its own test (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda req: None)
+
+
+TOP = {"work_order", "customer", "has_email", "expires_at", "agreed_total", "appointments", "professional", "request", "agreements", "permissions", "changes", "events", "attachments", "overrun", "updates", "bill", "feedback", "can_feedback"}
 MONEY = {"items", "net_amount", "add_vat", "subtotal", "vat_rate", "vat_amount"}
 ITEM = {"id", "status", "awaiting_decision", "version", "view_hash"}
 
@@ -34,27 +40,39 @@ def test_link_created_once_only_hash_stored_url_format(client, fake):
     m = re.fullmatch(r"https://portal\.example\.test/portal\.html#([A-Za-z0-9_-]{43})", url)
     assert m
     token = m.group(1)
-    row = fake.tables["portal_tokens"][0]
+    (row,) = [t for t in fake.tables["portal_tokens"] if t["kind"] == "link"]
     assert row["token_hash"] == sha(token) and row["owner_id"] == A and row["work_order_id"] == w["id"]
     assert token not in json.dumps(fake.tables, default=str) and token not in json.dumps(fake.log, default=str)
     days = (datetime.fromisoformat(row["expires_at"]) - datetime.now(timezone.utc)).days
     assert days in (29, 30)
     assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer"
-    assert [a["action"] for a in fake.tables["audit_log"]] == ["portal_link_created"]
+    assert [a["action"] for a in fake.tables["audit_log"]] == ["app_invite_created", "portal_link_created"]  # the first message also invites to the app
     assert token not in json.dumps(fake.tables["audit_log"])
 
 
-def test_new_link_revokes_previous_and_delete_revokes(client, fake):
+def test_the_visit_note_never_reaches_the_customer(client, fake):
+    w = open_wo(client)
+    when = (datetime.now(timezone.utc) + timedelta(days=3)).replace(second=0, microsecond=0).isoformat()
+    assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": when, "note": "קוד לשער 4321"}).status_code == 201
+    t = link(client, w)
+    for r in (client.get(f"{API}/portal", headers=ptok(t)), client.get(f"{API}/work-orders/{w['id']}/request", headers=hdr())):
+        assert r.status_code == 200 and "4321" not in r.text
+
+
+def test_old_links_stay_until_revoked_and_a_new_phone_revokes_them(client, fake):
     w = open_wo(client)
     t1 = link(client, w)
     t2 = link(client, w)
     assert t1 != t2
-    assert client.get(f"{API}/portal", headers=ptok(t1)).status_code == 404
-    assert client.get(f"{API}/portal", headers=ptok(t2)).status_code == 200
-    assert len([t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None]) == 1
+    assert [client.get(f"{API}/portal", headers=ptok(t)).status_code for t in (t1, t2)] == [200, 200]  # the old message opens the page as it is now
+    assert client.patch(f"{API}/customers/{w['customer_id']}", json={"address": "הגפן 9"}, headers=hdr()).status_code == 200
+    assert client.get(f"{API}/portal", headers=ptok(t1)).status_code == 200  # only a new phone revokes
+    assert client.patch(f"{API}/customers/{w['customer_id']}", json={"phone": "052-9998887"}, headers=hdr()).status_code == 200
+    assert [client.get(f"{API}/portal", headers=ptok(t)).status_code for t in (t1, t2)] == [404, 404]
+    t3 = link(client, w)
     r = client.delete(f"{API}/work-orders/{w['id']}/portal-link", headers=hdr())
     assert r.status_code == 200 and r.json() == {"revoked": 1}
-    assert client.get(f"{API}/portal", headers=ptok(t2)).status_code == 404
+    assert client.get(f"{API}/portal", headers=ptok(t3)).status_code == 404
     assert "portal_link_revoked" in [a["action"] for a in fake.tables["audit_log"]]
 
 
@@ -204,7 +222,7 @@ def test_decisions_full_flow_totals_and_audit(client, fake):
     r = decide(client, tok, "agreement", v["agreements"][0])
     assert r.status_code == 200 and r.json() == {"type": "agreement", "id": a["id"], "decision": "approved", "recorded": True}
     assert r.headers["cache-control"] == "no-store"
-    token_row = fake.tables["portal_tokens"][0]
+    token_row = next(t for t in fake.tables["portal_tokens"] if t["kind"] == "link")
     ap = fake.tables["approvals"][0]
     assert ap["customer_identity_reference"] == token_row["id"] and ap["request_version"] == 1 and ap["owner_id"] == A
     assert ap["snapshot"]["customer"]["full_name"] and ap["snapshot"]["work_order"]["title"]
@@ -283,6 +301,9 @@ def test_view_changed_between_get_and_decision(client, fake, edit):
     table, field, value = edit
     rid = w["id"] if table == "work-orders" else w["customer_id"]
     assert client.patch(f"{API}/{table}/{rid}", json={field: value}, headers=hdr()).status_code == 200
+    if field == "phone":  # the old number's links stop altogether
+        err(decide(client, tok, "agreement", item), 404, "not_found")
+        return
     err(decide(client, tok, "agreement", item), 409, "view_changed")
     assert not fake.tables["approvals"]
     assert decide(client, tok, "agreement", view(client, tok)["agreements"][0]).status_code == 200  # a fresh view works
@@ -384,3 +405,16 @@ def test_secrets_not_in_logs_or_errors(client, fake, caplog):
     assert r.status_code == 502 and "internal" not in r.text and "secret-detail" not in r.text
     for s in (tok, sha(tok), SECRET_VALUE, PUB, "secret-detail"):
         assert s not in caplog.text, s
+
+
+def test_live_links_per_job_are_bounded_and_finishing_the_job_ends_them_all(client, fake):
+    w = open_wo(client)
+    tokens = [link(client, w) for _ in range(7)]
+    live = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None and t["kind"] == "link"]
+    assert len(live) == 5 and client.get(f"{API}/portal", headers=ptok(tokens[-1])).status_code == 200
+    assert [client.get(f"{API}/portal", headers=ptok(t)).status_code for t in tokens].count(404) == 2
+    for row in live:  # as if they had months left
+        row["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=90)).isoformat()
+    assert client.post(f"{API}/work-orders/{w['id']}/complete", headers=hdr()).status_code == 200
+    assert client.patch(f"{API}/work-orders/{w['id']}", json={"status": "closed"}, headers=hdr()).status_code == 200
+    assert all(datetime.fromisoformat(t["expires_at"]) <= datetime.now(timezone.utc) + timedelta(days=14) for t in live)

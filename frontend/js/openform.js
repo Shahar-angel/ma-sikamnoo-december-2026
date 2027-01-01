@@ -1,4 +1,4 @@
-// The "הסוכן הבין" card for opening as an editable form: every field can be changed in place before "נכון". Nothing is saved here:
+// The "זה מה שהבנו" card for opening as an editable form: every field can be changed in place before "נכון". Nothing is saved here:
 // read() returns the draft that open.js stores in sessionStorage, and open.js creates everything only at its final button.
 import { api } from "./api.js";
 import { announce, el, setError, showErrors } from "./dom.js";
@@ -13,7 +13,7 @@ const MONEY_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
 const KINDS = [["part", "חלק"], ["labor", "עבודה"], ["other", "אחר"]];
 const money = (v) => (MONEY_RE.test(v) && Number(v) > 0 ? Number(v).toFixed(2) : null);
 
-// Per-field re-record: the recognized text REPLACES the field. Phone and price words become digits on the server (the agent's own helpers); hidden when the browser has no recognizer.
+// Per-field re-record: the recognized text REPLACES the field. Phone and price words become digits on the server (the server's own helpers); hidden when the browser has no recognizer.
 export function micFor(input, label, kind, { long = false } = {}) {
   if (!canRecord()) return null;
   const b = el("button", { type: "button", class: "btn secondary mic-btn", "aria-label": `הקלטה מחדש: ${label}` }, micIcon());

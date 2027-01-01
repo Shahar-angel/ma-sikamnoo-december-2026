@@ -1,9 +1,12 @@
-// home.html: "שלום <שם>", the big microphone (simulated: it opens the typing box), "היום שלך" from the appointments route.
+// home.html: "שלום <שם>", the big recording, the figures, "מחכה לכם" and "היום שלך". Home is for starting new work: no news list, nothing is marked read.
 import { api } from "./api.js";
-import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
+import { $, el } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
-import { notifyCard } from "./notify.js";
-import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
+import { notifyState } from "./notify.js";
+import { firstIntro } from "./intro.js";
+import { customerCard, overview } from "./board.js";
+import { reconnectBox } from "./gcal.js";
+import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, liveRefresh, q, redraw } from "./ui.js";
 
 if (boot("home")) guard($("#content"), load);
 
@@ -28,63 +31,51 @@ async function load() {
     today.length ? el("ul", { class: "list", "aria-label": "הביקורים של היום" }, ...today.map(visit)) : el("p", { id: "today-empty" }, "אין ביקורים היום"),
     !today.length && later ? el("p", { class: "mut", id: "today-next" }, "הביקור הבא: ", bdi(fmtDT(later.starts_at)), `, ${later.customer_name || "לקוח"}`) : null,
     waiting ? el("p", { class: "mut" }, `לקוחות שעוד לא ענו: ${waiting}`) : null);
-  const news = newsBox();
-  $("#content").replaceChildren(slot, news.node, todayCard); // the mic first, then what is new (only when there is something), then the quiet "today" box
-  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: (h) => { todayCard.hidden = h; news.setAway(h); } });
-  news.start();
+  const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
+  const mine = el("div", { class: "card mine-card", role: "group", "aria-labelledby": "mine-h", hidden: true }); // "מחכה לכם": the board's first group, most urgent first
+  const glance = el("div", {}); // who waits, who is waited for, the money: filled with the board
+  // what comes first follows the state: a visit in the next three hours, then what waits for him. Decided when the page opens: nothing moves while he reads
+  const soon = today.some((a) => a.status !== "cancelled" && Date.parse(a.starts_at) - Date.now() < 3 * 3600000 && Date.parse(a.starts_at) + (a.duration_minutes || 60) * 60000 > Date.now());
+  $("#content").replaceChildren(slot, glance, mine, ...(soon ? [todayCard] : []), cal, ...(soon ? [] : [todayCard]));
+  let waits = 0;
+  let seen = "";
+  const drawBoard = (b) => {
+    if (JSON.stringify(b) === seen) return;
+    seen = JSON.stringify(b);
+    const list = b.items.filter((i) => i.group === "mine");
+    waits = list.length;
+    if (b.items.length && b.money) { glance.replaceChildren(overview(b, { counts: true })); glance.hidden = todayCard.hidden; }
+    if (!waits) { mine.replaceChildren(); mine.hidden = true; return; }
+    mine.replaceChildren(el("h2", { id: "mine-h" }, `מחכה לכם (${waits})`), el("ul", { class: "list", "aria-label": "מחכה לכם" }, ...list.slice(0, 3).map(customerCard)),
+      ...(waits > 3 ? [el("a", { class: "btn secondary block", id: "mine-all", href: "/pages/customers.html" }, "לכל מה שמחכה")] : []));
+    mine.hidden = todayCard.hidden;
+  };
+  api("/customers/board").then((b) => { firstIntro(b.items.length); drawBoard(b); }).catch(() => {}); // the first time, with nothing here yet: the short explanation
+  liveRefresh(async () => { // an answer shows up by itself
+    const b = await api("/customers/board");
+    if (JSON.stringify(b) !== seen && !redraw(() => drawBoard(b))) return false;
+  });
+  let broken = false;
+  api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
+  const away = (h) => { glance.hidden = h; mine.hidden = h || !waits; todayCard.hidden = h; cal.hidden = h || !broken; };
+  mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away });
+  if (p.notifications === true) notifyWhileOpen();
 }
 
-// "חדש מהלקוחות": what the customers decided and did not leave home yet. An item leaves when the professional opens it (it is marked seen on the server) or marks all as read.
-// An item that needs him (the customer asked for another time, or rejected) stays until it is handled; the server derives that from the data and then sends handled: true, shown as "טופל".
-// While the page is open and visible it is checked about once a minute; a new decision is announced. The phone notification switch (notify.js) sits in the card; with Web Push on,
-// the system shows the notification, otherwise the app itself shows one while it is open (when the professional allowed it).
-function newsBox() {
-  const list = el("ul", { class: "list", "aria-label": "החלטות חדשות של לקוחות" });
-  const seenBtn = el("button", { type: "button", class: "btn secondary", id: "news-seen" }, "סימון הכול כנקרא");
-  const push = notifyCard();
-  const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn), push.node);
-  let items = [], known = null, busy = false, away = false;
-  const sync = () => { node.hidden = away || !items.length; }; // the card shows only while there is news; the switch also lives on the profile
-  const tag = (n) => n.kind === "feedback" ? stateTag("ok", "משוב") : n.handled ? stateTag("ok", "טופל") : n.needs_action ? stateTag("act", "דרושה תגובה שלך") : stateTag("ok", "הלקוח ענה");
-  const render = () => {
-    list.replaceChildren(...items.map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}`, "data-news": n.id },
-      el("span", { class: "name" }, n.customer_name), el("span", {}, n.text), el("span", { class: "sub" }, bdi(fmtDT(n.created_at)), " ", tag(n))))));
-    sync();
+// A device without Web Push notifies only while the app is open (notify.js, mode "page"). Web Push does it by itself otherwise.
+// The system notification never carries customer-written text (it would look like it comes from the app).
+async function notifyWhileOpen() {
+  const st = await notifyState().catch(() => null);
+  if (st?.mode !== "page" || !st.on) return;
+  let known = null;
+  const poll = async () => {
+    const items = (await api("/customer-news").catch(() => null))?.items;
+    if (!items) return;
+    for (const n of known ? items.filter((x) => !known.has(x.id)).slice(0, 3) : []) {
+      try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ }
+    }
+    known = new Set(items.map((n) => n.id));
   };
-  async function poll(initial) {
-    if (busy) return;
-    busy = true;
-    try {
-      const fresh = (await api("/customer-news")).items;
-      const ids = new Set(fresh.map((n) => n.id));
-      const added = known ? fresh.filter((n) => !known.has(n.id)) : [];
-      known = ids; items = fresh; render();
-      if (!initial && added.length) {
-        announce(added.map((n) => `${n.customer_name}: ${n.text}`).join(". "));
-        // the system notification never carries customer-written text (it would look like it comes from the app); the page shows it. Not when Web Push does it already.
-        const st = push.state;
-        if (st && st.mode === "page" && st.on && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
-      }
-    } catch { /* a missed poll is fine: the next one tries again */ } finally { busy = false; }
-  }
-  // opening an item marks it seen first (a short wait, never a block), then goes to the card
-  list.addEventListener("click", async (ev) => {
-    const a = ev.target.closest("a[data-news]");
-    if (!a || ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-    ev.preventDefault();
-    try { await Promise.race([api(`/customer-news/${a.dataset.news}/seen`, { method: "POST" }), new Promise((r) => setTimeout(r, 2500))]); } catch { /* going to the card matters more than the mark */ }
-    location.assign(a.href);
-  });
-  seenBtn.addEventListener("click", async () => {
-    if (!items.length) return;
-    clearAnnounce(); seenBtn.setAttribute("aria-disabled", "true");
-    try { await api("/customer-news/seen", { method: "POST", body: { up_to: items[0].created_at } }); known = null; await poll(true); announce(items.length ? "✓ סומן כנקרא. מה שעוד מחכה לתגובה שלכם נשאר." : "✓ סומן כנקרא"); focusHeading(); }
-    catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { seenBtn.removeAttribute("aria-disabled"); }
-  });
-  sync();
-  return { node, get count() { return items.length; }, setAway(h) { away = h; sync(); }, start() {
-    poll(true);
-    setInterval(() => { if (document.visibilityState === "visible") poll(false); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(false); });
-  } };
+  poll();
+  setInterval(poll, 60000);
 }

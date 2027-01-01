@@ -15,7 +15,8 @@ from app.services.quota import daily_quota
 from app.models.ai import AiStatus, AiTask
 from app.agents import hebrew as H, opening as O
 from app.agents.extract import phone as ph
-from app.agents.mock import MockEngine
+from app.agents.mock import PHONE
+from app.agents.profile_said import profile_parts
 from app.schemas.ai import CheckPermissionIn, ConfirmIn, DraftIn, FieldTextIn, FieldTextOut, ItemsVoiceIn, ProposeIn, TaskOut, VoiceIn
 from app.services import ai_voice as voice, audit, ai, files, stt
 from app.services.supabase import Supabase, eq
@@ -48,7 +49,7 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
                              lambda d: voice.enrich_propose(sb, d))
 
 
-_EMAIL_WORDS = (("שטרודל", "@"), ("סטרודל", "@"), ("נקודה", "."), ("קו תחתון", "_"), ("מקף", "-"), ("גימייל", "gmail"), ("ג'ימייל", "gmail"), ("ג׳ימייל", "gmail"), ("קום", "com"))
+_EMAIL_WORDS = (("שטרודל", "@"), ("סטרודל", "@"), ("נקודה", "."), ("קו תחתון", "_"), ("מקף", "-"), ("גימייל", "gmail"), ("ג'ימייל", "gmail"), ("ג׳ימייל", "gmail"), ("קום", "com"), ("וואלה", "walla"), ("ואלה", "walla"), ("הוטמייל", "hotmail"), ("יאהו", "yahoo"), ("אאוטלוק", "outlook"), ("קו", "co"), ("איי אל", "il"))
 
 
 def spoken_email(text: str) -> str:
@@ -74,18 +75,15 @@ def email_en(text: str) -> str | None:
 
 
 def group_fields(kind: str, text: str) -> dict[str, str]:
-    """A group said in one breath -> the parts that were said. profile: the opening's own profile rules (name, business, phone); person: a name and a phone."""
+    """A group said in one breath -> the parts that were said. profile: name, business, phone; person: name, phone."""
     name, phone = H.person_from_speech(text)
+    phone = (PHONE.findall(text) or [None])[-1] or phone  # the last number said wins
+    phone = phone and (ph(phone) or phone)  # 0521234567 -> 052-1234567
     if kind == "person":
         return {k: v for k, v in (("name", name), ("phone", phone)) if v}
-    _, _, d = MockEngine()._profile({"text": text})
-    got = {k: d[k]["value"] for k in ("full_name", "business_name", "phone") if d.get(k) and d[k]["value"]}
-    if "full_name" not in got and name and not got.get("business_name"):
-        got["full_name"] = name  # only a name, said without "קוראים לי"
-    if "phone" not in got and phone:
+    got = profile_parts(text)
+    if phone:
         got["phone"] = phone
-    if got.get("phone"):
-        got["phone"] = ph(got["phone"]) or got["phone"]  # 0521234567 -> 052-1234567
     return got
 
 

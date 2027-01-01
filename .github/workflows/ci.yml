@@ -43,7 +43,7 @@ jobs:
         with: { node-version: 22 }
       - name: frontend unit tests
         working-directory: frontend/tests
-        run: node route.test.mjs && node stage.test.mjs && node messages.test.mjs && node labels.test.mjs
+        run: node route.test.mjs && node link.test.mjs && node week.test.mjs && node find.test.mjs && node stage.test.mjs && node messages.test.mjs && node labels.test.mjs && node owner-final.test.mjs
       - name: hook tests
         run: |
           git config --global user.name ci && git config --global user.email ci@example.test
@@ -62,7 +62,7 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: npm ci
         working-directory: tools/a11y
-      - run: node e2e.mjs
+      - run: node e2e.mjs && node customer.e2e.mjs && node customer-sync.e2e.mjs && node loop.e2e.mjs
         working-directory: frontend/tests
         env:
           PYTHON: python

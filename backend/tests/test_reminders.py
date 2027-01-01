@@ -23,6 +23,12 @@ from tests.test_appointments import item, mk_ap, respond
 from tests.test_auth import err
 from tests.test_api import CUST
 
+
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """These tests answer one part at a time; the guard that forbids it while more waits has its own tests (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)
+
 API = "/api/v1"
 
 
@@ -58,7 +64,16 @@ class Spy:
     def __init__(self, result=None, boom=None):
         self.calls, self.result, self.boom = [], result, boom
 
-    async def send(self, channel, to, text):
+    def check(self, channel, to):  # everything is allowed: the live gate's local half is tested in test_providers.py
+        return to, None
+
+    def dest_hash(self, channel, dest):
+        return "a" * 64
+
+    def fingerprint(self):
+        return "f" * 64
+
+    async def send(self, channel, to, text, ref, link=None):
         self.calls.append((channel, to, text))
         if self.boom:
             raise self.boom
@@ -490,9 +505,9 @@ def test_paging_is_bounded(client, fake):
     ap = mk_ap(client, w)
     tok = link(client, w)
     respond(client, tok, item(client, tok, ap["id"]), "confirm")
-    assert len(rem(client, ap["id"], query="?limit=100").json()["items"]) == 10
+    assert len(rem(client, ap["id"], query="?limit=100").json()["items"]) == 11  # incl. the customer's calendar e-mail
     assert len(rem(client, ap["id"], query="?limit=3").json()["items"]) == 3
-    assert len(rem(client, ap["id"], query="?limit=3&offset=9").json()["items"]) == 1
+    assert len(rem(client, ap["id"], query="?limit=3&offset=10").json()["items"]) == 1
     for q in ("?limit=101", "?limit=0", "?offset=-1", "?limit=x"):
         err(rem(client, ap["id"], query=q), 422, "validation_error")
     assert len(rem(client, ap["id"]).json()["items"]) <= 50

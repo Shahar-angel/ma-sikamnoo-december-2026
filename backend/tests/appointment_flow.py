@@ -57,7 +57,7 @@ def appointment_story(c, a, b, w, ok):
     ok(c.post(wo("/appointments"), json={"kind": "work", "starts_at": z(base - timedelta(days=30))}, headers=a), 422, "past start")
     ok(c.get(wo("/appointments"), headers=b), 404, "isolation list")
     item = mine(visit["id"])
-    assert item["actions"] == ["confirm", "decline", "other_time"] and item["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"}, "portal item"
+    assert item["actions"] == ["confirm", "decline"] and item["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"}, "portal item"
     assert portal()["professional"].keys() == {"business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"}, "professional contact"
     agreed("after proposal")
 
@@ -77,11 +77,10 @@ def appointment_story(c, a, b, w, ok):
     assert (back["status"], back["version"], back["needs_customer_approval"]) == ("proposed", 4, True), "35 minutes needs approval"
     respond(item, "decline", 409, "old page after the change")
 
-    # 5. the customer asks for another time; the professional moves it there; the customer confirms
-    asked = respond(mine(visit["id"]), "other_time", 200, "other time", requested_starts_at=at(120), note="אחר הצהריים מתאים יותר")
-    assert asked["status"] == "change_requested", "change requested"
-    mine_now = ok(c.get(wo("/appointments"), headers=a), 200, "list")["items"][0]
-    assert mine_now["status"] == "change_requested" and mine_now["response_note"] == "אחר הצהריים מתאים יותר" and mine_now["requested_starts_at"], "professional sees the request"
+    # 5. another time is no longer offered: an old page is told so and nothing changes; the professional sets the new time
+    respond(mine(visit["id"]), "other_time", 410, "other time", requested_starts_at=at(120), note="אחר הצהריים מתאים יותר")
+    asked = mine(visit["id"])
+    assert asked["status"] == "proposed", "unchanged"
     moved = resched(visit, 120, version=asked["version"], step="reschedule to the requested time")
     assert (moved["status"], moved["needs_customer_approval"]) == ("proposed", True), "proposed again"
     respond(mine(visit["id"]), "confirm", 200, "confirm again")
@@ -91,7 +90,7 @@ def appointment_story(c, a, b, w, ok):
     assert [r.status_code for r in got] == [200, 200] and all(r.headers["content-type"].startswith("text/calendar") for r in got), "ics responses"
     pro_ics, cust_ics = got[0].text, got[1].text
     for text in (pro_ics, cust_ics):
-        assert f"UID:appt-{visit['id']}@ma-sikamnoo" in text and "SEQUENCE:6" in text and "STATUS:CONFIRMED" in text, "ics identity"
+        assert f"UID:appt-{visit['id']}@ma-sikamnoo" in text and "SEQUENCE:5" in text and "STATUS:CONFIRMED" in text, "ics identity"
         assert "118.00" not in text and token not in text and "http" not in text, "ics leaks"
     assert "050" in pro_ics.replace("\r\n ", "") or "הרצל" in pro_ics.replace("\r\n ", ""), "professional's file names the customer"
     ok(c.get(f"{API}/appointments/{visit['id']}/calendar.ics", headers=b), 404, "ics isolation")

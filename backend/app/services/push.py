@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -16,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.services.supabase import eq
+from app.services.supabase import any_ids, eq
 
 log = logging.getLogger("app")
 # the push services browsers use; a subscription to any other host is refused (the server would otherwise POST to an address the client chose)
@@ -92,7 +93,13 @@ class Push:
 
 # the short Hebrew line for each customer action; the customer's first name is the only personal detail
 TEXT = {"approved": "אישר/ה את ההצעה", "rejected": "דחה/תה את ההצעה", "confirm": "אישר/ה את הביקור", "decline": "דחה/תה את הביקור",
-        "other_time": "ביקש/ה מועד אחר", "question": "שאל/ה שאלה", "feedback": "השאיר/ה משוב"}
+        "feedback": "השאיר/ה משוב"}
+
+
+async def wanted(sb, owner_id) -> bool:
+    """The account's one choice (settings). Not asked, or "no": nothing subscribes and nothing is sent."""
+    rows = await sb.select("profiles", {"id": eq(owner_id), "select": "notifications"})
+    return bool(rows) and rows[0].get("notifications") is True
 
 
 async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) -> None:
@@ -102,6 +109,9 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
         if not push.enabled:
             return
         sv = state.sb.service()
+        if not await wanted(sv, owner_id):
+            return
+        delivered = False
         subs = await sv.select("push_subscriptions", {"owner_id": eq(owner_id), "disabled_at": "is.null", "order": "created_at.desc", "limit": str(MAX_DEVICES)})
         if not subs:
             return
@@ -113,10 +123,50 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
                 name = c[0]["full_name"].split()[0][:30]
         payload = {"title": "מה סיכמנו", "body": f"{name} {TEXT.get(kind, 'ענה/תה')}", "url": f"/pages/job.html?id={work_order_id}", "tag": str(work_order_id)}
         for s in subs:
-            if await push.send(s, payload) in (404, 410):
+            status = await push.send(s, payload)
+            delivered = delivered or 200 <= status < 300
+            if status in (404, 410):
                 await sv.update("push_subscriptions", {"id": eq(UUID(str(s["id"])))}, {"disabled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        if delivered and kind in ("confirm", "decline"):  # an appointment answer: its queued e-mail is not needed
+            # shortcut: a sender run in the second between the answer and this call still e-mails too; delay 'response' rows if that shows up
+            await sv.rpc("response_pushed", {"p_owner_id": str(owner_id), "p_work_order_id": str(work_order_id)})
     except Exception as e:
         log.warning("push failed: %s", type(e).__name__)  # the type only, never the subscription
+
+
+async def notify_customer(state, owner_id: UUID, work_order_id: UUID, waiting: bool) -> None:
+    """Background task after the professional sent, moved or cancelled something. Only devices that saved the job and turned notifications on.
+    The lock screen gets the business name and one of two lines: no amount, address or job detail. Never raises."""
+    try:
+        push = state.push
+        if not push.enabled:
+            return
+        sv = state.sb.service()
+        tokens = await sv.select("portal_tokens", {"work_order_id": eq(work_order_id), "owner_id": eq(owner_id), "kind": "eq.app", "revoked_at": "is.null"})
+        wo = await sv.select("work_orders", {"id": eq(work_order_id), "owner_id": eq(owner_id)})
+        if wo:  # joined phones of this customer, after the saved jobs: a phone with both is told once, and opens the job
+            from app.services.portal import phone_group  # portal imports this module
+            _, group = await phone_group(sv, owner_id, UUID(str(wo[0]["customer_id"])))
+            tokens += await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.member", "revoked_at": "is.null"})
+        now = datetime.now(timezone.utc)
+        biz, sent = None, set()
+        for t in tokens:
+            if datetime.fromisoformat(t["expires_at"]) <= now:
+                continue
+            mine = {"token_id": eq(UUID(str(t["id"]))), "disabled_at": "is.null"}
+            for s in await sv.select("customer_push_subscriptions", mine):
+                if s["endpoint"] in sent:
+                    continue
+                sent.add(s["endpoint"])
+                if biz is None:
+                    p = (await sv.select("profiles", {"id": eq(owner_id)}) or [{}])[0]
+                    biz = (p.get("business_name") or p.get("full_name") or "בעל המקצוע")[:60]
+                status = await push.send(s, {"title": "מה סיכמנו", "body": f"{biz}: {'מחכה לך תשובה' if waiting else 'יש עדכון'}",
+                                             "url": "/pages/my.html?list=1" if t["kind"] == "member" else f"/pages/portal.html?app={t['id']}", "tag": f"c-{work_order_id}"})
+                if status in (404, 410):
+                    await sv.update("customer_push_subscriptions", mine, {"disabled_at": now.isoformat()})
+    except Exception as e:
+        log.warning("customer push failed: %s", type(e).__name__)
 
 
 async def take_over(factory, owner_id: UUID, h: str, p256dh: str, auth: str) -> bool:

@@ -52,7 +52,8 @@ async def _move(request, sb, user, table, id, allowed, to, action, extra=None):
 
 
 async def _submit(request, user, sb, table, id, body, action):
-    return await _move(request, sb, user, table, id, {Status.draft}, "pending", action, {"version": eq(body.version)})
+    row = await _move(request, sb, user, table, id, {Status.draft}, "pending", action, {"version": eq(body.version)})
+    return row
 
 
 # agreements
@@ -67,8 +68,17 @@ async def create_agreement(work_order_id: UUID, body: AgreementIn, user: AuthUse
 
 
 @router.post("/agreements/{id}/submit", response_model=AgreementOut)
-async def submit_agreement(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
-    return await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
+async def submit_agreement(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
+                           sb: Supabase = Depends(db)):
+    row = await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
+    for old in await sb.select("work_agreements", {"work_order_id": eq(UUID(str(row["work_order_id"]))), "status": eq(Status.pending)}):
+        if old["id"] != row["id"]:  # M6: exactly one estimate waits for the customer
+            try:
+                await _move(request, sb, user, "work_agreements", UUID(str(old["id"])), {Status.pending}, "superseded", "agreement_withdrawn")
+            except AppError as e:
+                if e.status != 409:  # answered in between: the old one no longer waits, and the new one was sent
+                    raise
+    return row
 
 
 @router.post("/agreements/{id}/withdraw", response_model=AgreementOut)
@@ -88,7 +98,8 @@ async def create_permission(work_order_id: UUID, body: PermissionIn, user: AuthU
 
 
 @router.post("/permissions/{id}/submit", response_model=PermissionOut)
-async def submit_permission(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+async def submit_permission(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
+                            sb: Supabase = Depends(db)):
     return await _submit(request, user, sb, "permissions", id, body, "permission_submitted")
 
 
@@ -121,7 +132,8 @@ async def patch_change(id: UUID, body: ChangePatch, sb: Supabase = Depends(db)):
 
 
 @router.post("/changes/{id}/submit", response_model=ChangeOut)
-async def submit_change(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+async def submit_change(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
+                        sb: Supabase = Depends(db)):
     return await _submit(request, user, sb, "change_requests", id, body, "change_submitted")
 
 

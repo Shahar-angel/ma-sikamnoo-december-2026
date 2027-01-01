@@ -1,13 +1,12 @@
 // Visits: the date/time fields (Israel time), the WhatsApp offer ("לשלוח ללקוח לאישור"), and the "קביעת ביקור" sheet used by the customer card and the job file.
 // Nothing is sent by the app itself: the portal link is created and wa.me opens with a ready message; the professional presses send in WhatsApp.
 import { api } from "./api.js";
-import { notifyAsk, notifyPrepare } from "./notify.js";
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
-import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
+import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { fmtDT, fmtT, grp, ilDate, ilInstant, newWindow } from "./ui.js";
-import { VISIT_KIND, fullText, msgVisit } from "./messages.js";
-import { diagOn, loadProfile, vatMode } from "./wrap.js";
+import { LABEL, VISIT_KIND, fullText, inviteLines, msgVisit, withRequest } from "./messages.js";
+import { diagOn, loadProfile, vatMode, wrapText } from "./wrap.js";
 import { VISIT_BUTTON } from "./stage.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -38,7 +37,7 @@ function speechButton(label, onText) {
 
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
 // labels: { diagnosis, work } replaces the words of the radios (the opening: "מעבר ישיר לעבודה", or "קביעת מועד לעבודה" when there is no diagnosis visit at all).
-export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null, labels = {} } = {}) {
+export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null, labels = {}, skip = null } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
   const diag = diagOn();
   const opts = [...(diag || kind === "diagnosis" || only === "diagnosis" ? [["diagnosis", labels.diagnosis || VISIT_KIND.diagnosis]] : []), ["work", labels.work || VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
@@ -62,6 +61,7 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
       if (r.time) time.value = r.time;
       if (fs.querySelector("input:checked").value === "none") { const d = fs.querySelector('input[value="diagnosis"]') || fs.querySelector('input[value="work"]'); d.checked = true; d.dispatchEvent(new Event("change", { bubbles: true })); }
       date.dispatchEvent(new Event("input", { bubbles: true }));
+      look();
       say.value = "";
       announce(`הוקלט: ${[r.date && r.date.split("-").reverse().join("."), r.time].filter(Boolean).join(" ")}${r.date && r.time ? "" : ". חסר " + (r.date ? "שעה" : "תאריך")}`);
       (r.date && !r.time ? time : date).focus();
@@ -76,9 +76,27 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
     when.hidden = k === "none";
     warn.hidden = k !== "none" && !!date.value && !!time.value;
   };
+  // a time that touches another visit (approved, or still waiting) is said in one line; it never blocks
+  const clash = el("p", { class: "warn", id: id + "-clash", role: "status", hidden: true });
+  let asked = "";
+  const look = async () => {
+    const r = date.value && time.value && fs.querySelector("input:checked").value !== "none" ? toInstant(date.value, time.value) : {};
+    if (r.iso === asked) return;
+    asked = r.iso; clash.hidden = true;
+    if (!r.iso) return;
+    const at = Date.parse(r.iso), day = 864e5;
+    try {
+      const out = await api(`/appointments?${new URLSearchParams({ from: new Date(at - day).toISOString(), to: new Date(at + day).toISOString(), limit: "100" })}`);
+      const hit = out.items.find((a) => a.id !== skip && (a.status === "confirmed" || a.status === "proposed") && Date.parse(a.starts_at) < at + 36e5 && at < Date.parse(a.starts_at) + (a.duration_minutes || 60) * 6e4);
+      if (!hit || asked !== r.iso) return;
+      clash.textContent = `שימו לב: ב-${fmtT(hit.starts_at)} כבר יש ביקור אצל ${hit.customer_name || "לקוח"}${hit.status === "proposed" ? " (מחכה לאישור)" : ""}.`;
+      clash.hidden = false;
+    } catch { /* a warning only: without an answer there is nothing to say */ }
+  };
   fs.addEventListener("change", sync); date.addEventListener("input", sync); time.addEventListener("input", sync);
+  for (const i of [fs, date, time]) i.addEventListener("change", look);
   sync();
-  const node = el("div", { class: "visit-fields" }, fs, sayRow, when, warn);
+  const node = el("div", { class: "visit-fields" }, fs, sayRow, when, warn, clash);
   const read = () => {
     const k = fs.querySelector("input:checked").value;
     setError(date, ""); setError(time, "");
@@ -145,20 +163,31 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
   // the link and the profile are fetched together with the message body: the shorter the wait after the press, the likelier the browser still lets WhatsApp open
-  const [{ url }, m, prof] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), notifyPrepare()]);
-  const link = waUrl(phone, fullText(m, name, prof, url));
+  const [{ url, invite_url }, own, prof, job, request] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), api(`/work-orders/${woId}`), api(`/work-orders/${woId}/request`)]);
+  if (own.label === LABEL.approve && request.expired) throw new Error("המועד של הביקור כבר עבר. קבעו מועד חדש ואז שלחו");
+  const m = withRequest(own, request);
+  const link = waUrl(phone, fullText(m, name, prof, url, job, invite_url));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener"); // with noopener the browser returns null even when it opened: a refusal cannot be seen, so the result sheet always shows the button too
   return link;
 }
 
-// A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
-export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ kind: appt.kind, starts_at: appt.starts_at, address, fee_total: appt.fee_total, add_vat: appt.add_vat }) });
+// the invitation on its own, from the customer's card
+export async function sendInvite(customer, prof) {
+  const { invite_url } = await post(`/customers/${customer.id}/app/invite`);
+  const link = waUrl(customer.phone, wrapText(inviteLines(invite_url), customer.full_name, prof));
+  if (!link) throw new Error("אין טלפון תקין ללקוח");
+  window.open(link, "_blank", "noopener");
+  return link;
+}
 
-// every send's result shows this: the button, and under it (once per browser) the offer to be told when the customer answers
+// A visit (diagnosis or work) for the customer's approval; message = the builder to use (a visit, or the opening with its estimate).
+export const sendForApproval = ({ woId, phone, name, appt, address, message }) => sendWa({ woId, phone, name, body: message || msgVisit({ ...appt, address: appt.location || address }) });
+
+// every send's result shows this button
 export function waLinkNode(link) {
   const out = document.createDocumentFragment();
-  out.append(el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)", newWindow()), ...[notifyAsk()].filter(Boolean));
+  out.append(el("a", { href: link, target: "_blank", rel: "noopener", class: "btn secondary block" }, "פתיחת וואטסאפ (אם לא נפתח)", newWindow()));
   return out;
 }
 
@@ -168,8 +197,10 @@ export function visitSheet({ woId, phone, name, address, opener, saved, kind = "
   kind = kind === "diagnosis" && !diagOn() ? "work" : kind;
   const f = visitFields({ none: false, id: "sv", only: kind }), wa = waOption({ phone, hasVisit: false, id: "sv-wa" });
   const fee = kind === "diagnosis" ? feeFields({ id: "sv-fee" }) : null;
+  const note = el("input", { id: "sv-note", name: "note", type: "text", maxlength: 300, autocomplete: "off", placeholder: "להביא סולם" });
+  const noteField = el("div", { class: "field" }, el("label", { for: note.id }, "הערה לביקור, למשל מה להביא (לא חובה)"), note);
   const go = el("button", { type: "submit", class: "btn primary block", id: "sv-go" }, kind === "diagnosis" ? "קביעת ביקור האבחון" : "קביעת המועד");
-  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, fee?.node, wa.node, go);
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, fee?.node, noteField, wa.node, go);
   const dlg = openSheet(VISIT_BUTTON[kind], form, opener);
   let did = false, busy = false;
   const refresh = () => wa.update(f.hasTime);
@@ -186,11 +217,11 @@ export function visitSheet({ woId, phone, name, address, opener, saved, kind = "
     if (!pay) return;
     busy = true; go.setAttribute("aria-disabled", "true");
     try {
-      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at, ...(pay.net ? { net_amount: pay.net, add_vat: pay.vat } : {}) });
+      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at, ...(note.value.trim() ? { note: note.value.trim() } : {}), ...(pay.net ? { net_amount: pay.net, add_vat: pay.vat } : {}) });
       did = true;
       let link = null, failed = null;
       if (wa.on) { try { link = await sendForApproval({ woId, phone, name, appt, address }); } catch (e) { failed = e.message; } }
-      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${grp(appt.fee_total)}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
+      put(form, el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${grp(appt.fee_total)}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח. הביקור ממתין לאישור שלו." : failed ? `הביקור נקבע, אבל הקישור ללקוח לא נוצר: ${failed}` : "הביקור נקבע. הלקוח עוד לא קיבל כלום."),
         link ? waLinkNode(link) : null);
       announce("✓ הביקור נקבע");

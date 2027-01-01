@@ -496,7 +496,7 @@ def test_event_content_has_no_amounts_links_notes_or_tokens(ready):
     ready.confirm(ap)
     assert ready.work() == 0
     ev = ready.event(ap)
-    text = json.dumps(ev, ensure_ascii=False)
+    text = json.dumps({k: v for k, v in ev.items() if k not in ("id", "iCalUID")}, ensure_ascii=False)  # random hex: "354" can appear in it by chance
     for forbidden in ("354", "417", "הערה סודית", "777", "http", tok, "portal", "amount", "attendees", "extendedProperties", "conferenceData"):
         assert forbidden not in text, forbidden
     assert not re.search(r"[\x00-\x1f\x7f​-‏‪-‮<>]", ev["summary"] + ev.get("location", "") + ev["description"])
@@ -700,3 +700,25 @@ def test_google_client_ignores_the_environment_and_the_callback_documents_the_re
     assert world.c.app.state.calendar.google.http._trust_env is False
     from app.api import calendar as api
     assert "no-referrer" in api.__doc__ and "replaceState" in api.__doc__
+
+
+def test_a_failing_token_endpoint_is_not_a_broken_grant(ready):
+    ap = ready.appointment()
+    ready.g.on(lambda m, p: p == "/token", httpx.Response(500, json={}))
+    assert ready.work() == 0
+    assert ready.status()["status"] == "active" and (ready.jobs(ap["id"])[-1]["status"], ready.jobs(ap["id"])[-1]["error_code"]) == ("pending", "server")
+    ready.due()
+    assert ready.work() == 0 and ready.event(ap)
+
+
+def test_an_expired_connection_keeps_a_reschedule_and_a_cancel_for_the_reconnect(ready):
+    kept, gone = ready.appointment(), ready.appointment(minutes=60 * 24 * 11)
+    assert ready.work() == 0 and ready.event(gone)
+    ready.g.revoke_grant()  # what Google's 7 day limit looks like: invalid_grant on the next refresh
+    ready.move(kept, 120)
+    assert ready.work() == 0 and ready.status()["status"] == "needs_reconnect"
+    r = ready.c.post(f"{API}/appointments/{gone['id']}/cancel", json={"version": ready.row(gone)["version"]}, headers=hdr())
+    assert r.status_code == 200, r.text  # a broken connection never blocks a change
+    assert ready.connect().status_code == 200 and ready.work() == 0
+    assert ready.event(kept) and ready.status()["status"] == "active"
+    assert ready.event(gone) is None or ready.event(gone).get("status") == "cancelled"

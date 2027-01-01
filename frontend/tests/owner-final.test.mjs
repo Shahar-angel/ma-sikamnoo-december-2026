@@ -23,11 +23,18 @@ for (const bad of ["דנה@gmail.com", "a@דוגמה.co", "a@b", "a b@c.co", "<x
 // a new estimate after a rejection says so
 const items = [{ kind: "labor", description: "עבודה", amount: "300.00" }];
 const first = msgEstimate({ items, total: "354.00" })({}).body, again = msgEstimate({ items, total: "354.00", revised: true })({}).body;
-assert.ok(first.startsWith("שלחנו לך הצעת מחיר:") && !first.includes("מעודכנת"));
-assert.ok(again.startsWith("שלחנו לך הצעת מחיר מעודכנת:") && again.includes("סך הכול ₪354"));
+assert.ok(first.includes("*הצעת מחיר*") && !first.includes("מעודכנת"));
+assert.ok(again.includes("*הצעת מחיר מעודכנת*") && again.includes("*סך הכול: ₪354*"));
 
 // words that must not come back, and the wording that replaces them
 const js = readdirSync(join(import.meta.dirname, "../js")).map((f) => [f, readFileSync(join(import.meta.dirname, "../js", f), "utf8")]);
 for (const [f, t] of js) assert.ok(!t.includes("עכשיו תורך"), `${f}: "עכשיו תורך" is not professional`);
 assert.ok(js.find(([f]) => f === "portal.js")[1].includes("ממתין לתשובתך"));
+// there is no agent in this product: no page, script, message or server text may mention one
+for (const dir of ["../js", "../pages", "..", "../../backend/app", "../../demo"]) {
+  for (const f of readdirSync(join(import.meta.dirname, dir), { recursive: dir !== "..", withFileTypes: false })) {
+    if (!/\.(js|html|py|webmanifest)$/.test(f) || String(f).includes("node_modules")) continue;
+    assert.ok(!readFileSync(join(import.meta.dirname, dir, f), "utf8").includes("\u05e1\u05d5\u05db\u05df"), `${dir}/${f}: mentions an agent`);
+  }
+}
 console.log("owner-final.test: passed");

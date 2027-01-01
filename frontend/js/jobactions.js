@@ -1,12 +1,12 @@
 // What the professional does next in a job: a note on a visit that has passed, a price estimate, an addition, a new time for a visit, and the finish.
 // Every amount comes from the server (the AI routes propose, the normal routes save); a sheet only edits what was proposed. Speech is optional: typing always works.
 import { api } from "./api.js";
-import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
+import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { micFor } from "./openform.js";
-import { fmtDT, grp, money, row, stateTag } from "./ui.js";
+import { fmtDT, grp, money, row, stateTag, rate } from "./ui.js";
 import { draft } from "./steps.js";
 import { itemsEditor, amt } from "./itemsedit.js";
-import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted } from "./messages.js";
+import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted, msgVisit } from "./messages.js";
 import { sendWa, visitFields, waLinkNode, waOption } from "./visit.js";
 import { requestedBox } from "./reqtime.js";
 import { loadProfile, vatMode } from "./wrap.js";
@@ -18,10 +18,10 @@ const billOf = (w) => api(`/work-orders/${w.id}/bill`);
 
 // a textarea with its own mic
 function talkBox(id, label, value = "", long = false) {
-  const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.value = value;
+  const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.defaultValue = value; // a prefilled text is not unsaved input (ui.js quiet)
   return { i, node: el("div", { class: "field" }, el("label", { for: id }, label), i, micFor(i, label, "text", { long }), el("span", { class: "error", id: id + "-err" })) };
 }
-// A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet go to the agent with the sentence; it returns the rows after the correction.
+// A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet are sent with the sentence; the server returns them after the correction.
 // Nothing is saved or sent from here: the owner still reads the rows and confirms.
 function correctionBox(id, ed, path, redraw) {
   const t = talkBox(id, "תיקון במילים (אפשר להקליד או להקליט)");
@@ -38,7 +38,7 @@ function correctionBox(id, ed, path, redraw) {
   return el("div", { class: "form" }, t.node, go);
 }
 // one press at a time; a failure is announced, the sheet stays
-function press(btn, fn) {
+export function press(btn, fn) {
   let busy = false;
   btn.addEventListener("click", async (ev) => {
     ev.preventDefault();
@@ -73,7 +73,7 @@ export function noteForm({ w, appt, kindName, saved }) {
 // The screen opens PREFILLED from it: send it as it is, or change lines by voice or typing (the editor and the correction box), then send it to the customer
 // for approval over WhatsApp. A draft in progress is kept in sessionStorage, so back / reload bring the same rows.
 export const lineRows = (a) => [...(a.items || []).map((i) => row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null || i.amount === undefined ? "עוד לא ידוע" : money(i.amount))),
-  ...(a.add_vat ? [row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
+  ...(a.add_vat ? [row(`מע"מ ${rate(a.vat_rate)}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
 
 // revised: an earlier estimate was rejected, so the one that goes out is "הצעת מחיר מעודכנת" (in the message and on the customer's page)
 export function estimatePanel({ w, cust, est, saved, revised = false }) {
@@ -108,7 +108,7 @@ export function estimatePanel({ w, cust, est, saved, revised = false }) {
     });
     edit.addEventListener("click", () => editor(fromEst(a)));
     done([el("p", { class: rejected ? "warn" : "mut" }, rejected ? `${cust.full_name} לא אישר/ה את ההצעה. אפשר לערוך אותה ולשלוח שוב.` : "ההצעה מהשיחה הראשונה. עוד לא נשלחה ללקוח."),
-      el("ul", { class: "receipt" }, ...lineRows(a)), wa.node, go, edit]);
+      el("ul", { class: "receipt" }, ...lineRows(a)), wa.node, ...(rejected ? [edit, go] : [go, edit])]);
   }
 
   // the estimate is out: wait for the customer; send again, or change it (it is withdrawn, then a new one is sent)
@@ -176,11 +176,12 @@ export function estimatePanel({ w, cust, est, saved, revised = false }) {
 
 // ---- an addition ----
 // The same editor as the estimate. Each press of "פענוח" proposes rows from the text; the figures (VAT, the total, the overrun that is left) come from the server when it is saved.
-export function changeSheet({ w, cust, opener, saved }) {
+// edit: a sent addition being changed: the same sheet, filled with what was sent; saving makes a new version (the old one can no longer be approved)
+export function changeSheet({ w, cust, opener, saved, edit = null }) {
   const t = talkBox("ch-say", "מה התוספת ומה מחירה? אפשר להקליט או להקליד");
   const calc = el("button", { type: "button", class: "btn primary block", id: "ch-calc" }, "חישוב התוספת");
   const out = el("div", {});
-  const dlg = openSheet("תוספת לעבודה", el("div", { class: "form" }, t.node, calc, out), opener);
+  const dlg = openSheet(edit ? "עדכון התוספת" : "תוספת לעבודה", el("div", { class: "form" }, edit ? null : t.node, edit ? null : calc, out), opener);
   let did = false;
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
@@ -194,45 +195,47 @@ export function changeSheet({ w, cust, opener, saved }) {
   });
   function card(d) {
     const first = d?.items?.length ? d.items : d?.net_amount ? [{ kind: "other", description: d.description, amount: d.net_amount }] : [{ kind: "part", description: "", amount: "" }];
-    const ed = itemsEditor("ch", first), within = d?.suggestion === "within_overrun" && !!d.permission_id;
+    const ed = itemsEditor("ch", first), within = !edit && d?.suggestion === "within_overrun" && !!d.permission_id;
     const desc = el("input", { id: "ch-desc", type: "text", maxlength: 300, autocomplete: "off", value: d?.description || "" });
     const said = d?.add_vat_source === "original";
     const vat = el("input", { type: "checkbox", id: "ch-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "ch-wa" });
-    const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
+    const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, edit ? "שמירה ושליחה ללקוח" : within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
     out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, micFor(desc, "תיאור התוספת", "text"), el("span", { class: "error", id: "ch-desc-err" })), ed.node, correctionBox("ch-fix", ed, `/work-orders/${w.id}/ai/change`, card),
       el("div", { class: "opt" }, vat, el("label", { for: "ch-vat" }, "להוסיף מע\"מ")),
-      d ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
-      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${grp(d.overrun_remaining)}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
-      el("p", { class: "mut" }, "שיניתם שורות? הסכום הסופי והבדיקה מול החריגה מחושבים מחדש בשמירה."), wa.node, go);
+      d && !edit ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
+      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, edit ? "הגרסה החדשה תישלח ללקוח לאישור. את הקודמת כבר לא יהיה אפשר לאשר." : within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${grp(d.overrun_remaining)}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
+      edit ? null : el("p", { class: "mut" }, "שיניתם שורות? הסכום הסופי והבדיקה מול החריגה מחושבים מחדש בשמירה."), wa.node, go);
     press(go, async () => {
       const { items, errs } = ed.read(), description = desc.value.trim() || items.map((i) => i.description).join(", ");
       if (!description && !errs.length) errs.push({ input: desc, message: "יש להזין תיאור" });
       if (errs.length) { showErrors([desc, ...ed.inputs()], errs); return; }
       if (items.some((i) => i.amount === null)) { showErrors(ed.inputs(), [{ input: ed.inputs()[1], message: "בתוספת צריך סכום לכל פריט" }]); return; }
-      const ch = await post(`/work-orders/${w.id}/changes`, { description, items, add_vat: vat.checked });
-      did = true;
+      did = true; // also when a later call fails: closing the sheet shows what is there (a saved, unsent draft stays on its card)
+      const body = { description, items, add_vat: vat.checked };
+      const ch = edit ? await api(`/changes/${edit.id}`, { method: "PATCH", body }) : await post(`/work-orders/${w.id}/changes`, body);
       // inside the agreed overrun only when the server's own figure fits what is left (the route checks again)
-      const applied = !!d?.permission_id && d.overrun_remaining !== null && Number(ch.additional_amount) <= Number(d.overrun_remaining);
+      const applied = !edit && !!d?.permission_id && d.overrun_remaining !== null && Number(ch.additional_amount) <= Number(d.overrun_remaining);
       if (applied) await post(`/changes/${ch.id}/apply-permission`, { permission_id: d.permission_id, version: ch.version, scope_confirmed: true });
       else await post(`/changes/${ch.id}/submit`, { version: ch.version });
       let link = null, failed = null;
       if (wa.on) {
-        try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgAddition({ items: ch.items || items, description, vat_rate: ch.vat_rate, vat_amount: ch.vat_amount, gross: ch.additional_amount, grand_total: (await billOf(w)).grand_total, approved: applied })() }); } catch (e) { failed = e.message; }
+        try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => { const bill = await billOf(w); return msgAddition({ ...ch, items: ch.items || items, description, approved_total: bill.total, grand_total: bill.grand_total, approved: applied })(); } }); } catch (e) { failed = e.message; }
       }
-      out.replaceChildren(el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
+      put(out, el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
         el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(ch.additional_amount))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}`) : null, link ? waLinkNode(link) : null);
       announce(applied ? "✓ התוספת נוספה" : "✓ התוספת נשלחה ללקוח");
     });
     ed.focusFirst();
   }
+  if (edit) card({ description: edit.description, add_vat: edit.add_vat, add_vat_source: "original", items: edit.items?.length ? edit.items : [{ kind: "other", description: edit.description, amount: edit.net_amount ?? edit.additional_amount }] });
   return dlg;
 }
 
 // ---- a new time for a visit ----
 export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
-  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind });
+  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind, skip: appt.id });
   const wa = waOption({ phone: cust.phone, hasVisit: true, id: "rs-wa" });
   const go = el("button", { type: "button", class: "btn primary block", id: "rs-save" }, "שינוי המועד");
   const edit = el("div", { class: "form", id: "rs-edit" }, f.node, go);
@@ -245,8 +248,8 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
     const moved = await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at });
     did = true;
     let link = null, failed = null;
-    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ kind: moved.kind, oldAt: appt.starts_at, newAt: moved.starts_at, address }) }); } catch (e) { failed = e.message; } }
-    form.replaceChildren(el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ ...moved, oldAt: appt.starts_at, newAt: moved.starts_at, address: moved.location || address }) }); } catch (e) { failed = e.message; } }
+    put(form, el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
       el("p", {}, link ? "וואטסאפ נפתח עם המועד החדש לאישור הלקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ המועד שונה");
   };
@@ -260,13 +263,29 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
   return dlg;
 }
 
+// the one detail of a job that no other sheet sets
+export function addressSheet({ w, opener, saved }) {
+  const input = el("input", { id: "ad-address", name: "address", type: "text", maxlength: 300, autocomplete: "street-address" });
+  const go = el("button", { type: "submit", class: "btn primary block", id: "ad-save" }, "שמירת הכתובת");
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "כתובת העבודה"), input, el("span", { class: "error", id: "ad-address-err" })), go);
+  const dlg = openSheet("כתובת העבודה", form, opener);
+  press(go, async () => {
+    const address = input.value.trim();
+    if (!address) { showErrors([input], [{ input, message: "יש להזין כתובת" }]); return; }
+    await api(`/work-orders/${w.id}`, { method: "PATCH", body: { address } });
+    announce("✓ הכתובת נשמרה");
+    dlg.close(); saved();
+  });
+  return dlg;
+}
+
 // ---- finish: a short summary, the job done, the bill ----
 export function finishSheet({ w, cust, opener, saved }) {
   const t = talkBox("fi-say", "מה עשיתם? משפט או שניים", "", true);
   const calc = el("button", { type: "button", class: "btn primary block", id: "fi-calc" }, "ניסוח הסיכום");
   const out = el("div", {});
   const dlg = openSheet("סיום העבודה", el("div", { class: "form" }, t.node, calc, out), opener);
-  let did = false, completed = false;
+  let did = false, completed = w.status === "completed"; // a finished job that still lacks its summary
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
     if (!needText(t)) return;
@@ -292,7 +311,7 @@ export function finishSheet({ w, cust, opener, saved }) {
       const bill = await api(`/work-orders/${w.id}/bill`);
       let link = null, failed = null;
       if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgCompletion({ bill, title: w.title }) }); } catch (e) { failed = e.message; } }
-      out.replaceChildren(el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
+      put(out, el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}. אפשר לשלוח את הסיכום שוב מכרטיס הלקוח.`) : null, link ? waLinkNode(link) : null);
       announce("✓ העבודה הושלמה");
     });
@@ -313,7 +332,7 @@ export function startSheet({ w, cust, opener, saved }) {
     did = true;
     let link = null, failed = null;
     if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgStarted({ bill: await billOf(w) })() }); } catch (e) { failed = e.message; } }
-    form.replaceChildren(el("p", { class: "tag" }, "✓ העבודה בביצוע"),
+    put(form, el("p", { class: "tag" }, "✓ העבודה בביצוע"),
       el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ העבודה בביצוע");
   });
@@ -332,3 +351,45 @@ export function resendButton({ id, text, w, cust, body }) {
 }
 // the same messages again, built from the LATEST data
 export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await billOf(w), title: w.title })(prof);
+
+// ---- "תיקון ושליחה שוב": the customer said no to the request. One sheet filled with what was sent; change the time, the estimate or both, and send ONE new request.
+// appt: the declined visit (or null); est: the rejected estimate (or null). What was not changed goes again as it was: the same time is a new visit (the declined one stays in the history).
+export function fixSheet({ w, cust, appt, est, opener, saved }) {
+  const f = appt ? visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "fx", only: appt.kind, skip: appt.id }) : null;
+  const ed = est ? itemsEditor("fx", (est.items || []).map((i) => ({ kind: i.kind, description: i.description, amount: i.amount ?? "" }))) : null;
+  const vat = est ? el("input", { type: "checkbox", id: "fx-vat", name: "vat", ...(est.add_vat ? { checked: true } : {}) }) : null;
+  const cap = est ? el("input", { id: "fx-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: est.overrun_cap || "" }) : null;
+  const wa = waOption({ phone: cust.phone, hasVisit: true, id: "fx-wa" });
+  const go = el("button", { type: "button", class: "btn primary block", id: "fx-send" }, "שליחה ללקוח");
+  const form = el("div", { class: "form" }, f?.node, ed?.node,
+    ed ? el("div", { class: "opt" }, vat, el("label", { for: "fx-vat" }, "להוסיף מע\"מ")) : null,
+    ed ? el("div", { class: "field" }, el("label", { for: "fx-cap" }, "חריגה מוסכמת עד ₪ (ריק = בלי)"), cap, el("span", { class: "error", id: "fx-cap-err" })) : null, wa.node, go);
+  const dlg = openSheet("תיקון ושליחה שוב", form, opener);
+  let sentEst = null, sentVisit = null, did = false; // a failure in the middle: pressing again does only what is left
+  dlg.addEventListener("close", () => { if (did) saved(); });
+  press(go, async () => {
+    const v = f?.read();
+    if (f && !v) return;
+    if (ed && !sentEst) {
+      const { items, errs } = ed.read();
+      const c = cap.value.trim().replace(",", ".");
+      setError(cap, "");
+      if (c && !amt(c)) errs.push({ input: cap, message: "יש להזין סכום תקין, או להשאיר ריק" });
+      if (errs.length) { showErrors([cap, ...ed.inputs()], errs); return; }
+      const ag = await post(`/work-orders/${w.id}/agreements`, { items, add_vat: vat.checked, is_estimate: true, ...(c ? { overrun_cap: amt(c) } : {}), terms: "הצעת מחיר" });
+      const sent = await post(`/agreements/${ag.id}/submit`, { version: ag.version });
+      sentEst = { ...sent, items: sent.items || items }; did = true;
+    }
+    if (f && !sentVisit) {
+      sentVisit = Date.parse(v.starts_at) === Date.parse(appt.starts_at)
+        ? await post(`/work-orders/${w.id}/appointments`, { kind: appt.kind, starts_at: v.starts_at, duration_minutes: appt.duration_minutes, ...(appt.note ? { note: appt.note } : {}), ...(appt.net_amount ? { net_amount: appt.net_amount, add_vat: appt.add_vat } : {}) })
+        : await post(`/appointments/${appt.id}/reschedule`, { version: appt.version, starts_at: v.starts_at });
+      did = true;
+    }
+    let link = null, failed = null;
+    if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: sentVisit ? msgVisit(sentVisit) : msgEstimate({ ...sentEst, revised: true }) }); } catch (e) { failed = e.message; } }
+    put(form, el("p", { class: "tag" }, "✓ נשמר ומחכה לתשובת הלקוח"), el("p", {}, link ? "וואטסאפ נפתח עם ההודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), ...(link ? [waLinkNode(link)] : []));
+    announce("✓ נשלח ללקוח");
+  });
+  return dlg;
+}

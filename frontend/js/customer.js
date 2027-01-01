@@ -1,14 +1,14 @@
 // customer.html?id=: the card (header, the stage line, the screen of the CURRENT stage with one primary action, earlier stages closed under "שלבים קודמים"),
 // the history (only when asked: period presets, totals from the engine, print), or the last job. The stage logic is in stageview.js; the job file shows the same screen.
 import { api } from "./api.js";
-import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
 import { det, jobParts } from "./jobview.js";
 import { flowOf, latestEstimate } from "./stage.js";
 import { mountStage } from "./stageview.js";
-import { waUrl } from "./visit.js";
+import { sendInvite, waLinkNode, waUrl } from "./visit.js";
 import { diagOn, loadProfile, wrapText } from "./wrap.js";
-import { boot, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, liveRefresh, money, newWindow, q, row } from "./ui.js";
+import { boot, UUID, WO_STATUS, bdi, dayStart, fmtD, fmtDT, guard, ilDate, liveRefresh, money, newWindow, q, redraw, row } from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const id = params.get("id") || "";
@@ -26,27 +26,111 @@ async function card(silent = false) {
   document.title = `${c.full_name} – מה סיכמנו`;
   const prof = await loadProfile();
   const chat = waUrl(c.phone, wrapText("רציתי לעדכן אותך.", c.full_name, prof));
-  const head = el("div", { class: "cust-head" }, el("p", { class: "mut" }, c.address),
+  const head = el("div", { class: "cust-head" }, el("p", { class: "mut" }, c.address), c.email ? el("p", { class: "mut" }, "אימייל: ", bdi(c.email)) : null,
     el("div", { class: "row" }, el("a", { class: "btn secondary", id: "call", href: `tel:${c.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, c.phone),
       chat ? el("a", { class: "btn secondary", id: "chat", href: chat, target: "_blank", rel: "noopener" }, "וואטסאפ", newWindow()) : null));
   const prev = el("p", { class: "text-links" }, el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"));
+  const mail = emailPart(c);
   const w = s.current_work;
+  const app = await api(`/customers/${id}/app`).catch(() => null); // without an answer the block is left out, never the card
   if (!w) {
-    if (silent && JSON.stringify(s) === lastSig) return;
-    lastSig = JSON.stringify(s);
-    content.replaceChildren(head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), prev); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
+    const sg = JSON.stringify([s, app]);
+    if (silent && sg === lastSig) return;
+    const draw = () => put(content, head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), el("a", { class: "btn primary block", id: "open-job", href: `/pages/open.html?${q({ customer: c.id })}` }, "עבודה חדשה"), prev, mail, appPart({ ...c, id }, app, prof)); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
+    if (!silent) draw(); else if (!redraw(draw)) return false;
+    lastSig = sg;
     return;
   }
   const full = await api(`/work-orders/${w.id}`);
   const again = () => guard(content, card);
   const cust = { phone: c.phone, full_name: c.full_name, address: c.address };
-  const { parts, events, appts, bill, agreements, sig } = await jobParts(full, { open: false, cust, again });
-  const sg = JSON.stringify([s, full.status, sig]);
+  const { parts, events, appts, bill, agreements, changes, permissions, sig } = await jobParts(full, { open: false, cust, again });
+  const sg = JSON.stringify([s, full.status, sig, app]);
   if (silent && sg === lastSig) return;
-  lastSig = sg;
+  const draw = () => {
   const flow = flowOf({ status: full.status, appts, agreements, diag: diagOn() });
-  const bottom = [el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
-  mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, parts, again, top: [head], bottom, page: "card" });
+  const bottom = [...[mail, appPart({ ...c, id }, app, prof)].filter(Boolean), el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
+  mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, changes, permissions, parts, again, top: [head], bottom, page: "card" });
+  takeStep();
+  };
+  if (!silent) draw(); else if (!redraw(draw)) return false;
+  lastSig = sg;
+}
+
+// "האפליקציה של הלקוח": joined or not, and the one thing to do about it. The invitation goes out in WhatsApp, pressed by the professional.
+function appPart(c, app, prof) {
+  if (!app) return null;
+  const node = el("div", { class: "card cust-app noprint", role: "group", "aria-labelledby": "app-h" }, el("h2", { id: "app-h" }, "האפליקציה של הלקוח"));
+  if (app.connected_since) {
+    const off = el("button", { type: "button", class: "link", id: "app-off" }, "ניתוק מהאפליקציה");
+    off.addEventListener("click", () => disconnectSheet(c, off));
+    node.append(el("p", { id: "app-state" }, "מחובר/ת מאז ", bdi(fmtD(app.connected_since))), off);
+    return node;
+  }
+  node.append(el("p", { id: "app-state" }, "עוד לא הצטרף/ה"));
+  if (!app.can_invite) return node;
+  const go = el("button", { type: "button", class: "btn secondary block", id: "app-invite" }, "שליחת הזמנה בוואטסאפ");
+  let busy = false;
+  go.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true; clearAnnounce(); go.setAttribute("aria-disabled", "true");
+    try { node.querySelector(".invite-link")?.remove(); node.append(el("div", { class: "invite-link" }, waLinkNode(await sendInvite(c, prof)))); announce("וואטסאפ נפתח עם ההזמנה"); }
+    catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
+    finally { busy = false; go.removeAttribute("aria-disabled"); }
+  });
+  node.append(go);
+  return node;
+}
+
+function disconnectSheet(c, opener) {
+  const yes = el("button", { type: "button", class: "btn", id: "app-off-yes" }, "כן, לנתק"), no = el("button", { type: "button", class: "btn" }, "לא, להשאיר");
+  const dlg = openSheet("לנתק מהאפליקציה?", el("div", { class: "form" }, el("p", {}, `האפליקציה של ${c.full_name} תפסיק להתעדכן, והעבודות יוסרו ממנה. הקישורים בהודעות ממשיכים לעבוד.`),
+    el("div", { class: "choice" }, yes, no)), opener);
+  no.addEventListener("click", () => dlg.close());
+  yes.addEventListener("click", async () => {
+    yes.setAttribute("aria-disabled", "true");
+    try { await api(`/customers/${id}/app`, { method: "DELETE" }); dlg.close(); await guard(content, card); announce("✓ הלקוח נותק מהאפליקציה"); }
+    catch (e) { yes.removeAttribute("aria-disabled"); if (e.status !== 401) announce(e.message, { error: true }); }
+  });
+  no.focus();
+}
+
+// "?do=visit" (the next-step button of a card): press that step's button once. Nothing here sends anything by itself: the sheet or screen opens.
+const STEP = { visit: "#new-time, #set-visit", estimate: "#next-estimate", fix: "#fix-send", start: "#start-work", finish: "#next-finish" };
+function takeStep() {
+  const key = params.get("do");
+  if (!key) return;
+  params.delete("do");
+  window.history.replaceState(window.history.state, "", `?${params}`); // "history" alone is this page's own view
+  content.querySelector(STEP[key] || null)?.click();
+}
+
+// the customer's e-mail (optional): where their appointments are sent, to add to their own calendar. A link to a sheet, so the card stays focused.
+function emailPart(c) {
+  if (!window.MS_CONFIG.customerEmail && !c.email) return null; // sending is off: nothing to offer; an address that exists can still be fixed or removed
+  const opener = el("button", { type: "button", class: "link", id: "cust-mail-open" }, c.email ? "אימייל הלקוח" : "הוספת אימייל ללקוח");
+  opener.addEventListener("click", () => emailSheet(c, opener));
+  return el("p", { class: "text-links" }, opener);
+}
+
+function emailSheet(c, opener) {
+  const input = el("input", { id: "cust-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: c.email || "", "aria-describedby": "cust-mail-hint cust-mail-err" });
+  const save = el("button", { type: "submit", class: "btn secondary block", id: "cust-mail-save" }, "שמירת האימייל");
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "אימייל הלקוח (לא חובה)"),
+    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הביקורים ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault(); clearAnnounce();
+    const v = input.value.trim();
+    if (v && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(v)) { showErrors([input], [{ input, message: "כתובת האימייל אינה תקינה. למשל: name@example.com" }]); return; }
+    showErrors([input], []);
+    try {
+      await api(`/customers/${id}`, { method: "PATCH", body: { email: v || null } });
+      c.email = v || null; opener.textContent = v ? "אימייל הלקוח" : "הוספת אימייל ללקוח";
+      dlg.close(); announce(v ? "✓ האימייל נשמר" : "✓ האימייל נמחק");
+    }
+    catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
+  });
+  const dlg = openSheet("אימייל הלקוח", form, opener);
 }
 
 async function lastJob() { // "מה עשיתי אצל משה בפעם הקודמת?": the newest job of the history, as a job file
@@ -90,7 +174,7 @@ async function history(state = { key: urlRange().from ? "range" : "all", ...urlR
   const more = el("button", { type: "button", class: "btn secondary block" }, "הצגת עוד");
   const empty = el("div", {});
   const printBtn = el("button", { type: "button", class: "btn secondary block noprint" }, "להדפסה / PDF");
-  const head = el("div", { class: "print-only" }, el("p", {}, `${c.full_name} · `, bdi(c.phone), ` · ${c.address}`), el("p", {}, `תקופה: ${label()}`), el("p", {}, `הופק: ${fmtDT(new Date().toISOString())}`));
+  const head = el("div", { class: "print-only" }, el("p", {}, `${c.full_name} · `, bdi(c.phone), ...(c.email ? [" · ", bdi(c.email)] : []), ` · ${c.address}`), el("p", {}, `תקופה: ${label()}`), el("p", {}, `הופק: ${fmtDT(new Date().toISOString())}`));
 
   function fill(out, append) {
     const t = out.totals;

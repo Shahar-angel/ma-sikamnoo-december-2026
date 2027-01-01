@@ -122,14 +122,14 @@ def test_answered_visit_has_no_actions_and_refuses_another_answer(client, fake):
     tok = link(client, w)
     ap = mk_ap(client, w)
     it = item(client, tok, ap["id"])
-    assert it["actions"] == ["confirm", "decline", "other_time"]
+    assert it["actions"] == ["confirm", "decline"]
     respond(client, tok, it, "confirm")
     now = item(client, tok, ap["id"])
     assert now["status"] == "confirmed" and now["actions"] == [] and not now["awaiting_response"] and "view_hash" not in now
     for response in ("confirm", "decline", "other_time"):  # the same version, the old hash, a made-up one: refused each time
         for h in (it["view_hash"], "0" * 64):
             r = client.post(f"{API}/portal/appointments/{ap['id']}/response", json={"version": now["version"], "view_hash": h, "response": response, **({"requested_starts_at": "2030-01-01T10:00:00Z"} if response == "other_time" else {})}, headers=ptok(tok))
-            assert r.status_code in (409, 422), (response, r.text)
+            assert r.status_code in (409, 410, 422), (response, r.text)
     assert fake.tables["appointments"][0]["status"] == "confirmed"
     # declined and "another time" are answers too: no buttons afterwards
     d = mk_ap(client, w, starts_at=at(9).strftime("%Y-%m-%dT%H:%M:%SZ"))

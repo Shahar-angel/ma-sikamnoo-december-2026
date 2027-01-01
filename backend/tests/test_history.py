@@ -11,6 +11,12 @@ from tests.helpers import API, decide, link, mk, post, submit, view
 from tests.test_api import mk_customer, mk_wo
 from tests.test_auth import err
 
+
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """These tests answer one part at a time; the guard that forbids it while more waits has its own tests (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)
+
 NOW = datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc)  # Wednesday 10:00 in Israel
 
 
@@ -45,7 +51,7 @@ def test_order_newest_first_and_shape(client, fake):
     old, new, mid = (job(client, fake, c, d, "100.00") for d in ("2025-01-01T10:00:00+00:00", "2026-06-01T10:00:00+00:00", "2025-09-01T10:00:00+00:00"))
     body = hist(client, c)
     assert ids(body) == [new["id"], mid["id"], old["id"]]
-    assert body["customer"] == {"full_name": "דנה כהן", "phone": "050-123-4567", "address": "רחוב הרצל 1, תל אביב"}
+    assert body["customer"] == {"full_name": "דנה כהן", "phone": "050-123-4567", "email": None, "address": "רחוב הרצל 1, תל אביב"}
     assert set(body["items"][0]) == {"work_order_id", "title", "status", "opened_at", "completed_at", "agreed_total", "visit_fee", "summary_text", "changes_count"}
     assert body["totals"] == {"jobs": 3, "agreed_total_sum": "300.00", "visit_fees_sum": "0.00"} and body["limit"] == 20 and body["offset"] == 0
 

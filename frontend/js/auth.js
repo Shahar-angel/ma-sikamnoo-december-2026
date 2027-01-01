@@ -45,6 +45,7 @@ function store(d, email) {
 
 export async function signIn(email, password) {
   store(await call("token", { query: "?grant_type=password", body: { email, password } }), email);
+  try { localStorage.setItem("ms.role", "pro"); } catch { /* the app's first screen asks once */ }
 }
 
 // The recovery (or invitation) link's session sets the new password. The token is used once and never stored.
@@ -82,7 +83,7 @@ export async function signOut() {
 }
 
 const PAGES = { home: "/pages/home.html", profile: "/pages/profile.html", customers: "/pages/customers.html", appointments: "/pages/appointments.html" }; // pages that need no query
-export const goLogin = (next = (location.pathname.match(/(\w+)\.html$/) || [])[1]) => location.replace("/pages/login.html" + (PAGES[next] ? `?next=${next}` : ""));
+export const goLogin = (next = (location.pathname.match(/(\w+)\.html$/) || [])[1]) => window.top.location.replace("/pages/login.html" + (PAGES[next] ? `?next=${next}` : ""));
 export const nextUrl = () => PAGES[new URLSearchParams(location.search).get("next")] || null; // whitelist: no open redirect
 
 // Guard for signed-in pages. Returns false after starting a redirect.

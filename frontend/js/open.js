@@ -2,7 +2,7 @@
 // Step 1: who is the customer (a match, another one, or new: never chosen automatically). Step 2: the visit (diagnosis: paid / free / none; work: set / none) and the final button.
 // The final button creates, in order and idempotently: customer, job, "what was said" event, visit, DRAFT estimate; when the visit is sent for approval the estimate is submitted with it.
 import { api } from "./api.js";
-import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, showErrors, stateBox, put } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
 import { APPT_KIND, boot, grp, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
@@ -13,6 +13,7 @@ import { diagOn, loadProfile } from "./wrap.js";
 
 const content = $("#content");
 const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
+const EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/; // same rule as the server
 let draft = null;
 try { draft = JSON.parse(sessionStorage.getItem("ms.open")); } catch { draft = null; }
 const forcedId = new URLSearchParams(location.search).get("customer"); // "עבודה חדשה" from a customer's card
@@ -48,7 +49,7 @@ function cardScreen() {
     try { sessionStorage.setItem("ms.open", JSON.stringify(draft)); } catch { /* the draft is only a convenience */ }
     go1();
   });
-  content.replaceChildren(el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" }, el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form.node, el("div", { class: "choice" }, yes, fix)));
+  content.replaceChildren(el("div", { class: "card ai", role: "group", "aria-label": "זה מה שהבנו – עוד לא אושר", tabindex: "-1" }, el("span", { class: "tag" }, "זה מה שהבנו – עוד לא אושר"), form.node, el("div", { class: "choice" }, yes, fix)));
 }
 const go1 = () => step(step1);
 const go2 = (who) => step(() => step2(who), { who });
@@ -77,9 +78,10 @@ function step1() {
   const form = el("form", { class: "form", novalidate: true, method: "post" });
   const name = el("input", { id: "c-name", name: "name", type: "text", maxlength: 120, autocomplete: "off", value: w0.name ?? (p.customer_name || "") });
   const phone = el("input", { id: "c-phone", name: "phone", type: "tel", dir: "ltr", maxlength: 30, inputmode: "tel", autocomplete: "off", value: w0.phone ?? (p.customer_phone || "") });
+  const mail = el("input", { id: "c-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: w0.mail ?? "" });
   const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: w0.addr ?? (p.address || "") });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
-  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"));
+  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, draft.diagnosis || draft.work ? "כתובת" : "כתובת (לא חובה)"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הביקורים ליומן)")] : []));
   const search = el("input", { id: "c-search", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "c-search-hint" });
   const found = el("div", { id: "found" });
   const finder = el("div", { class: "field" }, el("label", { for: "c-search" }, "לקוח אחר שכבר קיים"), el("span", { class: "hint", id: "c-search-hint" }, "שם, טלפון או כתובת"), search,
@@ -96,7 +98,7 @@ function step1() {
   const dupBox = el("div", { id: "dup-box" });
   form.append(fs, fresh, finder, dupBox, go);
   const keep = () => { // the choice and the typed fields survive a step back (UX.md)
-    draft = { ...draft, who: { pick: fs.querySelector("input:checked")?.value || null, name: name.value, phone: phone.value, addr: addr.value } };
+    draft = { ...draft, who: { pick: fs.querySelector("input:checked")?.value || null, name: name.value, phone: phone.value, addr: addr.value, mail: mail.value } };
     try { sessionStorage.setItem("ms.open", JSON.stringify(draft)); } catch { /* only a convenience */ }
   };
   form.addEventListener("input", keep); form.addEventListener("change", keep);
@@ -137,15 +139,16 @@ function step1() {
     const errors = [];
     if (!name.value.trim()) errors.push({ input: name, message: "יש להזין שם" });
     if (!PHONE_RE.test(phone.value.trim())) errors.push({ input: phone, message: "יש להזין טלפון תקין, למשל 050-1234567" });
-    if (!addr.value.trim()) errors.push({ input: addr, message: "יש להזין כתובת" });
-    showErrors([name, phone, addr], errors);
+    if (!addr.value.trim() && (draft.diagnosis || draft.work)) errors.push({ input: addr, message: "נקבע ביקור: יש להזין כתובת" });
+    if (mail.value.trim() && !EMAIL_RE.test(mail.value.trim())) errors.push({ input: mail, message: "כתובת האימייל אינה תקינה. למשל: name@example.com" });
+    showErrors([name, phone, addr, ...(mail.isConnected ? [mail] : [])], errors); // no e-mail field while CUSTOMER_EMAIL is off
     if (errors.length) return;
     busy = true; go.setAttribute("aria-disabled", "true");
     try { // the same phone may be the same customer: a warning with two buttons, never a block (a family can share one number)
       dupBox.replaceChildren();
       const byName = (await api(`/customers?${q({ q: name.value.trim() })}`)).items.filter((c) => same(c.full_name, name.value));
       const dup = [...byName, ...(await api(`/customers?${q({ q: phone.value.trim() })}`)).items.filter((c) => !byName.some((b) => b.id === c.id))];
-      const mine = { full_name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim() };
+      const mine = { full_name: name.value.trim(), phone: phone.value.trim(), address: addr.value.trim(), ...(mail.value.trim() ? { email: mail.value.trim() } : {}) };
       if (dup.length) {
         const pickBtns = dup.slice(0, 3).map((c, i) => { const b = el("button", { type: "button", class: "btn secondary", id: `dup-pick${i}` }, `אותו לקוח (עבודה חדשה): ${c.full_name}`); b.addEventListener("click", () => go2({ id: c.id, label: c.full_name })); return b; });
         const other = el("button", { type: "button", class: "btn secondary", id: "dup-new" }, "לקוח אחר, ליצור בכל זאת");
@@ -197,7 +200,7 @@ function step2(who) {
       if (sendOut && (made.appt || withEst) && !made.link) {
         try {
           if (withEst && made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
+          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, estimate: made.submitted ? made.estRow : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);
@@ -212,7 +215,7 @@ function done(made) {
   created = made.wo;
   base(() => toJob()); // the back button never returns to a form of a job that exists
   $("#h1").textContent = "העבודה נפתחה";
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
+  put(content, el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
     made.waError ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${made.waError}. אפשר לשלוח מכרטיס הלקוח.`) : null,
     made.appt ? null : el("p", { class: "warn" }, "לא נקבע מועד לביקור")),
     made.link ? waLinkNode(made.link) : null,

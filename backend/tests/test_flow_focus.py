@@ -51,7 +51,7 @@ def test_feedback_needs_a_valid_link(client, fake):
     w, t = finished(client)
     err(client.post(FB, json={"text": "x"}), 404, "not_found")
     err(client.post(FB, json={"text": "x"}, headers=ptok("A" * 43)), 404, "not_found")
-    fake.tables["portal_tokens"][0]["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()  # an expired link
+    _link(fake)["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()  # an expired link
     err(client.post(FB, json={"text": "x"}, headers=ptok(t)), 404, "not_found")
     assert not [e for e in fake.tables["work_events"] if e["source_reference"] == "feedback"]
 
@@ -100,3 +100,7 @@ def test_news_requires_login_and_validates_input(client):
     err(client.get(f"{API}/customer-news"), 401, "unauthorized")
     for body in ({}, {"up_to": "garbage"}, {"up_to": "2026-01-01T00:00:00"}, {"up_to": "2026-01-01T00:00:00Z", "x": 1}):
         assert client.post(f"{API}/customer-news/seen", json=body, headers=hdr()).status_code == 422, body
+
+
+def _link(fake):  # the first job link: an app invite (docs/CUSTOMER_SYNC.md) may be the row before it
+    return next(t for t in fake.tables["portal_tokens"] if t["kind"] == "link")

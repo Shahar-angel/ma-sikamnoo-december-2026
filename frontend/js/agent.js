@@ -1,5 +1,5 @@
-// The voice agent, simulated until round 4: the sentence is typed. One component for every flow:
-// text -> the existing ai route -> "הסוכן הבין – עוד לא אושר" card -> "נכון" (confirm, then the returned prefill goes to the normal route) / "לתקן".
+// Speaking or typing to the app. One component for every flow:
+// text -> the existing ai route -> "זה מה שהבנו – עוד לא אושר" card -> "נכון" (confirm, then the returned prefill goes to the normal route) / "לתקן".
 // Nothing is saved before "נכון": a proposal is an ai_tasks row; the real routes run only inside `done`.
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
@@ -96,8 +96,8 @@ function proposal(box, cfg, task, said) {
   const form = cfg.form?.(task); // an editable card (opening): every field can be changed before "נכון"
   const yes = el("button", { type: "button", class: "btn", id: "yes" }, "נכון");
   const fix = el("button", { type: "button", class: "btn", id: "fix" }, "לתקן");
-  const card = el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" },
-    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
+  const card = el("div", { class: "card ai", role: "group", "aria-label": "זה מה שהבנו – עוד לא אושר", tabindex: "-1" },
+    el("span", { class: "tag" }, "זה מה שהבנו – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
     !form && task.result.engine === "rules" ? el("p", { class: "warn", id: "ai-fallback" }, "הובן בכללים (הבינה המלאכותית לא זמינה)") : null, fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
   base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
@@ -105,7 +105,7 @@ function proposal(box, cfg, task, said) {
   const cardId = step(showCard);
   // announced from a hidden live region inside the card: a visible message above it would push the "נכון" button down 30 ms after it appeared, under the finger
   const live = el("span", { class: "sr-only", role: "status" }); card.append(live);
-  setTimeout(() => { live.textContent = "הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
+  setTimeout(() => { live.textContent = "זה מה שהבנו. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
   let busy = false;
   yes.addEventListener("click", async () => {
     if (busy) return;
@@ -239,7 +239,7 @@ export function homeFlow(extra = {}) {
       if (r.kind === "ask") return { status: "needs_clarification", result: { question: r.question, keep: r.keep !== false && !!r.keep ? true : false } };
       if (r.kind === "reschedule") {
         const next = (await api(`/appointments?${q({ from: new Date().toISOString() })}`)).items[0];
-        if (!next) throw new Error("אין פגישה קרובה להזיז. אפשר לשנות מועד ב\"הפגישות שלי\".");
+        if (!next) throw new Error("אין ביקור קרוב להזיז. אפשר לשנות מועד ב\"השבוע שלי\".");
         cur = rescheduleFlow(next, extra);
       } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow, visit: visitFlow }[r.kind](extra);
       return cur.ask(r.text || t);
@@ -254,7 +254,7 @@ export function homeFlow(extra = {}) {
 // The mic + "להקליד במקום" + the hint: the same component on home (big) and on the other pages (compact, still a 48px target).
 // slot: where it lives; hide(true|false): hides the rest of the page while the box is open ("one thing per screen").
 export function mountVoice(slot, { page, examples, big = false, hide = () => {} }) {
-  const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר עם הסוכן", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
+  const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
   const typing = el("button", { type: "button", class: "link", id: "typing" }, "להקליד במקום");
   const hint = el("div", { class: "mic-hint", id: "mic-hint" }, el("span", {}, "אפשר לומר:"), el("ul", {}, ...examples.map((x) => el("li", {}, x))));
   const draw = () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
@@ -269,11 +269,11 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {} 
 }
 
 export const EXAMPLES = {
-  home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\"", "\"מה המצב אצל דנה?\""],
-  customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה הפגישות שלי?\""],
+  home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\"", "\"מה המצב אצל דנה?\""],
+  customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה השבוע שלי?\""],
   customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע ביקור לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
   appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
-  job: ["\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\""],
+  job: ["\"מה השבוע שלי?\"", "\"תראה לי את הלקוחות\""],
 };
 
 // The compact voice box above a page's content (customers, a customer card, appointments, a job file).

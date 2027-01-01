@@ -92,7 +92,7 @@ def test_summary_only_for_completed_adds_customer_visible_event(client, fake):
     ev = fake.tables["work_events"][-1]
     assert ev["visibility"] == "customer" and ev["created_by"] == A
     assert [e for e in view(client, link(client, w))["events"] if e["event_type"] == "completion_summary"][0]["description"] == "העבודה הושלמה <b>בהצלחה</b>"
-    assert not fake.tables["notifications"] and not fake.tables["portal_tokens"][1:]  # nothing was sent
+    assert not fake.tables["notifications"] and [t["kind"] for t in fake.tables["portal_tokens"]].count("link") == 1  # nothing was sent
     err(summary(client, w, {"text": "x"}, B), 404, "not_found")
     for bad in ({"text": ""}, {"text": "   "}, {}, {"text": "x", "owner_id": A}, {"text": "x" * 5001}):
         err(summary(client, w, bad), 422, "validation_error")

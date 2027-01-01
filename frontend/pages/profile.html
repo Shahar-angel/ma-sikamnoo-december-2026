@@ -15,7 +15,7 @@
 <body data-page="profile">
 <a class="skip" href="#main">דלג לתוכן</a>
 <header class="site-header">
-<a class="brand" href="/pages/home.html" aria-label="מה סיכמנו – מסך הבית"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path class="lg-b" d="M6 5h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H16l-7 6v-6H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"/><path class="lg-c" d="M9 15.5l4.5 4.5L34 2"/></svg><span class="brand-word">מה סיכמנו<span class="brand-q" aria-hidden="true">?</span></span></a><button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>תפריט</button><nav id="menu" aria-label="ראשי" hidden><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/customers.html">לקוחות</a><a class="link" href="/pages/appointments.html">פגישות</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
+<a class="brand" href="/pages/home.html" aria-label="מה סיכמנו – מסך הבית"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path class="lg-b" d="M6 5h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H16l-7 6v-6H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"/><path class="lg-c" d="M9 15.5l4.5 4.5L34 2"/></svg><span class="brand-word">מה סיכמנו<span class="brand-q" aria-hidden="true">?</span></span></a><button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>תפריט</button><nav id="menu" aria-label="ראשי" hidden><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/customers.html">לקוחות</a><a class="link" href="/pages/appointments.html">השבוע שלי</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
 </header>
 <main id="main" tabindex="-1">
 <h1 id="h1">הפרופיל שלי</h1>
@@ -47,6 +47,13 @@
 <div class="field"><label for="a11y_contact_phone">טלפון</label><input id="a11y_contact_phone" name="a11y_contact_phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" required aria-required="true"><span class="error" id="a11y_contact_phone-err"></span></div>
 <div class="field"><label for="a11y_contact_email">אימייל</label><span class="hint" id="a11y_contact_email-hint">באנגלית בלבד, למשל name@gmail.com</span><input id="a11y_contact_email" name="a11y_contact_email" type="email" dir="ltr" autocomplete="off" maxlength="254" required aria-required="true" aria-describedby="a11y_contact_email-hint"><span class="error" id="a11y_contact_email-err"></span></div>
 </fieldset>
+<fieldset class="choices" id="grp-notif"><legend>התראות לטלפון</legend>
+<p class="hint">לקבל הודעה כשלקוח מאשר, דוחה, שואל או מבקש מועד אחר? בוחרים פעם אחת, וכל האפליקציה מתנהגת לפי הבחירה. אפשר לשנות כאן בכל זמן. בכל מכשיר הדפדפן ישאל עוד פעם אחת אם לאשר.</p>
+<div class="opt"><input type="radio" id="notif_yes" name="notifications" value="yes"><label for="notif_yes">כן, לשלוח לי התראות</label></div>
+<div class="opt"><input type="radio" id="notif_no" name="notifications" value="no"><label for="notif_no">לא, בלי התראות</label></div>
+<span class="error" id="notif_yes-err"></span>
+</fieldset>
+<p class="msg save-msg" id="save-msg" aria-hidden="true"></p>
 <button type="submit" class="btn primary block" id="submit">שמירה</button>
 <button type="button" class="link" id="why">למה מבקשים את הפרטים האלה?</button>
 </form>

@@ -8,7 +8,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool
 
 from app.core.errors import AppError
 from app.models.records import AppointmentKind
-from app.schemas.base import Block, In, MoneyOutOpt, MoneyPositive
+from app.schemas.base import Email, Block, In, MoneyOutOpt, MoneyPositive
 
 MAX_AHEAD = timedelta(days=730)  # the database allows 2 years; this is never looser
 
@@ -87,6 +87,7 @@ class MyAppointmentOut(AppointmentOut):
     customer_id: UUID | None = None  # the card's link on the home page
     customer_name: str | None = None
     customer_phone: str | None = None
+    estimate: str | None = None  # the job's estimate as a slot shows it: approved / pending / rejected / after_diagnosis / None
 
 
 class Response(StrEnum):
@@ -101,9 +102,12 @@ class ResponseIn(In):
     response: Response
     requested_starts_at: Minute | None = None
     note: Block(500) | None = None
+    email: Email | None = None  # optional, with "confirm" only: where the customer wants the appointment sent
 
     @model_validator(mode="after")
     def _rules(self):
+        if self.email is not None and self.response != Response.confirm:
+            raise ValueError("an e-mail address comes with an approval only")
         if self.response == Response.other_time:
             if self.requested_starts_at is None and self.note is None:
                 raise ValueError("another time needs a time or a note")

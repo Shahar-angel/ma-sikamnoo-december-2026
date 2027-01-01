@@ -190,7 +190,7 @@ def test_draft_kinds_use_only_given_numbers_and_stay_drafts(client, fake):
     err(post(client, path, {"kind": "contract"}), 422, "validation_error")
     err(post(client, path, {"kind": "message", "notes": "x" * 2001}), 422, "validation_error")
     err(post(client, path, {"kind": "message"}, B), 404, "not_found")
-    assert not fake.tables["notifications"] and len(fake.tables["portal_tokens"]) == 1  # nothing sent, no link made
+    assert not fake.tables["notifications"] and [t["kind"] for t in fake.tables["portal_tokens"]].count("link") == 1  # nothing sent, no link made
 
 
 def test_transcribe_is_mock_and_audio_only(client, fake):

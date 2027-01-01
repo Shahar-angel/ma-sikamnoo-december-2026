@@ -92,6 +92,26 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 
 שעות שקט 21:00 עד 07:00 (ישראל): תזכורת עוברת ל-20:00 בערב שלפני. לקוח שלא הגיב אף פעם לפגישה לא מקבל הודעות. אימייל לבעל מקצוע רק אם אומת.
 
+## הודעות אמיתיות (migration `20261230100000_messaging`, לא הוחלה)
+
+| | |
+|---|---|
+| `message_optouts` | `(channel, dest_hash)`: מי ביקש להפסיק. HMAC תחת `MESSAGE_HASH_KEY`, בלי מספר או כתובת. נשמר גם אחרי אנונימיזציה |
+| `unsubscribe_tokens` | sha256 של האסימון → ערוץ וגיבוב יעד. נמחק אחרי 90 יום (`message_housekeeping`) |
+| `message_gate` | לפני כל שליחה אמיתית: תור תפוס, גרסה/ביטול/מחיקה (`stale`), הסרה, מכסות (בדיקה ואז ספירה), רישום האסימון |
+| `anonymise_customer` | מבטלת גם את ההודעות שבתור |
+| `message_key`, `message_key_check` | טביעת אצבע של `MESSAGE_HASH_KEY` (שורה אחת, `service_role` בלבד); מפתח אחר עוצר את השליחה |
+| `unsubscribe`, `response_pushed` | דף ההסרה; התראה שנמסרה מבטלת את ההודעה לבעל המקצוע |
+| `finish_reminder` | מקבלת גם `skipped` ו-`defer` (חזרה לתור למחר) |
+
+לשתי הטבלאות RLS בלי מדיניות ובלי הרשאות לאף תפקיד; הפונקציות `security definer` ל-`service_role` בלבד.
+
+## אימייל פגישה (migration `20261230110000_appointment_mail`, לא הוחלה)
+
+- `reminders.kind` כולל גם `invite` (אימייל ללקוח בלבד). הטריגר `appointment_invite` מוסיף שורה כשפגישה עוברת ל-`confirmed`.
+- `reminder_calendar(p_id)`: `security definer`, ל-`service_role` בלבד; פרטי הפגישה של שורת אימייל ללקוח שנתפסה (`sending`) בגרסה הנוכחית.
+- כתובת הלקוח היא `customers.email` הקיימת (RLS לפי בעלים, נמחקת באנונימיזציה).
+
 ## Google Calendar (P4b סבב 4, migration `20261201090000_google_calendar`)
 
 | | |
@@ -115,3 +135,10 @@ Bucket פרטי `work-files`, נתיב `{owner_id}/{work_order_id}/{uuid}` (אפ
 ## עדכון 12.12.2026
 
 מיגרציה `20261212100000_diagnosis_switch.sql`: העמודה `profiles.diagnosis_enabled boolean not null default true` (הרשאת insert/update לבעל הפרופיל), ועדכון `appointment_log()` כך שהיומן אומר "ביקור אבחון" / "ביקור לעבודה".
+
+## הסוכן הקולי (migration `20261230120000_agent`, לא הוחלה)
+
+- `profiles.notifications` (כן / לא / עוד לא נשאל): בחירת ההתראות של החשבון. מי שכבר רשום להתראות מקבל "כן".
+- עניינים פתוחים = שורות `ai_tasks` מסוג `agent`, עם `rev`, `expires_at` (7 ימים), `updated_at` ותקרת גודל. הבעלים מקושר ל-`auth.users` (הפרופיל הראשון נמלא בשיחה). RLS ללא שינוי.
+- `voice_usage` (שניות לכל חודש למשתמש) ופונקציה `voice_seconds`, לשרת בלבד.
+- `anonymise_customer` מנקה גם עניינים פתוחים של הלקוח.

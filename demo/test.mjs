@@ -94,13 +94,13 @@ await step('landing: pitch, two entries, reset, 7 steps; a11y', async () => {
   await shot('landing'); await a11y('landing');
 });
 
-await step('professional entry: home with today\'s visits and "חדש מהלקוחות"', async () => {
+await step('professional entry: home with today\'s visits, no news box', async () => {
   await page.click('#enter-pro'); await page.waitForFunction(() => location.pathname.endsWith('/pages/home.html'));
   await waitText('#h1', 'שלום אבי מנשה');
-  await page.waitForSelector('#today-h'); await page.waitForSelector('#news-h');
+  await page.waitForSelector('#today-h');
   const visits = await page.$$eval('.today-card ul.list li', (n) => n.length);
   if (visits < 3) throw new Error('expected 3 visits today, got ' + visits);
-  has(await body(), 'נועה ברק', 'news'); has(await text('#news-h'), 'חדש מהלקוחות', 'news');
+  eq(await page.$('.news'), null, 'no news on home');
   eq(await page.$$eval('.demo-bar', (n) => n.length), 1, 'one ribbon');
   await shot('home'); await a11y('home');
 });
@@ -123,7 +123,7 @@ await step('AI card: the flagship sentence gives a proper opening card; a11y', a
   eq(await page.$eval('#f-name', (n) => n.value), 'דנה כהן', 'name'); eq(await page.$eval('#f-title', (n) => n.value), 'נזילה בברז במטבח', 'title');
   eq(await page.$eval('#f-i0-amt', (n) => n.value), '200.00', 'part'); eq(await page.$eval('#f-i1-amt', (n) => n.value), '150.00', 'labor');
   if (!(await page.$eval('#o-date', (n) => n.value))) throw new Error('the visit date is empty');
-  has(await text('.card.ai'), 'הסוכן הבין – עוד לא אושר', 'card tag');
+  has(await text('.card.ai'), 'זה מה שהבנו – עוד לא אושר', 'card tag');
   await shot('ai-card'); await a11y('ai card');
 });
 
@@ -151,23 +151,31 @@ await step('send the estimate: the message is shown, WhatsApp is not opened; a11
   portalUrl = await page.$eval('#demo-wa a.btn.primary', (a) => a.href); await a11y('whatsapp panel');
 });
 
-await step('customer portal: visit + estimate, confirm step, "מאשר/ת"; a11y', async () => {
-  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/portal.html')), page.click('#demo-wa a.btn.primary')]);
-  await page.waitForSelector('[id^=dec-ok-]'); has(await text('#h1'), 'תודה שפנית', 'headline');
-  has(await body(), 'הצעת מחיר', 'estimate'); has(await body(), '₪413', 'total'); await shot('portal-estimate'); await a11y('portal estimate');
-  await page.click('[id^=ok-]'); await waitText('#status', 'התשובה נשלחה'); await page.waitForSelector('[id^=dec-ok-]');
-  await page.click('[id^=dec-ok-]'); await page.waitForSelector('[id^=cf-][id$=-yes]');
-  has(await text('[id^=cf-]'), 'לאשר הצעה על ₪413', 'confirm question'); await a11y('portal confirm');
-  await page.click('[id^=cf-][id$=-yes]'); await page.waitForSelector('.portal-bill'); eq(await page.$$eval('[id^=dec-ok-]', (n) => n.length), 0, 'no more question');
+await step('the customer\'s app: the first message invites; joining shows the job; the card says connected; a11y', async () => {
+  const href = await page.$eval('#demo-join', (a) => a.href); const back = page.url();
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/join.html')), page.click('#demo-join')]);
+  await page.waitForSelector('#join'); await shot('join'); await a11y('join');
+  await page.goto(href, { waitUntil: 'networkidle0' }); await page.waitForSelector('#join');
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/my.html')), page.click('#join')]);
+  await page.waitForSelector('.cust-job'); has(await body(), 'מחכה לאישור שלכם', 'the job is there'); await shot('my-joined'); await a11y('my joined');
+  await page.goto(back, { waitUntil: 'networkidle0' }); await page.waitForSelector('#app-off'); has(await body(), 'מחובר/ת מאז', 'connected'); await a11y('customer connected');
+  await page.click('#resend-estimate'); await page.waitForSelector('#demo-wa[open]'); eq(await page.$('#demo-join'), null, 'no second invitation');
 });
 
-await step('back at the professional: the job moved to the work stage, the decision is in the news', async () => {
+await step('customer portal: visit + estimate are ONE request with one "מאשר/ת"; a11y', async () => {
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/portal.html')), page.click('#demo-wa a.btn.primary')]);
+  await page.waitForSelector('#ans-ok'); has(await text('#h1'), 'תודה שפנית', 'headline');
+  has(await body(), 'הצעת מחיר', 'estimate'); has(await body(), '₪413', 'total'); has(await text('#ans-ok'), 'מאשר/ת את המועד ואת ההצעה, ₪413', 'what is approved'); await shot('portal-estimate'); await a11y('portal estimate');
+  await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
+  await page.waitForSelector('.portal-bill'); eq(await page.$$eval('#ans-ok', (n) => n.length), 0, 'no more question');
+});
+
+await step('back at the professional: the job moved to the work stage, the decision is on the job', async () => {
   await page.evaluate(() => [...document.querySelectorAll('.demo-bar a')].find((a) => a.textContent.includes('חזרה לבעל המקצוע')).click());
-  await page.waitForFunction(() => location.pathname.endsWith('/home.html')); await page.waitForSelector('#news-h');
-  await page.waitForFunction(() => [...document.querySelectorAll('.news a.item')].some((a) => a.textContent.includes('דנה כהן')));
-  has(await text('.news'), 'דנה כהן', 'news item'); has(await text('.news'), 'הלקוח אישר', 'approval in news');
-  await page.evaluate(() => document.querySelector('.news a.item').click());
-  await page.waitForFunction(() => location.pathname.endsWith('/customer.html')); await page.waitForSelector('ol.stages');
+  await page.waitForFunction(() => location.pathname.endsWith('/home.html')); await page.waitForSelector('#today-h');
+  await go('/pages/customers.html'); await page.waitForSelector('#q'); await page.type('#q', 'דנה כהן'); await page.waitForSelector('#results .q-file');
+  await page.click('#results .q-file');
+  await page.waitForFunction(() => location.pathname.endsWith('/job.html')); await page.waitForSelector('ol.stages');
   has(await page.$eval('ol.stages [aria-current=step]', (n) => n.textContent), 'עבודה', 'stage moved to עבודה');
   has(await text('#now-h'), 'ההצעה אושרה', 'work stage heading'); await page.waitForSelector('#start-work'); await a11y('customer card: work stage');
 });
@@ -197,7 +205,7 @@ await step('seeded entries: the estimate link from the landing; the finished job
   await go('/'); await page.click('#reset'); await waitText('#reset-status', 'התחיל מחדש');
   eq(await page.evaluate(() => sessionStorage.length), 0, 'state cleared');
   await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/portal.html')), page.click('#enter-customer')]);
-  await page.waitForSelector('[id^=dec-ok-]'); has(await body(), '₪', 'estimate shown');
+  await page.waitForSelector('#ans-ok'); has(await body(), '₪', 'estimate shown');
   await go('/'); await go(`/pages/portal.html#${cfg.demoTokens.bill}`); await waitText('#h1', 'תודה שבחרת בנו'); has(await body(), 'החשבון הסופי', 'seeded final bill');
 });
 
@@ -209,29 +217,27 @@ await step('a new customer by typing, WhatsApp left on: the opening message is s
   await type('#c-addr', 'הרצל 3, חיפה'); await page.click('#go1'); await page.waitForSelector('#go2');
   await page.click('#go2'); await page.waitForSelector('#demo-wa[open]');
   has(await text('.demo-wa-text'), 'גיל בן דוד', 'addressed'); has(await text('.demo-wa-text'), '₪236', 'estimate total in the opening message'); has(await text('.demo-wa-text'), '/pages/portal.html#', 'link');
-  await page.click('#demo-wa .btn.secondary'); await waitText('#h1', 'העבודה נפתחה'); has(await text('#content'), 'הצעת המחיר נשלחה ללקוח לאישור', 'submitted with the opening');
+  await page.click('#demo-wa button.btn'); await waitText('#h1', 'העבודה נפתחה'); has(await text('#content'), 'הצעת המחיר נשלחה ללקוח לאישור', 'submitted with the opening');
 });
 
 await step('outside the flow: polite "בדמו לא זמין", nothing breaks (addition, lookup)', async () => {
   await go('/'); await page.click('#enter-pro'); await page.waitForFunction(() => location.pathname.endsWith('/home.html')); await page.waitForSelector('#typing');
   await page.click('#typing'); await type('#say', 'מה המצב אצל דנה כהן'); await page.click('#say-go'); await waitBody('בדמו לא זמין');
-  await go('/pages/customers.html?q=' + encodeURIComponent('אורי')); await page.waitForSelector('#results a.item');
-  await page.click('#results a.item'); await page.waitForSelector('#next-change');
+  await go('/pages/customers.html'); await page.waitForSelector('#q'); await page.type('#q', 'אורי'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 1);
+  await go('/pages/customer.html?id=' + await page.$eval('#results li', (n) => n.dataset.id)); await page.waitForSelector('#next-change');
   await page.click('#next-change'); await page.waitForSelector('#ch-say'); await type('#ch-say', 'תוספת 50 לצינור'); await page.click('#ch-calc'); await waitBody('בדמו לא זמין');
   await page.keyboard.press('Escape');
 });
 
 await step('the job screen of a finished job', async () => {
-  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#results a.item');
-  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/customer.html')), page.evaluate(() => document.querySelector('#results a.item').click())]);
-  await page.waitForSelector('#full-file');
-  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/job.html')), page.click('#full-file')]);
+  await page.goto('about:blank'); await go('/pages/customers.html?show=done'); await page.waitForSelector('#all .all-list a');
+  await Promise.all([page.waitForFunction(() => location.pathname.endsWith('/job.html')), page.$eval('#all .all-list a[href*="job.html"]', (a) => a.click())]);
   await page.waitForSelector('#h1'); await settle(); await shot('job'); await a11y('job');
 });
 
 await step('other screens load: customers, appointments, profile, an old link', async () => {
-  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#results a.item'); has(await body(), 'הלקוחות האחרונים', 'customers'); await shot('customers'); await a11y('customers');
-  await go('/pages/appointments.html'); await page.waitForSelector('ul[aria-label="הפגישות הקרובות"] li'); has(await body(), 'נועה ברק', 'appointments'); await shot('appointments'); await a11y('appointments');
+  await page.goto('about:blank'); await go('/pages/customers.html'); await page.waitForSelector('#q'); has(await body(), 'כל הלקוחות', 'customers'); await shot('customers'); await a11y('customers');
+  await go('/pages/appointments.html'); await page.waitForSelector('.cal-block'); has(await body(), 'אורי שפירא', 'the week'); await shot('appointments'); await a11y('appointments');
   await go('/pages/profile.html'); await page.waitForSelector('#form:not([hidden])'); has(await page.$eval('#full_name', (n) => n.value), 'אבי מנשה', 'profile'); await shot('profile'); await a11y('profile');
   await go('/'); await go('/pages/portal.html#' + 'z'.repeat(43)); await waitBody('הקישור פג תוקף');
   await go('/'); await go('/pages/portal.html#short'); await waitBody('הקישור פג תוקף');

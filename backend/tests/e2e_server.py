@@ -4,6 +4,8 @@ with the in-memory fake Supabase behind both the backend and, under /_sb, the Au
     python -m tests.e2e_server          # prints "READY http://127.0.0.1:<port>" and serves until killed
 
 Control routes (/_ctl/...) exist only here, never in run_local.py."""
+import hashlib
+import os
 import socket
 import sys
 import uuid
@@ -15,14 +17,18 @@ from decimal import Decimal
 
 import httpx
 import uvicorn
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Request
 from fastapi.responses import PlainTextResponse, Response
 
 from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
+from app.services.push import b64e
 from run_local import FRONTEND, mount_frontend
 from tests.conftest import KEY, KID, jwk, settings
 from tests.fake_supabase import FakeSupabase
+from tests.helpers import asked_other_time
 
 FIXTURES = FRONTEND / "tests" / "fixtures"
 
@@ -54,7 +60,7 @@ def seed(fake: FakeSupabase, sub: str) -> dict:
     items = [{"kind": "part", "description": "חלק", "amount": Decimal("100.00")}, {"kind": "labor", "description": "עבודה", "amount": Decimal("200.00")}]
     cur = job(dana, "נזילה מתחת לכיור", "in_progress", now, "354.00", items, True)  # the newest job: the card's "current" one (the newest that is not closed)
     fake.tables["change_requests"].append({"id": str(uuid.uuid4()), "owner_id": sub, "work_order_id": cur["id"], "description": "החלפת צינור", "additional_amount": Decimal("59.00"),
-                                           "status": "approved", "version": 1, "covered_by_permission_id": None, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
+                                           "status": "approved", "version": 1, "covered_by_permission_id": None, "additional_time": None, "created_at": iso(now - timedelta(days=3)), "updated_at": iso(now - timedelta(days=3))})
     job(dana, "החלפת ברז", "completed", datetime(y, 1, 2, 10, 0, tzinfo=timezone.utc), "1180.00", summary="הוחלף ברז")
     job(dana, "פתיחת סתימה", "completed", datetime(y - 1, 6, 1, 10, 0, tzinfo=timezone.utc), "500.00")
     month = job(dana, "תיקון דוד", "completed", datetime(now.year, now.month, 1, 8, 0, tzinfo=timezone.utc), "250.00")
@@ -78,8 +84,20 @@ def build(port: int):
     fake = FakeSupabase(KEY.public_key(), KID)
     fake.jwks_keys = [jwk(KEY, KID)]
     fake.signing_key = KEY
-    s = settings(rate_limit_per_minute=100_000)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
+    pushed: list[str] = []  # E2E_PUSH: real Web Push with throwaway keys; the push service is recorded, never reached
+    push_keys = {}
+    if os.getenv("E2E_PUSH"):
+        k = ec.generate_private_key(ec.SECP256R1())
+        push_keys = {"vapid_private_key": b64e(k.private_numbers().private_value.to_bytes(32, "big")), "vapid_subject": "mailto:e2e@example.test",
+                     "vapid_public_key": b64e(k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)),
+                     "portal_rate_limit_per_minute": 100_000}  # the customer run sends hundreds a minute from one address; the real limit has its own tests
+    s = settings(rate_limit_per_minute=100_000, customer_email=True, **push_keys)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
+    if push_keys:
+        async def push_service(req: httpx.Request):
+            pushed.append(str(req.url))
+            return httpx.Response(201)
+        app.state.push.http = httpx.AsyncClient(transport=httpx.MockTransport(push_service))
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
@@ -115,14 +133,32 @@ def build(port: int):
             t = datetime.now(timezone.utc).replace(second=0, microsecond=0)
             a = fake.post("appointments", "user", w["owner_id"], {"owner_id": w["owner_id"], "work_order_id": value, "kind": "work", "starts_at": (t + timedelta(hours=1)).isoformat()})
             a.update(status="confirmed", starts_at=(t - timedelta(hours=2 + len([x for x in fake.tables["appointments"] if x["work_order_id"] == value]))).isoformat())
+        elif what == "asked":  # a request for another time as the portal wrote it before 1.1.2027 (it takes no new ones): "appointment|when"
+            appt, when = value.split("|")
+            asked_other_time(fake, appt, when, "בבוקר בבקשה")
         elif what == "expire":  # every portal link of this work order has expired a minute ago
             for t in fake.tables["portal_tokens"]:
-                if t["work_order_id"] == value:
+                if value in (t["work_order_id"], t.get("customer_id")):  # a customer id: its app invitations
                     t["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        elif what == "stoptoken":  # a removal link as a sent message would carry it
+            fake.unsubscribe_tokens[hashlib.sha256(value.encode()).hexdigest()] = ("sms", "e2e-" + value)
+        elif what == "skipped":  # every appointment has a customer message that was not sent, for this reason
+            for a in fake.tables["appointments"]:
+                fake._add_reminder(a, "customer", "sms", "changed", datetime.now(timezone.utc))
+            for r in fake.tables["reminders"]:
+                r.update(status="skipped", error_code=value)
+            for a in fake.tables["appointments"]:  # and a waiting text message to the professional
+                fake._add_reminder(a, "professional", "sms", "changed", datetime.now(timezone.utc))
+        elif what == "profile":  # a ready profile for the e-mail's account
+            u = fake.users[value]
+            fake.tables["profiles"].append({"id": u["id"], "notifications": False, "full_name": "יוסי בדוי", "phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False,
+                                            "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":
             return PlainTextResponse(",".join(r["status"] for r in fake.tables[value]))
+        elif what == "pushed":  # the push endpoints the server posted to (the payload is encrypted)
+            return PlainTextResponse(json.dumps(pushed))
         elif what == "calls":
             return PlainTextResponse("\n".join(f"{m} {p} {q}" for m, p, q in fake.auth_log))
         return PlainTextResponse("ok")

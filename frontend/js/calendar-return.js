@@ -8,7 +8,7 @@ const p = new URLSearchParams(location.search);
 const code = p.get("code"), state = p.get("state"), denied = p.get("error");
 history.replaceState(null, "", location.pathname);
 const content = $("#content");
-const back = el("a", { class: "btn primary block", href: "/pages/appointments.html" }, "להפגישות שלי");
+const back = el("a", { class: "btn primary block", href: "/pages/appointments.html" }, "לשבוע שלי");
 
 if (boot("calendar-return")) {
   if (denied || !code || !state) content.replaceChildren(stateBox("error", denied ? "החיבור ליומן בוטל. אפשר לנסות שוב." : "הקישור חסר פרטים. אפשר לנסות לחבר שוב."), back);

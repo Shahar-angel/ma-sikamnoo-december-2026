@@ -24,6 +24,7 @@ MAX_TOKEN = 8192
 class AuthUser:
     id: UUID
     token: str = field(repr=False)
+    email: str | None = field(default=None, repr=False)  # the sign-in address, from the verified token; never logged
 
 
 class Jwks:
@@ -88,7 +89,8 @@ async def current_user(request: Request) -> AuthUser:
         )
         if not isinstance(claims["sub"], str) or claims.get("role") != "authenticated" or claims.get("is_anonymous"):
             raise UNAUTHORIZED
-        user = AuthUser(UUID(claims["sub"]), token)
+        email = claims.get("email")
+        user = AuthUser(UUID(claims["sub"]), token, email if isinstance(email, str) and len(email) <= 254 else None)
     except (jwt.PyJWTError, ValueError, TypeError):
         raise UNAUTHORIZED
     st.user_limiter.hit(f"user:{user.id}")  # its own table: anonymous IP traffic cannot evict it

@@ -1,7 +1,7 @@
-"""One-shot sender for a scheduled task: claims what is due, sends it through the configured sender (simulation only for now),
+"""One-shot sender for a scheduled task: claims what is due, sends it through the configured sender (simulation, or live),
 records the results and prints counters. The settings come from the process environment; no env file is read here.
 Exit code 0: the run finished and every result was recorded. 1: the settings were refused, the queue was unreachable or a
-result could not be recorded. There is no HTTP route that sends."""
+result could not be recorded, or the hash key changed. There is no HTTP route that sends."""
 import asyncio
 import logging
 import sys
@@ -17,14 +17,14 @@ from app.services.supabase import SupabaseFactory
 
 async def run(settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> int:
     try:
-        sender = get_sender(settings.messaging)
-        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(settings.request_timeout, connect=5.0)) as http:
+        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(settings.request_timeout, connect=5.0), trust_env=False) as http:
+            sender = get_sender(settings.messaging, settings, http)
             counts = await run_once(SupabaseFactory(http, settings), sender)
     except (RuntimeError, AppError) as e:
         print("reminders: failed", getattr(e, "code", "settings"))
         return 1
     print("reminders:", " ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "nothing due")
-    return 1 if counts["finish_errors"] else 0
+    return 1 if counts["finish_errors"] or counts["key_mismatch"] else 0
 
 
 def main() -> int:

@@ -70,7 +70,7 @@ test('every public table has RLS on', async () => {
   const r = await db.query(`select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity`)
   assert.deepEqual(r.rows, [])
   const n = await db.query(`select count(*)::int n from pg_class where relnamespace='public'::regnamespace and relkind='r'`)
-  assert.equal(n.rows[0].n, 27) // owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
+  assert.equal(n.rows[0].n, 32) // customer app: customer_push_subscriptions; voice agent: voice_usage; owner notes 18.12: news_seen, push_subscriptions; round 4: calendar_connections, calendar_oauth_states, calendar_jobs; Grok batch 2: usage_counters, terms_acceptances
 })
 
 test('seed ran once', async () => assert.equal((await pro(A, 'select id from customers')).length, 1))
@@ -403,12 +403,11 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
-test('profile diagnosis_enabled: default false (since 18.12), boolean, the owner can switch it', async () => {
+test('profile diagnosis_enabled: default false (since 2.1.2027), boolean, the owner can switch it', async () => {
   assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
   await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
-  await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
-  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
   await pro(B, `update profiles set diagnosis_enabled=true where id=$1`, [B])
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
 })
 
 test('profile a11y contact: nullable, the owner can set it, length is bounded', async () => {
@@ -457,8 +456,8 @@ const ins = async (table, obj) => {
   return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
 }
 const J = JSON.stringify
-const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
-  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'save_calendar_connection', 'set_calendar_state', 'usage_hit'] // Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
+const SERVICE_FNS = ['anonymise_customer', 'answer_request', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
+  'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'message_key_check', 'reminder_calendar', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit', 'voice_seconds'] // voice agent: voice_seconds (monthly voice cap); Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
 const mkAgr = (wo, extra = {}) => ins('work_agreements', { owner_id: A, work_order_id: wo, terms: 'x', status: 'pending', ...extra })
@@ -1104,7 +1103,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', 'drop_customer_push', 'end_member_tokens', 'phone_revokes_links', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1193,7 +1192,7 @@ test('reminders: creation sends nothing; confirming queues exactly 8 time rows (
   assert.deepEqual(await rems(a.id), [])
   await respond(a.id, 'confirmed')
   const rows = await rems(a.id)
-  assert.equal(rows.length, 10)
+  assert.equal(rows.length, 11) // 8 time rows, 2 to the professional, the customer's calendar e-mail
   const time = rows.filter(r => TIME.includes(r.kind))
   assert.equal(time.every(r => r.status === 'pending' && r.v === 2), true)
   assert.equal(new Set(time.map(r => `${r.audience}/${r.channel}/${r.kind}`)).size, 8)
@@ -1514,7 +1513,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 21) // round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit
+  assert.equal(defs.length, 32) // customer sync: end_member_tokens; customer app: drop_customer_push, phone_revokes_links; voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -1667,17 +1666,17 @@ test('reminders review: a retry for a version that moved on is cancelled, never 
 // ---- P4b round 4: Google Calendar ----
 // shortcut: PGlite is one connection; two workers claiming at once (skip locked, the unique pending index under a race) need the DEV project.
 const TOK = 'gAAAAA' + 'x'.repeat(60) // shaped like Fernet ciphertext; the database never sees a real token
-const sha = s => createHash('sha256').update(s).digest('hex')
+const h256 = s => createHash('sha256').update(s).digest('hex')
 const connect = (owner = A, cal = 'cal-1') => svc('select save_calendar_connection($1,$2,$3) ok', [owner, TOK, cal])
 const disconnectCal = o => svc('select disconnect_calendar($1) ok', [o]).then(r => r[0].ok)
-const cjobs = id => q('select id, action, status, appointment_version v, attempts, error_code from calendar_jobs where appointment_id=$1 order by created_at, id', [id])
+const cjobs = id => q('select id, action, status, appointment_version v, attempts, error_code from calendar_jobs where appointment_id=$1 order by created_at, appointment_version, id', [id])
 const cpending = async id => (await cjobs(id)).filter(j => j.status === 'pending')
 const cclaim = n => svc('select * from claim_calendar_jobs($1)', [n])
 const cfinish = (id, r, c = null) => svc('select finish_calendar_job($1,$2,$3) ok', [id, r, c]).then(x => x[0].ok)
 const dueAll = () => q(`update calendar_jobs set next_attempt_at = now() - interval '1 second' where status = 'pending'`)
 const cdrain = async () => { await dueAll(); for (;;) { const r = await cclaim(100); if (!r.length) return; for (const x of r) await cfinish(x.id, 'done') } }
-const newState = (c, owner = A) => svc('select create_calendar_state($1,$2,$3) ok', [sha(c), owner, TOK])
-const useState = (c, owner = A) => svc('select * from consume_calendar_state($1,$2)', [sha(c), owner])
+const newState = (c, owner = A) => svc('select create_calendar_state($1,$2,$3) ok', [h256(c), owner, TOK])
+const useState = (c, owner = A) => svc('select * from consume_calendar_state($1,$2)', [h256(c), owner])
 const ccols = (role, priv, t) => q(`select column_name c from information_schema.column_privileges where grantee='${role}' and table_name='${t}' and privilege_type='${priv}' order by 1`).then(r => r.map(x => x.c))
 
 test('calendar: no connection means no jobs, whatever happens to an appointment', async () => {
@@ -1730,9 +1729,9 @@ test('calendar: a state works once, only for its owner, only before it expires, 
   assert.equal((await useState('s-one')).length, 1) // the foreign attempt did not burn it
   assert.deepEqual(await useState('s-one'), []) // replay
   await newState('s-old')
-  const [{ s }] = await q(`select (expires_at - created_at) between interval '9 minutes' and interval '10 minutes 1 second' s from calendar_oauth_states where state_hash = $1`, [sha('s-old')])
+  const [{ s }] = await q(`select (expires_at - created_at) between interval '9 minutes' and interval '10 minutes 1 second' s from calendar_oauth_states where state_hash = $1`, [h256('s-old')])
   assert.equal(s, true) // ten minutes
-  await q(`update calendar_oauth_states set expires_at = now() - interval '1 second' where state_hash = $1`, [sha('s-old')])
+  await q(`update calendar_oauth_states set expires_at = now() - interval '1 second' where state_hash = $1`, [h256('s-old')])
   assert.deepEqual(await useState('s-old'), []) // expired
   for (let i = 0; i < 7; i++) await newState('s-n' + i)
   assert.equal((await q('select count(*)::int n from calendar_oauth_states where owner_id=$1 and used_at is null and expires_at > now()', [A]))[0].n, 4)
@@ -2223,8 +2222,8 @@ test('owner notes: news_seen is the professional\'s own, only for an event of th
 })
 
 test('owner notes: push_subscriptions are the owner\'s, https only, one per device; turning off only sets disabled_at, nothing is deleted', async () => {
-  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), sha = (ep) => createHash('sha256').update(ep).digest('hex'), hash = sha('https://fcm.googleapis.com/fcm/send/abc123456789')
-  const ins = (uid, ep, h = sha(ep), owner = uid) => pro(uid, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,$2,$3,$4,$5)`, [owner, ep, h, p256dh, auth])
+  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), sha = (ep) => createHash('sha256').update(ep).digest('hex'), hash = h256('https://fcm.googleapis.com/fcm/send/abc123456789')
+  const ins = (uid, ep, h = h256(ep), owner = uid) => pro(uid, `insert into push_subscriptions (owner_id, endpoint, endpoint_hash, p256dh, auth) values ($1,$2,$3,$4,$5)`, [owner, ep, h, p256dh, auth])
   await ins(A, 'https://fcm.googleapis.com/fcm/send/abc123456789')
   await denied(ins(B, 'https://fcm.googleapis.com/fcm/send/abc123456789'), /duplicate key/) // one row per device
   await denied(ins(A, 'http://fcm.googleapis.com/fcm/send/xyz123456789', 'b'.repeat(64)), /check constraint/)
@@ -2253,11 +2252,368 @@ test('owner notes: push_subscriptions are the owner\'s, https only, one per devi
   await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
 })
 
-test('owner notes: a new profile has diagnosis visits off, an explicit choice stays', async () => {
+test('a new profile has diagnosis visits off, an explicit choice stays', async () => {
   const C = '00000000-0000-4000-8000-00000000000c', D = '00000000-0000-4000-8000-00000000000d'
   await db.exec(`insert into auth.users values ('${C}','c@example.test', now()), ('${D}','d@example.test', now())`)
   await pro(C, `insert into profiles (id, full_name) values ($1,'ג')`, [C])
   await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
   assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
   assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
+})
+
+test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {
+  const wo = await newWO('open')
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
+  const pushed = (owner, w) => svc('select response_pushed($1,$2) ok', [owner, w]).then(r => r[0].ok)
+  assert.equal(await pushed(B, wo), false) // another owner's work order
+  assert.equal(await pushed(A, wo), true)
+  assert.deepEqual((await q(`select distinct status, error_code c from reminders where work_order_id=$1 and audience='professional' and kind='response'`, [wo])), [{ status: 'skipped', c: 'push_delivered' }])
+  await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer'`, [a])
+  const [r1, r2] = await claim(100).then(r => r.filter(x => x.audience === 'customer' && x.channel === 'sms'))
+  const h = s => createHash('sha256').update(s).digest('hex')
+  const gate = (id, dest, token = null, caps = [20, 6, 100, 300]) => svc('select code from message_gate($1,$2,$3,$4,$5,$6,$7)', [id, dest, token, ...caps]).then(r => r[0].code)
+  const stop = t => svc('select result from unsubscribe($1)', [t]).then(r => r[0].result)
+  assert.equal(await gate(r1.id, h('d1'), h('t1')), 'ok')
+  assert.equal(await gate(r1.id, h('d1'), h('t1')), 'ok') // a retry keeps the same token
+  assert.equal(await gate(randomUUID(), h('d1')), 'not_claimed')
+  assert.equal(await gate(r2.id, h('d2'), null, [20, 0, 100, 300]), 'cap_destination')
+  assert.equal(await gate(r2.id, h('d3'), null, [20, 1, 100, 300]), 'ok')
+  assert.equal(await gate(r2.id, h('d3'), null, [20, 1, 100, 300]), 'cap_destination')
+  assert.equal(await gate(r2.id, h('d4'), null, [0, 6, 100, 300]), 'cap_appointment')
+  assert.equal(await gate(r2.id, h('d5'), null, [20, 6, 1, 300]), 'cap_owner')
+  assert.equal(await gate(r2.id, h('d6'), null, [20, 6, 100, 1]), 'cap_global')
+  assert.equal(await stop(h('nope')), 'unknown')
+  assert.equal(await stop(h('t1')), 'done')
+  assert.equal(await stop(h('t1')), 'already')
+  assert.equal(await gate(r1.id, h('d1')), 'blocked')
+  assert.equal(await finish(r1.id, 'skipped', 'blocked', null, false), true)
+  assert.deepEqual((await q('select status, error_code c, provider_message_id p from reminders where id=$1', [r1.id]))[0], { status: 'skipped', c: 'blocked', p: null })
+  for (const t of ['message_optouts', 'unsubscribe_tokens', 'message_key'])
+    for (const run of [s => pro(A, s), s => pro(B, s), s => svc(s), s => as('anon', null, s)])
+      for (const s of [`select * from ${t}`, `delete from ${t}`, `update ${t} set created_at=now()`]) await denied(run(s), /permission denied/)
+  for (const s of ['select unsubscribe(\'x\')', 'select response_pushed(gen_random_uuid(), gen_random_uuid())', 'select message_gate(gen_random_uuid(), \'x\', null, 1,1,1,1)']) {
+    await denied(pro(A, s), /permission denied/)
+    await denied(as('anon', null, s), /permission denied/)
+  }
+})
+
+// ---- security review 30.12 ----
+const gateOf = (id, dest, caps = [20, 6, 30, 300]) => svc('select code from message_gate($1,$2,null,$3,$4,$5,$6)', [id, h256(dest), ...caps]).then(r => r[0].code)
+const counters = () => q(`select coalesce(sum(n),0)::int n from usage_counters where scope like 'msg:%'`).then(r => r[0].n)
+// these tests are about claimed messages, and no SMS is claimed at night: the claim runs as if it were daytime, whatever the hour is
+const byDay = async (fn) => {
+  const body = (await q(`select pg_get_functiondef('public.reminder_is_quiet(timestamptz)'::regprocedure) d`))[0].d
+  await raw(`create or replace function public.reminder_is_quiet(t timestamptz) returns boolean language sql stable set search_path = pg_catalog, pg_temp as 'select false'`)
+  try { return await fn() } finally { await raw(body) }
+}
+// a claimed customer SMS of a confirmed visit of its own customer
+const claimedSms = async (name) => {
+  const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,'0501112222','x') returning id`, [A, name]))[0].id
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
+  await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
+  await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer' and kind = 'day_before'`, [a])
+  const [r] = (await byDay(() => claim(100))).filter(x => x.audience === 'customer' && x.channel === 'sms')
+  return { c, wo, a, id: r.id }
+}
+
+test('review B3: a refusal uses up no counter, and the owner cap is asked before the destination cap', async () => {
+  const x = await claimedSms('ג1')
+  const before = await counters()
+  assert.equal(await gateOf(x.id, 'z1', [20, 6, 30, 0]), 'cap_global')
+  assert.equal(await gateOf(x.id, 'z1', [20, 0, 1000, 300]), 'cap_destination')
+  assert.equal(await gateOf(x.id, 'z1', [20, 0, 0, 300]), 'cap_owner')
+  assert.equal(await counters(), before)
+  assert.equal(await gateOf(x.id, 'z1', [20, 6, 1000, 3000]), 'ok')
+  assert.equal(await counters(), before + 3)
+})
+
+test('review B3: a deferred message goes back for 07:00 tomorrow without using an attempt; with the visit before that, it is skipped', async () => {
+  const x = await claimedSms('ג2')
+  const row = () => q('select status, attempts, error_code c, to_char(send_at at time zone \'Asia/Jerusalem\', \'HH24:MI\') h, send_at > now() later from reminders where id=$1', [x.id]).then(r => r[0])
+  assert.equal(await finish(x.id, 'defer', 'cap_global', null, false), true)
+  assert.deepEqual(await row(), { status: 'pending', attempts: 0, c: 'cap_global', h: '07:00', later: true })
+  await raw(`update reminders set status = 'sending', starts_at = now() + interval '1 hour' where id = '${x.id}'`)
+  assert.equal(await finish(x.id, 'defer', 'cap_global', null, false), true)
+  assert.equal((await row()).status, 'skipped')
+})
+
+test('review B4: the gate reads again what may have changed since the claim', async () => {
+  const version = await claimedSms('ג3')
+  await move(version.a, await loc(`${Y}-06-16 10:00`))
+  assert.equal(await gateOf(version.id, 'v'), 'stale')
+  const cancelled = await claimedSms('ג4')
+  await cancelAp(cancelled.a)
+  await raw(`update reminders set status = 'sending', appointment_version = (select version from appointments where id = '${cancelled.a}') where id = '${cancelled.id}'`) // the same version: only the status is left to refuse it
+  assert.equal(await gateOf(cancelled.id, 'v'), 'stale')
+  const notice = (await q(`update reminders set status = 'sending' where appointment_id=$1 and kind='cancelled' and audience='customer' and channel='sms' returning id`, [cancelled.a]))[0].id
+  assert.equal(await gateOf(notice, 'v'), 'ok') // the message about the cancellation itself
+  const gone = await claimedSms('ג5')
+  await raw(`update customers set full_name = 'לקוח שנמחק', phone = '-' where id = '${gone.c}'`)
+  assert.equal(await gateOf(gone.id, 'v'), 'stale')
+})
+
+test('review B1/B4: anonymising cancels the queued messages and keeps the removal; tokens go after 90 days', async () => {
+  const x = await claimedSms('ג6')
+  assert.equal((await svc('select code from message_gate($1,$2,$3,20,6,1000,3000)', [x.id, h256('gone'), h256('tok-gone')]))[0].code, 'ok')
+  assert.equal((await svc('select result from unsubscribe($1)', [h256('tok-gone')]))[0].result, 'done')
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, x.c]))[0].ok, true)
+  assert.deepEqual(await q(`select distinct status from reminders where work_order_id=$1 and status in ('pending','sending')`, [x.wo]), [])
+  assert.equal((await q('select status from reminders where id=$1', [x.id]))[0].status, 'cancelled')
+  assert.equal((await q('select count(*)::int n from message_optouts where dest_hash=$1', [h256('gone')]))[0].n, 1)
+  await raw(`update unsubscribe_tokens set created_at = now() - interval '91 days' where token_hash = '${h256('tok-gone')}'`)
+  await q(`insert into unsubscribe_tokens (token_hash, channel, dest_hash, created_at) values ($1,'sms',$2, now() - interval '89 days')`, [h256('young'), h256('y')])
+  await svc('select message_housekeeping()')
+  assert.deepEqual((await q('select token_hash t from unsubscribe_tokens where token_hash = any($1)', [[h256('tok-gone'), h256('young')]])).map(r => r.t), [h256('young')])
+  await denied(pro(A, 'select message_housekeeping()'), /permission denied/)
+  await denied(as('anon', null, 'select message_housekeeping()'), /permission denied/)
+})
+
+// ---- the customer's appointment e-mail (20261230110000) ----
+const invites = id => q(`select id, audience, channel, appointment_version v, status, error_code c from reminders where appointment_id=$1 and kind='invite' order by appointment_version`, [id])
+const calendarOf = id => svc('select * from reminder_calendar($1)', [id])
+const mailVisit = async (email) => {
+  const c = (await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'לקוח יומן','0501112222',$2,'x') returning id`, [A, email]))[0].id
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
+  const a = await mkAp(wo, { starts_at: await loc(`${Y}-07-15 10:00`) })
+  return { c, wo, a: a.id }
+}
+const claimInvite = async (a) => {
+  await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
+  return (await claim(100)).find(x => x.kind === 'invite')
+}
+
+test('appointment e-mail: one invite per confirmation, to the customer by e-mail only; a small move sends no second one', async () => {
+  const v = await mailVisit('c@example.test')
+  assert.deepEqual(await invites(v.a), [])
+  await respond(v.a, 'confirmed')
+  assert.deepEqual((await invites(v.a)).map(r => [r.audience, r.channel, r.v, r.status]), [['customer', 'email', 2, 'pending']])
+  await move(v.a, plus(await loc(`${Y}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
+  assert.equal((await apRow(v.a)).status, 'confirmed')
+  assert.deepEqual((await invites(v.a)).map(r => r.status), ['cancelled'])
+})
+
+test('appointment e-mail: the file is handed out for a claimed customer e-mail of the current version only, to the backend only', async () => {
+  const v = await mailVisit('c@example.test')
+  await respond(v.a, 'confirmed')
+  const id = (await invites(v.a))[0].id
+  assert.deepEqual(await calendarOf(id), []) // not claimed yet
+  const row = await claimInvite(v.a)
+  assert.equal(row.destination, 'c@example.test')
+  const [f] = await calendarOf(row.id)
+  assert.deepEqual([f.appointment_id, f.version, f.duration_minutes > 0], [v.a, 2, true])
+  for (const run of [() => pro(A, 'select * from reminder_calendar($1)', [row.id]), () => pro(B, 'select * from reminder_calendar($1)', [row.id]), () => as('anon', null, 'select * from reminder_calendar($1)', [row.id])])
+    await denied(run(), /permission denied/)
+  assert.equal((await pro(B, 'select id from reminders where id=$1', [row.id])).length, 0) // another professional does not see the row
+  assert.equal((await pro(B, 'select email from customers where id=$1', [v.c])).length, 0) // nor the address
+  await cancelAp(v.a)
+  assert.deepEqual(await calendarOf(row.id), []) // the version moved on
+})
+
+test('appointment e-mail: no address means no send, and anonymising removes the address and cancels the queued invite', async () => {
+  const none = await mailVisit(null)
+  await respond(none.a, 'confirmed')
+  assert.equal(await claimInvite(none.a), undefined)
+  assert.deepEqual((await invites(none.a)).map(r => [r.status, r.c]), [['skipped', 'no_destination']])
+  const gone = await mailVisit('gone@example.test')
+  await respond(gone.a, 'confirmed')
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, gone.c]))[0].ok, true)
+  assert.deepEqual((await invites(gone.a)).map(r => r.status), ['cancelled'])
+  assert.equal((await q('select email from customers where id=$1', [gone.c]))[0].email, null)
+})
+
+// ---- second review ----
+test('review N2: the first key fingerprint is kept; another one is refused; only the job may ask', async () => {
+  const check = f => svc('select message_key_check($1) ok', [h256(f)]).then(r => r[0].ok)
+  assert.equal(await check('one'), true)
+  assert.equal(await check('two'), false)
+  assert.equal(await check('one'), true)
+  assert.deepEqual((await q('select fingerprint from message_key')).map(r => r.fingerprint), [h256('one')])
+  await denied(pro(A, `select message_key_check('${h256('one')}')`), /permission denied/)
+  await denied(as('anon', null, `select message_key_check('${h256('one')}')`), /permission denied/)
+})
+
+test('review N4: a deferred day_before is skipped when the hours_before is due by then', async () => {
+  for (const [name, send, want] of [['ד1', `now() - interval '1 minute'`, 'skipped'], ['ד2', `now() + interval '100 days'`, 'pending']]) {
+    const x = await claimedSms(name)
+    await raw(`update reminders set send_at = ${send}, status = 'pending' where appointment_id = '${x.a}' and kind = 'hours_before' and audience = 'customer' and channel = 'sms'`)
+    assert.equal((await q(`select count(*)::int n from reminders where appointment_id=$1 and kind='hours_before' and audience='customer' and channel='sms' and status='pending'`, [x.a]))[0].n, 1)
+    assert.equal(await finish(x.id, 'defer', 'cap_owner', null, false), true)
+    assert.equal((await q('select status from reminders where id=$1', [x.id]))[0].status, want)
+  }
+})
+
+test('appointment e-mail: held by a daily cap it waits for 07:00 like every message, while the visit is still ahead', async () => {
+  const v = await mailVisit('later@example.test')
+  await respond(v.a, 'confirmed')
+  const row = await claimInvite(v.a)
+  assert.equal(await finish(row.id, 'defer', 'cap_owner', null, false), true)
+  const r = (await q(`select status, to_char(send_at at time zone 'Asia/Jerusalem', 'HH24:MI') t from reminders where id=$1`, [row.id]))[0]
+  assert.deepEqual([r.status, r.t], ['pending', '07:00'])
+})
+
+test('voice agent: one notification choice, open items in ai_tasks (own rows, versioned, before any profile), monthly voice seconds, anonymisation', async () => {
+  const P = '00000000-0000-4000-8000-0000000000e1', N = '00000000-0000-4000-8000-0000000000e2' // N never has a profile
+  await db.query('insert into auth.users (id) values ($1), ($2)', [P, N])
+  await pro(P, `insert into profiles (id, full_name, notifications) values ($1,'א',false)`, [P])
+  await pro(P, 'update profiles set notifications = true where id = $1', [P])
+  const [item] = await pro(N, `insert into ai_tasks (owner_id, task_type, input_reference, result, status, expires_at) values ($1,'agent','agent','{"topic":"profile"}'::jsonb,'needs_clarification', now() + interval '1 day') returning id, rev`, [N])
+  assert.equal(item.rev, 1)
+  assert.equal((await pro(N, 'update ai_tasks set rev = 2 where id = $1 and rev = 1 returning id', [item.id])).length, 1)
+  assert.equal((await pro(N, 'update ai_tasks set rev = 3 where id = $1 and rev = 1 returning id', [item.id])).length, 0) // stale version
+  assert.equal((await pro(P, 'select id from ai_tasks where id = $1', [item.id])).length, 0) // another professional sees nothing
+  assert.equal((await pro(P, `update ai_tasks set status = 'dismissed' where id = $1 returning id`, [item.id])).length, 0)
+  await assert.rejects(pro(N, `insert into ai_tasks (owner_id, task_type, input_reference, result, status) values ($1,'agent','a', jsonb_build_object('x', repeat('y', 30000)), 'pending')`, [N]), e => e.code === '23514')
+  const add = async (who, n) => (await svc('select voice_seconds($1,$2) n', [who, n]))[0].n
+  assert.equal(await add(P, 90), 90)
+  assert.equal(await add(P, 10), 100)
+  assert.equal(await add(P, -40), 60)
+  assert.equal(await add(P, -3600), 0)
+  assert.equal(await add(N, 0), 0)
+  await assert.rejects(pro(P, 'select voice_seconds($1,$2)', [P, -100]), /permission denied/)
+  await assert.rejects(pro(P, 'select * from voice_usage'), /permission denied/)
+  const c = (await pro(P, `insert into customers (owner_id, full_name, phone, address) values ($1,'דנה בדיקה','050-000-0000','רחוב 1') returning id`, [P]))[0].id
+  const open = async result => (await pro(P, `insert into ai_tasks (owner_id, task_type, input_reference, result, status) values ($1,'agent','a',$2::jsonb,'pending') returning id`, [P, JSON.stringify(result)]))[0].id
+  const byId = await open({ customer_id: c }), byPhone = await open({ fields: { customer_phone: '050-000-0000' } }), other = await open({ fields: { customer_name: 'אחר' } })
+  const wo = (await pro(P, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'t') returning id`, [P, c]))[0].id
+  const byJob = await open({ action: 'record_note', fields: { text: 'קוד הכניסה' }, work_order_id: wo })
+  await svc('select anonymise_customer($1,$2)', [P, c])
+  const rows = Object.fromEntries((await db.query('select id, result, status from ai_tasks where owner_id = $1', [P])).rows.map(r => [r.id, r]))
+  assert.deepEqual([rows[byId].result, rows[byId].status, rows[byPhone].result], [null, 'dismissed', null])
+  assert.equal(rows[other].status, 'pending')
+  assert.equal(rows[byJob].result, null)
+})
+
+// ---- tester round: one answer for everything that waits ----
+const answer = async (wo, decision, parts, snap) => (await svc('select answer_request($1,$2,$3,$4,$5::jsonb,$6::jsonb) ok',
+  [A, wo, randomUUID(), decision, J(snap ?? await shown(wo)), J(parts)]))[0].ok
+const partsOf = (...xs) => xs.map(([type, r]) => ({ type, id: r.id, version: r.version }))
+const mkVisit = async (wo, days = 3, kind = 'work') => (await pro(A, `insert into appointments (owner_id, work_order_id, kind, starts_at)
+  values ($1,$2,$3, date_trunc('minute', now()) + $4 * interval '1 day') returning *`, [A, wo, kind, days]))[0]
+const statusOf = async (table, id) => (await svc(`select status from ${table} where id=$1`, [id]))[0].status
+
+test('answer_request: everything that waits is approved together, with evidence per part', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo, 3, 'diagnosis')
+  const agr = await mkAgr(wo, { total_amount: '100.00', overrun_cap: '50.00' })
+  const ch = await mkCh(wo, { additional_amount: '10.00' })
+  assert.equal(await answer(wo, 'approved', partsOf(['appointment', visit], ['agreement', agr], ['change_request', ch])), true)
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id), await statusOf('change_requests', ch.id)],
+    ['confirmed', 'approved', 'approved'])
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 2)
+  assert.equal((await svc('select count(*)::int n from appointment_events where appointment_id=$1', [visit.id]))[0].n, 2)
+  assert.equal((await permOf(agr.id)).status, 'approved')
+})
+
+test('answer_request: declined declines all; a second answer, a part left out and a changed version record nothing', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo)
+  const agr = await mkAgr(wo, { total_amount: '100.00' })
+  const both = partsOf(['appointment', visit], ['agreement', agr])
+  await assert.rejects(answer(wo, 'approved', partsOf(['agreement', agr])), code('P0001')) // a partial answer
+  await assert.rejects(answer(wo, 'approved', partsOf(['appointment', { ...visit, version: 2 }], ['agreement', agr])), code('P0001'))
+  await assert.rejects(answer(wo, 'approved', both, { ...(await shown(wo)), agreed_total: '1.00' }), code('P0001'))
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id)], ['proposed', 'pending'])
+  assert.equal(await answer(wo, 'rejected', both), true)
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id)], ['declined', 'rejected'])
+  await assert.rejects(answer(wo, 'rejected', both), code('P0001'))
+  await assert.rejects(answer(wo, 'approved', []), code('P0001'))
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 1)
+})
+
+test('answer_request: a failure at a later part rolls back the earlier ones; only the backend role may call it', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo)
+  const agr = await mkAgr(wo, { total_amount: '100.00' })
+  const both = partsOf(['appointment', visit], ['agreement', agr])
+  await db.exec(`create function public.boom() returns trigger language plpgsql as $$ begin raise exception 'boom' using errcode = 'P0001'; end $$;
+    create trigger zz_boom before update on public.appointments for each row execute function public.boom()`)
+  try { await assert.rejects(answer(wo, 'approved', both), code('P0001')) } finally { await db.exec('drop trigger zz_boom on public.appointments; drop function public.boom()') }
+  assert.deepEqual([await statusOf('work_agreements', agr.id), await statusOf('appointments', visit.id)], ['pending', 'proposed'])
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 0)
+  await denied(pro(A, 'select answer_request($1,$2,$3,$4,$5::jsonb,$6::jsonb)', [A, wo, randomUUID(), 'approved', '{}', '[]']), /permission denied/)
+})
+
+test('customer app: token kind defaults to link; only the service role reads tokens or customer subscriptions; a subscription goes with its token', async () => {
+  const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,'ג','050-7','ג') returning id`, [A]))[0].id
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'ג') returning id`, [A, c]))[0].id
+  const tok = async (h, kind) => (await svc(`insert into portal_tokens (owner_id, work_order_id, token_hash, expires_at${kind ? ', kind' : ''})
+    values ($1,$2,$3, now() + interval '5 days'${kind ? `, '${kind}'` : ''}) returning id, kind`, [A, wo, h.repeat(64)]))[0]
+  assert.equal((await tok('b')).kind, 'link')
+  const app = await tok('c', 'app')
+  assert.equal(app.kind, 'app')
+  await denied(tok('d', 'admin'), /check constraint/)
+  const p256dh = 'B'.repeat(87), auth = 'a'.repeat(22), ep = 'https://fcm.googleapis.com/fcm/send/c1234567890'
+  const add = (e, k = p256dh) => svc(`insert into customer_push_subscriptions (token_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [app.id, e, k, auth])
+  await denied(add('https://evil.example/fcm/send/1234567890'), /check constraint/)
+  await denied(add(ep, 'short'), /check constraint/)
+  await add(ep)
+  await svc(`update customer_push_subscriptions set disabled_at = now() where token_id = $1`, [app.id])
+  await denied(svc(`update customer_push_subscriptions set token_id = gen_random_uuid()`), /permission denied/)
+  await denied(svc(`delete from customer_push_subscriptions`), /permission denied/)
+  for (const [role, uid] of [['anon', null], ['authenticated', A]]) {
+    await denied(as(role, uid, `select * from customer_push_subscriptions`), /permission denied/)
+    await denied(as(role, uid, `insert into customer_push_subscriptions (token_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [app.id, ep, p256dh, auth]), /permission denied/)
+    await denied(as(role, uid, `select kind from portal_tokens`), /permission denied/)
+  }
+  // turned off, or dead at the push service: the row goes
+  const left = async () => (await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length
+  assert.equal(await left(), 0)
+  // a revoked token takes its subscription with it (revoke, "remove from this phone", anonymise)
+  await add(ep)
+  await svc(`update portal_tokens set revoked_at = now() where id = $1`, [app.id])
+  assert.equal(await left(), 0)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  // a new phone number revokes the job's links in the same write; another change does not
+  await add(ep)
+  await pro(A, `update customers set address = 'ד' where id = $1`, [c])
+  assert.equal(await left(), 1)
+  await pro(A, `update customers set phone = '050-8' where id = $1`, [c])
+  assert.equal(await left(), 0)
+  assert.equal((await svc(`select * from portal_tokens where work_order_id = $1 and revoked_at is null`, [wo])).length, 0)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  await add(ep)
+  // anonymising ends app tokens like links
+  await svc(`select anonymise_customer($1,$2)`, [A, c])
+  assert.equal(await left(), 0)
+  assert.ok((await svc(`select revoked_at from portal_tokens where id = $1`, [app.id]))[0].revoked_at)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  await add(ep)
+  await db.query(`delete from portal_tokens where id = $1`, [app.id]) // only the database owner can delete: the subscription goes with it
+  assert.equal((await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length, 0)
+})
+
+test('customer sync: invites and members belong to a customer, never to a job or another owner, and everything that ends access ends them', async () => {
+  const mkCust = async (owner, phone) => (await pro(owner, `insert into customers (owner_id, full_name, phone, address) values ($1,'ד',$2,'ד') returning id`, [owner, phone]))[0].id
+  const c = await mkCust(A, '050-1111111'), other = await mkCust(B, '050-1111111')
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'ד') returning id`, [A, c]))[0].id
+  const tok = async ({ owner = A, kind, job = null, cust = null, member = null }) => (await svc(`insert into portal_tokens (owner_id, work_order_id, customer_id, member_id, kind, token_hash, expires_at)
+    values ($1,$2,$3,$4,$5,$6, now() + interval '5 days') returning id`, [owner, job, cust, member, kind, createHash('sha256').update(randomUUID()).digest('hex')]))[0].id
+  for (const bad of [{ kind: 'link', cust: c }, { kind: 'app', job: wo, cust: c }, { kind: 'invite', job: wo }, { kind: 'member', job: wo, cust: c }, { kind: 'member' }, { kind: 'link' }, { kind: 'link', job: wo, member: randomUUID() }]) {
+    await denied(tok(bad), /check constraint|foreign key/)
+  }
+  await denied(tok({ kind: 'member', cust: other }), /foreign key/) // another owner's customer
+  await denied(tok({ owner: B, kind: 'invite', cust: c }), /foreign key/)
+  for (const [role, uid] of [['anon', null], ['authenticated', A]]) {
+    await denied(as(role, uid, 'select customer_id from portal_tokens'), /permission denied/)
+    await denied(as(role, uid, `update portal_tokens set revoked_at = now()`), /permission denied/)
+  }
+  await denied(svc('delete from portal_tokens'), /permission denied/)
+  const ended = async id => (await svc('select revoked_at from portal_tokens where id=$1', [id]))[0].revoked_at !== null
+  const set = async () => {
+    const invite = await tok({ kind: 'invite', cust: c }), member = await tok({ kind: 'member', cust: c }), link = await tok({ kind: 'link', job: wo })
+    const app = await tok({ kind: 'app', job: wo, member }), own = await tok({ kind: 'app', job: wo })
+    return { invite, member, link, app, own }
+  }
+  // ending a member ends the app tokens it got, and nothing else
+  let t = await set()
+  await svc('update portal_tokens set revoked_at = now() where id = $1', [t.member])
+  assert.deepEqual(await Promise.all([t.member, t.app, t.own, t.link, t.invite].map(ended)), [true, true, false, false, false])
+  // a new phone number, then anonymising: invites, members and the jobs' tokens all end
+  t = await set()
+  await pro(A, `update customers set phone = '050-2222222' where id = $1`, [c])
+  assert.deepEqual(await Promise.all(Object.values(t).map(ended)), [true, true, true, true, true])
+  t = await set()
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, c]))[0].ok, true)
+  assert.deepEqual(await Promise.all(Object.values(t).map(ended)), [true, true, true, true, true])
 })

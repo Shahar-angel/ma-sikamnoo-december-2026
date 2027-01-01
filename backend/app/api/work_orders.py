@@ -8,10 +8,12 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.ai import AiStatus
 from app.models.records import EventType, SourceType, Status
 from app.models.work_order import COMPLETE_FROM, WorkOrderStatus, can_transition
-from app.schemas.work_order import CompletionSummaryIn, WorkOrderIn, WorkOrderOut, WorkOrderPatch
+from app.schemas.work_order import CompletionSummaryIn, WorkOrderIn, WorkOrderOut, WorkOrderPatch, WorkOrderRead
 from app.schemas.records import EventOut, SummaryOut
 from app.services import audit, bill, portal
+from app.services import missing
 from app.services.summary import load_rows, summarize
+from app.services.wrap import profile_flags
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(prefix="/work-orders", tags=["work-orders"])
@@ -32,9 +34,10 @@ async def create_work_order(body: WorkOrderIn, user: AuthUser = Depends(current_
     return await sb.insert("work_orders", {**body.model_dump(mode="json"), "owner_id": str(user.id), "status": "draft"})
 
 
-@router.get("/{work_order_id}", response_model=WorkOrderOut)
+@router.get("/{work_order_id}", response_model=WorkOrderRead)
 async def read_work_order(work_order_id: UUID, sb: Supabase = Depends(db)):
-    return await get_work_order(sb, work_order_id)
+    job = await get_work_order(sb, work_order_id)
+    return {**job, "missing": await missing.of_job(sb, job, (await profile_flags(sb))["diagnosis_enabled"])}
 
 
 @router.patch("/{work_order_id}", response_model=WorkOrderOut)

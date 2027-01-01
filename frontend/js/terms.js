@@ -12,7 +12,7 @@ export async function termsGate(name) {
     const t = await api("/terms");
     if (t.accepted) { remember(); return true; }
   } catch (e) { if (!e?.status) return true; } // offline only: an HTTP error (401, 500, missing route) never skips the gate
-  location.replace("/pages/terms.html" + (name ? `?next=${name}` : ""));
+  window.top.location.replace("/pages/terms.html" + (name ? `?next=${name}` : ""));
   return false;
 }
 
