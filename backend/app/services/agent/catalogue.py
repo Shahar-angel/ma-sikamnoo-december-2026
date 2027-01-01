@@ -329,7 +329,7 @@ async def _finish_job(c, f):
 
 
 # ---- visits ----
-async def warnings(c, at: str | None, skip: str | None = None) -> list[tuple]:
+async def warnings(c, at: str | None, skip: str | None = None, job: str | None = None) -> list[tuple]:
     """What the professional should notice before approving a visit time. Nothing is blocked."""
     if not at:
         return []
@@ -340,6 +340,10 @@ async def warnings(c, at: str | None, skip: str | None = None) -> list[tuple]:
         out.append("המועד בשבת או בכניסתה")
     if not 7 <= local.hour < 21:
         out.append(f"השעה {local:%H:%M} היא מחוץ לשעות הרגילות")
+    if job and not skip:  # a new visit on a job that has one coming: shown, so that a move is not booked twice
+        coming = [x for x in await records(c, job, "appointments") if x["status"] not in ("cancelled", "declined") and datetime.fromisoformat(x["starts_at"]) > c.now]
+        if coming:
+            out.append(f"בעבודה הזו כבר יש ביקור ב{card_value('starts_at', coming[0]['starts_at'])}. אם התכוונתם להזיז אותו, אמרו \"להזיז\"")
     said = _weekdays(c.said.tokens[-1] if c.said.tokens else [], set())[0]
     if said and local.weekday() not in said:
         out.append(f"נאמר יום אחר בשבוע: התאריך הוא {day_he(local.date())}")
@@ -362,7 +366,7 @@ async def _schedule(c, f):
     body = {"kind": kind, "starts_at": f.get("starts_at"), **{k: f[k] for k in ("duration_minutes", "note") if f.get(k)},
             **({"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {})}
     return Plan(f"{KIND_HE[kind]} אצל {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/appointments", body)], _need(f, ("starts_at",)),
-                _u("job", id=wo["id"]), sensitive="net_amount" in body, extra=await warnings(c, f.get("starts_at")))
+                _u("job", id=wo["id"]), sensitive="net_amount" in body, extra=await warnings(c, f.get("starts_at"), job=wo["id"]))
 
 
 @action("move_visit", "sensitive", "Move an existing visit to another time, or by some minutes when running late. The customer is told.",

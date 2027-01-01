@@ -171,6 +171,11 @@ def _durations(toks: list[str]) -> tuple[set[int], set[int]]:
             elif not (prev.isdigit() or H.norm(prev) in H.W):
                 minutes.add(60 + half)
                 hours.add(1)
+        elif t in ("דקות", "דקה") and i:
+            j = max(0, i - 3)
+            n = int(prev) if prev.isdigit() else next((x for x in (H.number([H.bn(w) for w in toks[k:i]]) for k in range(j, i)) if x), None)
+            if n:
+                minutes.add(n)
         elif t.endswith("רבעי") and toks[i + 1:i + 2] == ["שעה"]:
             minutes.add(45)
         elif t == "שעות" and i:

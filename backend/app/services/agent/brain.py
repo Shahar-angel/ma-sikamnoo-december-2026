@@ -15,7 +15,7 @@ from app.agents import hebrew as H
 from app.core.errors import AppError
 from app.services.agent import catalogue as C
 from app.services.agent import flow, pick, store
-from app.services.agent.spoken import DATE_QUESTION, Said, day_he, variants
+from app.services.agent.spoken import _durations, DATE_QUESTION, Said, day_he, variants
 
 log = logging.getLogger("app")
 MAX_STEPS, MAX_CALLS, TURN_SECONDS = 4, 8, 25
@@ -338,6 +338,17 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
     return saved
 
 
+async def _left_out(c: Ctx, items: list[dict]) -> str | None:
+    """Two or more customers named in one breath and one of them has nothing recorded: never lost silently."""
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
+    people = (await c.api.get("/customers?limit=100"))["items"]
+    named = [x for x in people if set(H.tokens(x["full_name"])) <= latest]
+    if len(named) < 2:
+        return None
+    have = " ".join([i["result"]["title"] for i in items]) + " ".join(str(i["result"].get("for_customer")) for i in items)
+    return next((x["full_name"] for x in named if x["full_name"] not in have and x["id"] not in have), None)
+
+
 async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
     """Nothing to act on: said once, with the next step of their open job. No item is kept."""
     cust = await c.api.maybe(f"/customers/{cid}")
@@ -347,7 +358,17 @@ async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
     return f"{lack} אצל {cust['full_name']}. {step}"
 
 
+MOVES = re.compile(r"תזיז|להזיז|הזזה|תדחה|לדחות|דחה|תקדים|להקדים|תשנה|לשנות|תעביר|להעביר|מאחר|איחור|מתעכב|במקום|לא מסתדר|במועד")
+BOOKS = re.compile(r"תקבע|לקבוע|קבע לי|תרשום ביקור|ביקור (?:ב|ליום|מחר)|תוסיף ביקור|עוד ביקור")
+
+
 async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[dict | None, str]:
+    if isinstance(args.get("starts_at"), str):  # one string instead of the two fields (the exams' scripted model)
+        day, _, hour = args["starts_at"].partition("T" if "T" in args["starts_at"] else " ")
+        args = {**{k: v for k, v in args.items() if k != "starts_at"}, "date": day, "time": hour[:5] or None}
+    said_all = " | ".join(pick.subject(c))
+    if name == "move_visit" and BOOKS.search(said_all) and not MOVES.search(said_all) and not any(i["result"]["action"] == name for i in items):
+        name, args = "schedule_visit", {**args, "item_id": None, "appointment_id": None}  # booking never moves an existing visit
     action = C.ACTIONS[name]
     targets = {t: _uuid(args.get(t)) for t in action.targets if t != "record_id" and args.get(t)}
     raw = {k: v for k, v in args.items() if k in action.fields}
@@ -358,6 +379,14 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
         cid = wo and wo["customer_id"]
     if not cid and row:
         cid = row["result"].get("for_customer")
+    resolved = False
+    if not cid and action.targets and name not in ("create_customer", "mark_news_seen"):
+        cid, question = await pick.who(c, json.dumps(raw, ensure_ascii=False), allow_screen=not raw.get("customer_name"))
+        if question:
+            c.ask = question
+        resolved = bool(cid)
+        if cid and "customer_id" in action.targets and not raw.get("customer_name"):
+            targets["customer_id"] = cid
     if cid and (cust := await c.api.maybe(f"/customers/{cid}")):
         if other := await _named_instead(c, cust, raw):
             # the screen or an open item led the model astray: it may correct itself; any other mix-up is asked about
@@ -366,7 +395,8 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
                 return None, f"The latest words name {other['full_name']} (customer_id {other['id']}), not {cust['full_name']}. Propose again for them."
             c.ask = f"התכוונתם ל{other['full_name']}?"
             return None, c.ask
-    if cid and targets.get("work_order_id") != c.ids.get("work_order_id", "-") and (question := await _same_name(c, cid)):
+    certain = cid and (resolved or cid == await pick._on_screen(c) or (row and cid == row["result"].get("for_customer")))
+    if cid and not certain and targets.get("work_order_id") != c.ids.get("work_order_id", "-") and (question := await _same_name(c, cid)):
         c.ask = question
         return None, question
     if row and cid and row["result"].get("for_customer") not in (None, cid):
@@ -395,7 +425,8 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     else:
         c.said.day = date.fromisoformat(old["day"]) if old.get("day") else None
         c.said.at = time.fromisoformat(old["at"]) if old.get("at") else None
-    if name == "move_visit" and not before.get("starts_at") and targets.get("appointment_id") and (args.get("date") or args.get("time") or c.said.day or c.said.at):
+    late = name == "move_visit" and bool(raw.get("delay_minutes") or before.get("delay_minutes") or re.search("מאחר|איחור|מתעכב", said_all))
+    if name == "move_visit" and not late and not before.get("starts_at") and targets.get("appointment_id") and (args.get("date") or args.get("time") or c.said.day or c.said.at):
         visit = next((a for a in await C.records(c, targets["work_order_id"], "appointments") if a["id"] == targets["appointment_id"]), None)
         if visit:  # a new day keeps the visit's hour, a new hour keeps its day
             current = H.to_local(datetime.fromisoformat(visit["starts_at"]))
@@ -405,10 +436,19 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
                 c.said.at = c.said.at or current.time()
     if old.get("choices") and not (args.get("date") or args.get("time")) and c.said.parts:
         c.said.parts[-1] = []  # "הראשון", "של יום ראשון" chose which one: it is not a new date or hour
+    if name == "move_visit" and not args.get("delay_minutes") and not (args.get("date") or args.get("time")):
+        said_now = H.tokens(c.said.turns[-1] if c.said.turns else "")
+        minutes = _durations(said_now)[0]
+        if len(minutes) == 1 and (re.search("מאחר|איחור|מתעכב|דחה|דחות|קדים", said_all) or before or old):  # "בחצי שעה" to "בכמה זמן?"
+            raw["delay_minutes"] = minutes.pop() * (-1 if "קדים" in said_all else 1)
+    if name == "draft_estimate" and not raw.get("items") and not before.get("items") and targets.get("work_order_id"):
+        amounts = [a["value"] for t in pick.subject(c) for a in H.amounts(H.tokens(t)) if a["value"] is not None and a["value"] >= 50]
+        if len(amounts) == 1 and (wo := await c.api.maybe(f"/work-orders/{targets['work_order_id']}")):  # one price, no lines: the job itself
+            raw["items"] = [{"kind": "labor", "description": wo["title"], "amount": str(amounts[0])}]
     c.said.own = {v for k, v in {**(c.profile or {}), **before}.items() if k in ("full_name", "phone", "owner_email") and v}
     c.said.tried = {k: v for k, (v, heard) in old.get("tried", {}).items() if heard != _heard(c)}  # refused on an EARLIER turn
     c.said.refused = {}
-    if "starts_at" in action.fields:
+    if "starts_at" in action.fields and not (late and not args.get("time")):  # "מאחר ... מחר": how much later, not a new time
         if args.get("date") or args.get("time"):
             raw["starts_at"] = {"date": args.get("date"), "time": args.get("time")}
         else:
@@ -734,6 +774,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         page = first["result"].get("page") or ""
         out["navigate"] = c.navigate or (page if "?" in page or first["result"]["action"] == "set_profile" else None)
         say = spoken(out["cards"][0])
+        if left := await _left_out(c, items):
+            say = f"עוד לא רשמתי את {left}, אמרו לי מה לעשות שם. {say}"
         if _website(heard):
             say = f"{WEBSITE} {say}"
         if len(touched) > 1:

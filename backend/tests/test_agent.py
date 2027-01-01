@@ -399,21 +399,13 @@ def test_the_day_of_an_open_item_reaches_the_model(app):
     assert f'"day": "{tomorrow()[:10]}"' in context
 
 
-def test_a_named_customer_without_a_target_is_sent_back_to_be_looked_up(app, fake):
-    w = job(app, customer(app))
-    seen = []
-
-    def retry(items):
-        seen.append(items[-1]["output"])
-        return [call("propose_record_note", work_order_id=w["id"], text="להביא אטם")]
-
-    script(app).add([call("propose_record_note", text="להביא אטם")], retry)
-    card = Talk(app).send("אצל דנה כהן תרשום להביא אטם")["cards"][0]
-    assert "find_customer" in seen[0] and card["ready"] and len(fake.tables["ai_tasks"]) == 1
-    fake.tables["ai_tasks"].clear()
-    script(app).add([call("propose_record_note", text="להביא אטם")], [call("propose_record_note", text="להביא אטם")])
-    card = Talk(app).send("אצל דנה תרשום להביא אטם")["cards"][0]  # a model that insists: the words are still kept, once
-    assert len(fake.tables["ai_tasks"]) == 1 and card["missing"][0]["question"] == "אצל איזה לקוח?"
+def test_a_named_customer_without_a_target_is_resolved_by_the_server(app, fake):
+    job(app, customer(app))
+    for said in ("אצל דנה כהן תרשום להביא אטם", "אצל דנה תרשום להביא אטם"):
+        script(app).add([call("propose_record_note", text="להביא אטם")])
+        card = Talk(app).send(said)["cards"][0]
+        assert card["ready"] and "דנה כהן" in card["title"] and len(fake.tables["ai_tasks"]) == 1, card
+        fake.tables["ai_tasks"].clear()
 
 
 def test_with_no_name_the_item_is_kept_and_asks_whose(app, fake):

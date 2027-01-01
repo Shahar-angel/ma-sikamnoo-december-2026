@@ -1,5 +1,6 @@
 """Which job, visit or addition was meant. When more than one fits the action, the professional's words pick it ("השני", "של יום ראשון",
 "בעשר", "האבחון", words of the title); otherwise the server asks, listing them. Never silently the first one."""
+import re
 from datetime import datetime
 
 from app.agents import hebrew as H
@@ -15,7 +16,7 @@ STATUS = {"close_job": ("completed",), "start_work": ("open", "awaiting_action",
 # said once, with the next step, when the customer has nothing this action could act on
 NOTHING = {**dict.fromkeys(VISIT, "אין ביקור לשנות או לבטל"), "cancel_change": "אין תוספת פתוחה", "apply_permission": "אין תוספת ורשות שמתאימות",
            "revoke_permission": "אין רשות פעילה", "withdraw_estimate": "אין הצעה שמחכה ללקוח", "close_job": "אפשר לסגור רק עבודה שהסתיימה, ואין כזו",
-           "start_work": "אין עבודה שמחכה להתחלה"}
+           "start_work": "אין עבודה שמחכה להתחלה", "add_change": "אין עבודה פתוחה"}
 ORDINALS = {"הראשון": 0, "הראשונה": 0, "הקרוב": 0, "הקרובה": 0, "השני": 1, "השנייה": 1, "השניה": 1, "השלישי": 2, "השלישית": 2, "האחרון": -1, "האחרונה": -1}
 
 
@@ -58,25 +59,41 @@ def _identifying(toks: list[str]) -> list[str]:
             i += 3
         elif t in ("למחר", "למחרתיים") or t[:1] == "ל" and (t[1:] in H.W or t[1:] in H.ORDINALS or t[1:] in H.BARE_DAY or t[1:] in H.MONTHS):
             i += 1
+            while toks[i:i + 1] and toks[i] in ("עשרה", "עשר", "וחצי", "ורבע"):  # the rest of "לאחת עשרה"
+                i += 1
         else:
             out.append(t)
             i += 1
     return out
 
 
-def narrow(c, action: str, found: list[dict]) -> list[dict]:
-    """Keep what the latest words point at. Each clue only narrows; a clue that fits nothing is ignored."""
-    said = c.said.turns[-1] if c.said.turns else ""
-    toks = H.tokens(said)
+def subject(c) -> list[str]:
+    """What the professional said about the subject in hand, latest first: back to the last thing that was saved."""
+    out = []
+    for t in reversed(c.turns):
+        if t["who"] == "user":
+            out.append(t["text"])
+        elif t["text"].startswith("נשמר"):
+            break
+    return out[:5]
+
+
+def words_of(text: str) -> set:
+    return {v for t in H.tokens(text) if len(t) > 1 and t not in H.QUERY_STOP for v in variants(t)}
+
+
+def job_words(text: str) -> set:
+    """words_of, and short nouns without their one-letter prefix too: "בגג" and "לגג" are "הגג"."""
+    return words_of(text) | {t[1:] for t in H.tokens(text) if len(t) == 3 and t[0] in "הובלמש" and t not in H.QUERY_STOP}
+
+
+def _clue(c, action: str, found: list[dict], said: str, keep) -> list[dict]:
+    """One stretch of words: what of `found` it points at (`keep` decides what to do with a match)."""
+    toks = [t for t in H.tokens(said) if t not in ORDINALS]  # "הביקור השני" is a place in the list, not the 2nd of the month
     if action == "move_visit":
         toks = _identifying(toks)
     local_now = H.to_local(c.now)
-    words = {v for t in toks for v in variants(t)}
-
-    def keep(items, test):
-        hit = [x for x in items if test(x)]
-        return hit or items
-
+    words = job_words(" ".join(toks))
     if found and "at" in found[0]:
         local = lambda x: H.to_local(x["at"])
         if ev := _date_evidence(toks, local_now):
@@ -89,11 +106,30 @@ def narrow(c, action: str, found: list[dict]) -> list[dict]:
             found = keep(found, lambda x: x["kind"] == "diagnosis")
         elif "ביקור עבודה" in said or "ביקור העבודה" in said:
             found = keep(found, lambda x: x["kind"] == "work")
-    # words that only one of them has: its title, or what the addition or permission is about
-    described = [{v for t in H.tokens(f"{x['title']} {x.get('text', '')}") if len(t) > 2 for v in variants(t)} for x in found]
+    # words that only some of them have: the title, or what the addition or permission is about
+    described = [job_words(f"{x['title']} {x.get('text', '')}") for x in found]
     shared = set.intersection(*described) if len(described) > 1 else set()
-    hit = [x for x, d in zip(found, described) if (d - shared) & words]
-    return hit or found
+    mine = {x["wo"] + x.get("record_id", "") + x.get("appointment_id", ""): d - shared for x, d in zip(found, described)}
+    return keep(found, lambda x: mine.get(x["wo"] + x.get("record_id", "") + x.get("appointment_id", ""), set()) & words)
+
+
+def narrow(c, action: str, found: list[dict]) -> list[dict]:
+    """Keep what the words point at, the latest first, until one is left. "לא את של מחר" removes. A clue that fits nothing is ignored."""
+    for said in subject(c):
+        parts = [p.strip() for p in re.split(r"[,.;?!]", said) if p.strip()]
+        for part in sorted(parts, key=lambda p: not p.startswith("לא ")):
+            negated = part.startswith("לא ")
+
+            def keep(items, test):
+                hit = [x for x in items if bool(test(x)) != negated]
+                return hit or items
+
+            if negated and len(part.split()) == 1:
+                continue
+            found = _clue(c, action, found, part.removeprefix("לא ") if negated else part, keep)
+        if len(found) <= 1:
+            break
+    return found
 
 
 def ordinal(c, found: list[dict]) -> list[dict]:
@@ -141,3 +177,45 @@ async def pick(c, action: str, row: dict | None, targets: dict, cid: str) -> tup
         return {**targets, "work_order_id": x["wo"], **{k: x[k] for k in ("appointment_id", "record_id") if k in x}}, None, None
     return ({k: v for k, v in targets.items() if k == "customer_id"},
             {"key": "appointment_id" if action in VISIT else "work_order_id", "choices": [x[key] for x in hit[:3]], "found": hit}, None)
+
+
+async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, str | None]:
+    """The customer meant when the model named none -> (id, None), (None, question) or (None, None).
+    Order: a name said in this subject, a street or a job that only one of them has, the screen."""
+    # shortcut: the 100 newest customers and jobs; search by each word if a professional has more
+    people = (await c.api.get("/customers?limit=100"))["items"]
+    inside = words_of(values)
+    for said in subject(c):
+        words = words_of(said)
+        score = {x["id"]: len(words & set(H.tokens(x["full_name"]))) for x in people}
+        best = max(score.values(), default=0)
+        if best:
+            hit = [x for x in people if score[x["id"]] == best]
+            if len(hit) > 1:  # "דנה", and earlier or on screen which one
+                rest = set().union(*(words_of(t) for t in subject(c)))
+                more = [x for x in hit if len(rest & set(H.tokens(x["full_name"]))) > best]
+                hit = more or [x for x in hit if x["id"] == await _on_screen(c)] or hit
+            if len(hit) == 1:
+                return hit[0]["id"], None
+            return None, f"יש כמה לקוחות כאלה: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"
+    jobs = [w for w in (await c.api.get("/work-orders?limit=100"))["items"] if w["status"] != "closed"]
+    screen = await _on_screen(c) if allow_screen else None
+    for said in subject(c):
+        words = job_words(said) - inside
+        streets = {x["id"]: words & {t for t in H.tokens(x.get("address") or "") if not t.isdigit()} for x in people}
+        ids = {i for i, w in streets.items() if w and re.search(r"(?<![א-ת])(מ|ב|ברחוב |מרחוב )" + "|".join(map(re.escape, w)), said)}
+        titled = {w["customer_id"] for w in jobs if words & job_words(w["title"])}
+        ids = ids or titled
+        if ids:
+            if screen in ids:
+                return screen, None
+            if len(ids) == 1:
+                return next(iter(ids)), None
+    return screen, None
+
+
+async def _on_screen(c) -> str | None:
+    if cid := c.ids.get("customer_id"):
+        return cid
+    wo = c.ids.get("work_order_id") and await c.api.maybe(f"/work-orders/{c.ids['work_order_id']}")
+    return wo["customer_id"] if wo else None

@@ -287,8 +287,8 @@ def _month_said(toks: list[str], k: int) -> tuple[int | None, int]:
     if t == "ל" and k + 2 < len(toks) and toks[k + 1] == "-" and toks[k + 2].isdigit() and 1 <= int(toks[k + 2]) <= 12:
         return int(toks[k + 2]), k + 3
     if t.startswith("ל"):
-        if toks[k + 1:k + 2] in (["עשר"], ["עשרה"]) and t[1:] in ("אחד", "אחת", "שנים", "שניים", "שתים", "שתיים"):
-            return 11 if t[1:] in ("אחד", "אחת") else 12, k + 2
+        if toks[k + 1:k + 2] == ["עשר"] and t[1:] in ("אחד", "שנים", "שניים"):  # "לאחת עשרה" (feminine) is an hour, not November
+            return 11 if t[1:] == "אחד" else 12, k + 2
         if t[1:] in ORDINALS:
             return ORDINALS[t[1:]], k + 1
     return None, k
