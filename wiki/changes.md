@@ -2099,3 +2099,14 @@
 ## [2027-01-01 12:29] feature/tester-round
 - עודכן: ` backend/app/services/portal.py `
 - עודכן: ` backend/tests/test_portal.py `
+
+## [2027-01-01 12:34] feature/tester-round
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/ui.js `
+- נוסף: ` frontend/js/waiting.js `
+- עודכן: ` frontend/tests/e2e.mjs `

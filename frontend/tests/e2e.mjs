@@ -1645,6 +1645,35 @@ await step('e-mail link: an invitation (type=invite) asks for a password, then t
 const clickAll = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const fill = (sel, v) => `{const n=document.querySelector(${JSON.stringify(sel)});n.value=${JSON.stringify(v)};}`;
 
+await step('a sent addition is seen, sent again, changed (the old version cannot be approved) and cancelled; a failure in the middle loses nothing; the microphone tells the agent which one', async () => {
+  const c = (await apiPost('/customers', { full_name: 'תמר בדויה', phone: '050-4445556', address: 'הזית 3' })).body;
+  const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז במטבח', address: 'הזית 3' })).body;
+  await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' });
+  const ch = (await apiPost(`/work-orders/${w.id}/changes`, { description: 'החלפת ברז', items: [{ kind: 'part', description: 'ברז', amount: '100.00' }], add_vat: true })).body;
+  await apiPost(`/changes/${ch.id}/submit`, { version: ch.version });
+  const tok = await linkOf(w.id); const old = (await portalGet(tok)).request.hash;
+  await goFresh(`/pages/customer.html?id=${c.id}`); await page.waitForSelector(`#wait-${ch.id}-again`);
+  const t = await text('.waiting-card'); for (const x of ['תוספת שנשלחה, מחכה לאישור הלקוח', 'חלק: ברז', '₪118', 'נשלחה']) has(t, x, x);
+  await page.evaluate(() => { window.__agent = []; document.addEventListener('agent:open', (e) => window.__agent.push(e.detail)); });
+  await page.click('.waiting-card .mic-agent');
+  eq(JSON.stringify(await page.evaluate(() => window.__agent)), JSON.stringify([{ customer_id: c.id, work_order_id: w.id, record_id: ch.id }]), 'agent:open with the known ids only');
+  await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('addition-pending'); await page.setViewport(PHONE);
+  await page.click(`#wait-${ch.id}-again`); await page.waitForFunction(() => window.__opened.length > 0); has(waText(await opened()), 'החלפת ברז', 'sent again');
+  await page.click(`#wait-${ch.id}-edit`); await page.waitForSelector('dialog[open] #ch-save');
+  eq(await page.$eval('#ch-desc', (n) => n.value), 'החלפת ברז', 'filled with what was sent');
+  await page.$eval('dialog input[inputmode=decimal]', (n) => { n.value = '200'; n.dispatchEvent(new Event('input', { bubbles: true })); });
+  rules.re.push({ re: /^POST \/api\/v1\/changes\/[0-9a-f-]+\/submit$/, res: { status: 500, body: { error: { code: 'internal_error', message: 'אירעה שגיאה. נסו שוב' } } } });
+  await page.click('#ch-save'); await waitText('dialog', 'אירעה שגיאה'); await closeSheet();
+  await waitText('.waiting-card', 'תוספת שנשמרה ועוד לא נשלחה'); await waitText('.waiting-card', '₪236');
+  eq((await apiGet(`/work-orders/${w.id}/changes`)).items.length, 1, 'never two additions');
+  await page.click(`#wait-${ch.id}-send`); await waitText('.waiting-card', 'מחכה לאישור הלקוח');
+  eq((await portalAnswer(tok, '/portal/answer', { decision: 'approved', hash: old })).status, 409, 'the old version cannot be approved');
+  has(JSON.stringify((await portalGet(tok)).changes), '236', 'the old link shows the new one');
+  await page.click(`#wait-${ch.id}-cancel`); await page.waitForSelector(`#wait-${ch.id}-cancel-yes`); await page.click(`#wait-${ch.id}-cancel-yes`);
+  await page.waitForFunction(() => !document.querySelector('.waiting-card'));
+  eq((await apiGet(`/work-orders/${w.id}/changes`)).items[0].status, 'cancelled', 'the database state');
+});
+
 await step('axe: public pages and their states', async () => {
   await page.evaluate(() => sessionStorage.clear());
   await A('/pages/login.html');

@@ -38,7 +38,7 @@ function correctionBox(id, ed, path, redraw) {
   return el("div", { class: "form" }, t.node, go);
 }
 // one press at a time; a failure is announced, the sheet stays
-function press(btn, fn) {
+export function press(btn, fn) {
   let busy = false;
   btn.addEventListener("click", async (ev) => {
     ev.preventDefault();
@@ -176,11 +176,12 @@ export function estimatePanel({ w, cust, est, saved, revised = false }) {
 
 // ---- an addition ----
 // The same editor as the estimate. Each press of "פענוח" proposes rows from the text; the figures (VAT, the total, the overrun that is left) come from the server when it is saved.
-export function changeSheet({ w, cust, opener, saved }) {
+// edit: a sent addition being changed: the same sheet, filled with what was sent; saving makes a new version (the old one can no longer be approved)
+export function changeSheet({ w, cust, opener, saved, edit = null }) {
   const t = talkBox("ch-say", "מה התוספת ומה מחירה? אפשר להקליט או להקליד");
   const calc = el("button", { type: "button", class: "btn primary block", id: "ch-calc" }, "חישוב התוספת");
   const out = el("div", {});
-  const dlg = openSheet("תוספת לעבודה", el("div", { class: "form" }, t.node, calc, out), opener);
+  const dlg = openSheet(edit ? "עדכון התוספת" : "תוספת לעבודה", el("div", { class: "form" }, edit ? null : t.node, edit ? null : calc, out), opener);
   let did = false;
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
@@ -194,26 +195,27 @@ export function changeSheet({ w, cust, opener, saved }) {
   });
   function card(d) {
     const first = d?.items?.length ? d.items : d?.net_amount ? [{ kind: "other", description: d.description, amount: d.net_amount }] : [{ kind: "part", description: "", amount: "" }];
-    const ed = itemsEditor("ch", first), within = d?.suggestion === "within_overrun" && !!d.permission_id;
+    const ed = itemsEditor("ch", first), within = !edit && d?.suggestion === "within_overrun" && !!d.permission_id;
     const desc = el("input", { id: "ch-desc", type: "text", maxlength: 300, autocomplete: "off", value: d?.description || "" });
     const said = d?.add_vat_source === "original";
     const vat = el("input", { type: "checkbox", id: "ch-vat", name: "vat", ...((said ? d.add_vat : vatMode() !== "exempt") ? { checked: true } : {}) });
     const wa = waOption({ phone: cust.phone, hasVisit: true, id: "ch-wa" });
-    const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
+    const go = el("button", { type: "button", class: "btn primary block", id: "ch-save" }, edit ? "שמירה ושליחה ללקוח" : within ? "הוספת התוספת" : "שליחה ללקוח לאישור");
     out.replaceChildren(el("div", { class: "field" }, el("label", { for: "ch-desc" }, "תיאור התוספת"), desc, micFor(desc, "תיאור התוספת", "text"), el("span", { class: "error", id: "ch-desc-err" })), ed.node, correctionBox("ch-fix", ed, `/work-orders/${w.id}/ai/change`, card),
       el("div", { class: "opt" }, vat, el("label", { for: "ch-vat" }, "להוסיף מע\"מ")),
-      d ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
-      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${grp(d.overrun_remaining)}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
-      el("p", { class: "mut" }, "שיניתם שורות? הסכום הסופי והבדיקה מול החריגה מחושבים מחדש בשמירה."), wa.node, go);
+      d && !edit ? el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ (לפי מה שפוענח)"), money(d.gross_total))) : null,
+      el("p", { class: within ? "tag" : "warn", id: "ch-where" }, edit ? "הגרסה החדשה תישלח ללקוח לאישור. את הקודמת כבר לא יהיה אפשר לאשר." : within ? `בתוך החריגה המוסכמת. התוספת תתווסף ותוצג ללקוח כעדכון. נשארו ₪${grp(d.overrun_remaining)}.` : d ? "מעל החריגה המוסכמת. התוספת תישלח ללקוח לאישור." : "אין תוספת מפוענחת: מלאו את השורות. התוספת תישלח ללקוח לאישור."),
+      edit ? null : el("p", { class: "mut" }, "שיניתם שורות? הסכום הסופי והבדיקה מול החריגה מחושבים מחדש בשמירה."), wa.node, go);
     press(go, async () => {
       const { items, errs } = ed.read(), description = desc.value.trim() || items.map((i) => i.description).join(", ");
       if (!description && !errs.length) errs.push({ input: desc, message: "יש להזין תיאור" });
       if (errs.length) { showErrors([desc, ...ed.inputs()], errs); return; }
       if (items.some((i) => i.amount === null)) { showErrors(ed.inputs(), [{ input: ed.inputs()[1], message: "בתוספת צריך סכום לכל פריט" }]); return; }
-      const ch = await post(`/work-orders/${w.id}/changes`, { description, items, add_vat: vat.checked });
-      did = true;
+      did = true; // also when a later call fails: closing the sheet shows what is there (a saved, unsent draft stays on its card)
+      const body = { description, items, add_vat: vat.checked };
+      const ch = edit ? await api(`/changes/${edit.id}`, { method: "PATCH", body }) : await post(`/work-orders/${w.id}/changes`, body);
       // inside the agreed overrun only when the server's own figure fits what is left (the route checks again)
-      const applied = !!d?.permission_id && d.overrun_remaining !== null && Number(ch.additional_amount) <= Number(d.overrun_remaining);
+      const applied = !edit && !!d?.permission_id && d.overrun_remaining !== null && Number(ch.additional_amount) <= Number(d.overrun_remaining);
       if (applied) await post(`/changes/${ch.id}/apply-permission`, { permission_id: d.permission_id, version: ch.version, scope_confirmed: true });
       else await post(`/changes/${ch.id}/submit`, { version: ch.version });
       let link = null, failed = null;
@@ -227,6 +229,7 @@ export function changeSheet({ w, cust, opener, saved }) {
     });
     ed.focusFirst();
   }
+  if (edit) card({ description: edit.description, add_vat: edit.add_vat, add_vat_source: "original", items: edit.items?.length ? edit.items : [{ kind: "other", description: edit.description, amount: edit.net_amount ?? edit.additional_amount }] });
   return dlg;
 }
 

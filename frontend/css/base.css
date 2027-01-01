@@ -698,3 +698,13 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 /* the customer page: what waits for an answer is first and short (the total and both buttons without scrolling); the split is folded under them */
 .portal-hero{padding:12px 16px;gap:2px}
 .portal-ask h2{font-size:22px}
+
+/* a quick button with the agent's microphone beside it */
+.with-mic{display:flex;gap:8px;align-items:stretch;min-width:0}
+.with-mic>:first-child{flex:1;min-width:0}
+.mic-agent{flex:none;align-self:center;inline-size:48px;block-size:48px;border-radius:50%;border:2px solid var(--pri);background:var(--sf);color:var(--pri);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.mic-agent svg{inline-size:22px;block-size:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+/* sent and not answered yet; said no or ran out of time */
+.waiting-card,.job-notice{border-inline-start:5px solid var(--hold)}
+.job-notice{border-inline-start-color:var(--act)}
+.waiting-card h2,.job-notice h2{font-size:18px}

@@ -28,7 +28,7 @@ async function load(silent = false) {
   await loadProfile();
   const when = fmtD(w.completed_at || w.opened_at || w.created_at);
   const again = () => guard(content, load);
-  const { parts, sum, events, appts, sig, bill, agreements } = await jobParts(w, { open: true, cust, again });
+  const { parts, sum, events, appts, sig, bill, agreements, changes, permissions } = await jobParts(w, { open: true, cust, again });
   if (silent && sig + w.status === lastSig) return;
   lastSig = sig + w.status;
   $("#h1").textContent = w.title;
@@ -40,5 +40,5 @@ async function load(silent = false) {
     w.address ? el("p", { class: "mut" }, w.address) : null,
     el("p", { class: "print-only" }, `${cust.full_name} · ${w.title} · ${when}`),
     sum.pending_total !== "0.00" ? el("p", { class: "tag", id: "waiting" }, `ממתין לתשובה של ${cust.full_name}`) : null].filter(Boolean);
-  mountStage(content, { w, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, parts, again, top, bottom: [print], page: "job" });
+  mountStage(content, { w, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, changes, permissions, parts, again, top, bottom: [print], page: "job" });
 }

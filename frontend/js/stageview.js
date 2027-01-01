@@ -7,7 +7,8 @@ import { changeSheet, estimatePanel, finishSheet, fixSheet, lineRows, noteForm, 
 import { base, step } from "./steps.js";
 import { STAGE_NAMES, VISIT_BUTTON, visitKindFor } from "./stage.js";
 import { sendForApproval, visitSheet, waLinkNode, waUrl } from "./visit.js";
-import { APPT_KIND, fmtD, money, newWindow, q, row, stateTag } from "./ui.js";
+import { waitingCards } from "./waiting.js";
+import { APPT_KIND, fmtD, money, newWindow, q, row, stateTag, withMic } from "./ui.js";
 
 let cur = null, forced = false, mounted = false; // the freshest data; "the estimate screen was opened from an earlier stage"; the base history entry exists
 
@@ -23,7 +24,7 @@ export const resetStage = () => { mounted = false; forced = false; };
 function draw() {
   const c = cur;
   if (!c) return;
-  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...panel(c), previous(c)];
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c), previous(c)];
   c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
@@ -85,7 +86,7 @@ function notice(c) {
     ? btn("fix-send", "תיקון ושליחה שוב", "primary", (b) => fixSheet({ w: c.w, cust: c.cust, appt: declined, est, opener: b, saved: c.again }))
     : btn("new-time", "קביעת מועד חדש", "primary", (b) => rescheduleSheet({ w: c.w, cust: c.cust, appt: late, address: c.w.address || c.cust.address, opener: b, saved: c.again }));
   return el("div", { class: "card job-notice", role: "group", "aria-labelledby": "notice-h" }, el("h2", { id: "notice-h" }, head), el("p", {}, say),
-    actions(next, wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
+    actions(withMic(next, { customer_id: c.w.customer_id, work_order_id: c.w.id, appointment_id: (declined || late).id }, c.cust.full_name), wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
 }
 
 // ---- the screen of the current stage ----

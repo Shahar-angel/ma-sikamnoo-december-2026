@@ -45,6 +45,14 @@ const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
 export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
 export { grp };
 export const money = (v) => bdi(`₪${grp(v)}`);
+// A quick button and, beside it, the small microphone: "talk to the agent about this one" (agentbar.js listens for agent:open; only the known ids are sent).
+export function agentMic(ids, name) {
+  const b = el("button", { type: "button", class: "mic-agent noprint", "aria-label": `לדבר עם הסוכן על ${name}` });
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>'; // a fixed string, no data in it
+  b.addEventListener("click", () => document.dispatchEvent(new CustomEvent("agent:open", { detail: Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) })));
+  return b;
+}
+export const withMic = (button, ids, name) => el("div", { class: "with-mic" }, button, agentMic(ids, name));
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
 // ---- Israel time ----
