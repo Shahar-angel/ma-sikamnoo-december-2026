@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -10,7 +11,7 @@ class CustomerIn(In):
     full_name: Line(120)
     phone: Phone
     email: Email | None = None
-    address: Line(300)
+    address: Line(300) | Literal[""] = ""  # needed only when a visit is set: the screens and the agent ask then
 
 
 class CustomerPatch(Patch):

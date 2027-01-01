@@ -130,3 +130,14 @@ def test_send_again_needs_something_waiting_and_a_press(app):
 
 def test_how_it_works_is_opened(app):
     assert Talk(app).send("איך זה עובד?")["intro"] is True and not script(app).seen
+
+
+def test_a_draft_left_by_a_failed_submit_can_be_sent_again(app):
+    w = job(app, customer(app))
+    addition(app, w, send=False)
+    script(app).add([call("propose_update_change", work_order_id=w["id"])])
+    t = Talk(app, ids={"work_order_id": w["id"]})
+    t.send("תשלח את התוספת ששמרתי")
+    assert t.cards[-1]["ready"], t.last["say"]
+    assert t.press().status_code == 200
+    assert [x["status"] for x in got(app, w, "changes")] == ["pending"]

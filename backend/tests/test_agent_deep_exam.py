@@ -132,6 +132,6 @@ def test_the_guide_missions_are_valid():
 
 def test_a_name_that_is_not_in_the_account_and_a_repeated_offer_are_caught():
     mission = dataclasses.replace(LEAK, id="t-guide", action="read", screen="home", new_user=False, want=[], plan=[], once=(r"משה",),
-                                  lines=["@only:paint", "מה עכשיו", "לא"])
+                                  lines=["@only:paint", "תן לי רעיון", "לא"])
     result = play(mission, lambda *a: [deep.text("לקבוע מועד למשה או לדנה כהן?")])
     assert {"invented", "nag"} <= {k for k, _ in result["problems"]}, result["log"]

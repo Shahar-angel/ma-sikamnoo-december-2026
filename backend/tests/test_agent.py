@@ -247,7 +247,7 @@ def test_provider_failure_falls_back_to_the_typed_screens(app, failure):
 
 def test_no_model_hostile_tool_calls_and_oversized_answers(app, fake):
     app.app.state.agent_model = None
-    assert Talk(app).send("שלום")["fallback"]
+    assert Talk(app).send("תעזור לי")["fallback"]
     app.app.state.agent_model = s = Script([call("delete_everything"), {"type": "function_call", "call_id": "1", "name": "propose_create_customer", "arguments": "{not json"},
                                             call("job_overview", work_order_id="../../x"), call("open_screen", screen="https://evil.example")], [text("א" * 5000)])
     r = Talk(app).send("בדיקה")
@@ -261,7 +261,7 @@ def test_no_model_hostile_tool_calls_and_oversized_answers(app, fake):
 def test_the_models_words_are_checked(app):
     for said, forbidden in (("שמרתי ושלחתי ללקוח.", "שמרתי ושלחתי"), ("הסכום הוא 4500 שקלים.", "4500"), ("הטלפון הוא 050-7654321.", "7654321")):
         script(app).add([text(said)])
-        assert forbidden not in Talk(app).send("מה נשמע")["say"]
+        assert forbidden not in Talk(app).send("ספר לי על ההצעה")["say"]
 
 
 def test_text_from_the_database_is_data(app, fake):

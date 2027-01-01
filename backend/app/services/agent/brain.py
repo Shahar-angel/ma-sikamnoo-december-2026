@@ -127,7 +127,7 @@ READS = [
     _fn("news", "What customers answered or asked and was not handled yet.", {}),
     _fn("collected", "How much was billed for finished jobs in a period, in the professional's own words (e.g. 'החודש').", {"period": {"type": "string"}}),
     _fn("board", "The customers screen in short: how many wait for the professional, wait for the customer, are in work or finished, and who is first in each.", {}),
-    _fn("open_screen", "Show a screen.", {"screen": {"type": "string", "enum": ["home", "customers", "customer", "appointments", "profile", "job"]}, "customer_id": STR, "work_order_id": STR}),
+    _fn("open_screen", "Show a screen.", {"screen": {"type": "string", "enum": ["home", "customers", "customer", "appointments", "profile", "job", "open"], "description": "open: where a new job is added."}, "customer_id": STR, "work_order_id": STR}),
     _fn("drop_item", "The professional gave up on an open subject.", {"item_id": {"type": "string"}}),
 ]
 TOOLS = READS + [_fn("propose_" + a.name, a.description, {"item_id": STR, **{t: STR for t in a.targets if t != "record_id"}, **{p: _field(p) for f in a.fields for p in (("date", "time") if f == "starts_at" else (f,))}})
@@ -366,8 +366,15 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
         if asked[field] > 1:
             missing[0] = (field, _again(field, question, asked[field], fields, known_when, c.said))
     tried = {k: v for k, v in old.get("tried", {}).items() if k not in new} | {k: [v, _heard(c)] for k, v in c.said.refused.items()}
+    for k, _ in list(asks):  # an optional value that could not be taken blocks a card once, not for ever
+        if k not in action.required and old.get("asked", {}).get(k) and k not in {m[0] for m in plan.missing}:
+            asks.remove((k, _))
+            missing = [m for m in missing if m[0] != k]
+            asked.pop(k, None)
     result = _planned({"action": action.name, "fields": fields, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
                        **known_when, **({"for_customer": cid} if cid else {}), **({"choices": which["choices"]} if which else {}), **({"asked": asked} if asked else {}), **({"tried": tried} if tried else {})}, action, plan, missing)
+    if c.said.unwritten:
+        result["extra"] = [*result["extra"], ["שימו לב", c.said.unwritten, False]]
     status = "needs_clarification" if missing else "completed"
     if row is None:
         return await store.create(c.sb, c.user_id, result, status)
@@ -611,7 +618,7 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     c.said.own = {v for k, v in {**(c.profile or {}), **before}.items() if k in ("full_name", "phone", "owner_email") and v}
     c.said.sure = "בטוח?" in previous and not re.match(r"\s*לא(?![א-ת])", latest)
     c.said.tried = {k: v for k, (v, heard) in old.get("tried", {}).items() if heard != _heard(c)}  # refused on an EARLIER turn
-    c.said.refused = {}
+    c.said.refused, c.said.unwritten = {}, None
     if "starts_at" in action.fields and not (late and not args.get("time")):  # "מאחר ... מחר": how much later, not a new time
         if args.get("date") or args.get("time"):
             raw["starts_at"] = {"date": args.get("date"), "time": args.get("time")}
@@ -746,6 +753,11 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
     except AppError as e:
         if e.code == "card_changed":
             raise
+        if e.code == "invalid_field":  # never a card that can be pressed again with what was refused
+            label = C.FIELDS.get(e.message, ("", "אחד הפרטים"))[1]
+            why = f"{label}: הערך לא תקין ולא נשמר. אמרו או הקלידו שוב."
+            await store.change(c.sb, claimed, "needs_clarification", {**r, "missing": [(e.message, why)], **({"done": done} if done else {})})
+            raise AppError(422, "invalid_field", why) from None
         if e.code == "missing":
             await store.change(c.sb, claimed, "needs_clarification", {**r, "missing": plan.missing})
         else:  # it stays ready, and a retry goes on from the step that failed
@@ -820,7 +832,7 @@ async def greeting(c: Ctx, items: list[dict]) -> str:
     c.asking = first["ask"]
     if first["customer_id"] and first["question"] and not first["ask"]:
         c.offered = first["customer_id"]
-    return f"{hello}{guide.text_of(first)}"
+    return f"{hello}{guide.CALM + ' ' if guide.calm(first) and first['kind'] == 'waiting' else ''}{guide.text_of(first)}"
 
 
 def _context(c: Ctx, items: list[dict], shown: list[dict]) -> str:
@@ -849,12 +861,21 @@ def _website(heard: str) -> bool:
 def _safe(text: str, c: Ctx, heard: str) -> str:
     """The model's own words, checked: no claim that something was done, no unasked amounts, no long number it made up."""
     text = " ".join(text.split())[:400]
-    claim = CLAIMS.search(text)
     asked = ASKS.match(heard)
-    # an answer to a question tells what is saved: only "I did it" is a false claim there
+    # an answer to a question, or how it is done, tells what is saved: only "I did it now" is a false claim there
     question = asked or heard.endswith("?") and len(heard.split()) > 2
-    if claim and (claim[0].endswith("תי") or not question and ACTS.search(" | ".join(pick.subject(c)))):
-        return "עוד לא שמרתי ולא שלחתי כלום. מה לעשות?"
+    acted = ACTS.search(" | ".join(pick.subject(c)))
+
+    def false(sentence: str) -> bool:
+        claim = CLAIMS.search(sentence)
+        if not claim or re.search(r"(?:לא|טרם)\s+$", sentence[:claim.start()]) or claim[0].endswith("פתחתי") and c.navigate:
+            return False  # "I did not save" is true, and a screen that did open was opened
+        return claim[0].endswith("תי") or not question and bool(acted)
+
+    parts = re.split(r"(?<=[.!?]) ", text)
+    if any(false(p) for p in parts):
+        kept = " ".join(p for p in parts if not false(p))
+        text = f"{kept} עוד לא שמרתי ולא שלחתי כלום." if kept else "עוד לא שמרתי ולא שלחתי כלום. מה לעשות?"
     if not c.money_asked and not re.search(r"כמה|מחיר|סכום|עלות|שילם", heard):
         text = MONEY.sub("המחיר על המסך", text)
     seen = re.sub(r"\D", "", " ".join(c.said.turns) + " " + c.seen)
@@ -882,7 +903,7 @@ async def _call(c: Ctx, o: dict, items: list[dict], dropped: list, allowed: set)
         if name == "open_screen":
             screen = args.get("screen")
             ids = {"customer": _uuid(args.get("customer_id")), "job": _uuid(args.get("work_order_id"))}
-            if screen not in ("home", "customers", "customer", "appointments", "profile", "job") or screen in ids and not ids[screen]:
+            if screen not in ("home", "customers", "customer", "appointments", "profile", "job", "open") or screen in ids and not ids[screen]:
                 return {"error": "an id is needed"}
             c.navigate = C._u(screen, id=ids.get(screen))
             return {"shown": True}
@@ -952,6 +973,20 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         return finish(f"מחכה לאישור: {card['result']['title']}." if card else f"אמרתי: {re.split(r'(?<=[.?!]) ', previous)[0]}")
 
     spoke = heard and c.turns[-1]["who"] == "user"
+    if spoke and lead.GREETING.match(heard):  # any hello is answered by the guide
+        say = await greeting(c, items)
+        out["cards"] = [card_of(items[-1])] if items and not c.offered else []
+        return finish(say)
+    if spoke and lead.NO_VISIT.match(heard):  # on to the price, no argument and no search for a visit to cancel
+        item = lead.find(await lead.board(c), c.ids | ({"work_order_id": c.asked["scope"]} if c.asked else {}) | ({"customer_id": c.offer} if c.offer else {}))
+        if wid := item and item["ids"].get("work_order_id"):
+            c.skip = [f"{wid}:{k}" for k in ("visit_time", "visit_note", "visit_fee")]
+            c.asking = {"scope": wid, "key": "estimate_lines"}
+            return finish(f"בסדר, בלי ביקור. נעבור להצעה של {item['full_name']}: מה הפריטים ומה המחירים?")
+    if spoke and lead.CALL.search(heard):
+        item = lead.find(await lead.board(c), c.ids)
+        who = f" של {item['full_name']}" if item else ""
+        return finish(f"להתקשר אני לא יכול. אפשר להזיז את הביקור{who}, וההודעה תצא בוואטסאפ. להזיז, ולכמה זמן?")
     if spoke and c.asked and not shown and lead.DECLINE.match(heard):  # "אין לי" / "אחר כך": noted for this job, the next one is asked
         scope, key = c.asked["scope"], c.asked["key"]
         keys = ["visit_time", "visit_note", "visit_fee"] if key == "visit_time" else [key]
@@ -982,7 +1017,13 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     if not accepted and lead.HOW.search(heard):
         out["intro"] = True
         return finish("פתחתי את \"איך זה עובד\".")
-    if not accepted and spoke and (asked_now := lead.WHAT_NOW.match(heard)):
+    asked_now = not accepted and spoke and lead.WHAT_NOW.match(heard)
+    if asked_now and re.search("סיימתי|גמרתי", heard) and any(i["action"]["key"] == "finish" for i in await lead.board(c)):
+        asked_now = None  # a job is at work: "סיימתי" may mean finishing it
+    if asked_now and items and not c.profile:  # the card already holds what was said: never ask it again
+        out["cards"] = [card_of(items[-1])]
+        return finish(f"קודם נסיים: {spoken(out['cards'][0])}")
+    if asked_now:
         say, first = await (guide.forgotten if "שכחתי" in asked_now[1] else guide.what_now)(c)
         if first:
             c.asking = first["ask"]
@@ -1042,7 +1083,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     text = text or retried  # it had nothing more to hand over: its own question stands
     out["navigate"] = c.navigate
     if c.touched:
-        touched = list(c.touched.values())
+        # a card that was asked twice and got nothing steps aside: the next subject is not held back by it
+        touched = sorted(c.touched.values(), key=lambda i: max(i["result"].get("asked", {}).values(), default=0) >= 2)
         first = touched[0]
         out["cards"] = [card_of(first)]
         page = first["result"].get("page") or ""

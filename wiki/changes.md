@@ -2617,3 +2617,24 @@
 - עודכן: ` tools/agent-exam/deep.py `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 16:13] feature/agent-understanding
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/app/core/errors.py `
+- עודכן: ` backend/app/schemas/customer.py `
+- עודכן: ` backend/app/services/agent/appguide.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/guide.py `
+- עודכן: ` backend/app/services/agent/lead.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_guide.py `
+- עודכן: ` backend/tests/test_agent_lead.py `
+- עודכן: ` backend/tests/test_agent_security.py `
+- עודכן: ` backend/tests/test_api.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` wiki/log.md `

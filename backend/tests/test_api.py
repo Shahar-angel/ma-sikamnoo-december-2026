@@ -69,7 +69,7 @@ def test_owner_id_injection_rejected(client, fake):
 
 @pytest.mark.parametrize("over", [
     {"full_name": ""}, {"full_name": "   "}, {"full_name": "א" * 121}, {"phone": "abc"}, {"phone": "1"}, {"phone": "0" * 31},
-    {"email": "not-an-email"}, {"email": "a@b"}, {"email": "<a@b.c>"}, {"address": ""}, {"address": "x" * 301},
+    {"email": "not-an-email"}, {"email": "a@b"}, {"email": "<a@b.c>"}, {"address": "x" * 301},
     {"full_name": "a\x00b"}, {"full_name": "שורה\nחדשה"}, {"extra": 1}, {"full_name": None}, {"full_name": 5},
 ])
 def test_customer_validation(client, over):

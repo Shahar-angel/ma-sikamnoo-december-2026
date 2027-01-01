@@ -413,7 +413,7 @@ for said, address in [
     new(said, address)
 add(case("address", ("לקוח חדש, רון שקד, 050-1234567, ברחוב הרצל", SAYS("מה מספר הבית?", "create_customer", None, full_name="רון שקד", phone="050-1234567", address="הרצל 13")),
          ("מספר שלוש עשרה", P("create_customer", address="הרצל 13")), ("נכון", YES_SAVES)))
-add(case("address", ("לקוח חדש, יעקב כהן, טלפון אפס חמש אפס שבע שבע שבע חמש אפס חמש אחת", SAYS("מה הכתובת?", "create_customer", None, full_name="יעקב כהן", phone="050-7775051")),  # real
+add(case("address", ("לקוח חדש, יעקב כהן, טלפון אפס חמש אפס שבע שבע שבע חמש אפס חמש אחת", SAYS("נכון?", "create_customer", None, full_name="יעקב כהן", phone="050-7775051")),  # real; J9: no visit, so the address is not asked; one said afterwards joins the card
          ("ויצמן ארבעים וחמש בחולון", P("create_customer", address="ויצמן 45, חולון")), ("נכון", YES_SAVES)))
 add(case("address", ("תעדכן את הכתובת של משה לוי לסוקולוב עשרים ושתיים", P("update_customer", ML, address="סוקולוב 22")), ("נכון", YES_SAVES)))
 

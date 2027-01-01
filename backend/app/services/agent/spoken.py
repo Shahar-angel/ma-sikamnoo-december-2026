@@ -206,6 +206,7 @@ class Said:
         self.now = now
         self.turns = turns
         self.day = self.at = None  # what is known of an open item's date and hour: kept until both are there
+        self.unwritten = None  # something said that cannot be written (a mixed-language e-mail): told once
         self.tried = {}  # values refused on an earlier turn: a text, name, address or date the model repeats is accepted
         self.refused = {}  # values refused now
         self.asked_far = None  # a far date the item already holds

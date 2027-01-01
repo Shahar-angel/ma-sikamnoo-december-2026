@@ -8,6 +8,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from app.agents import hebrew as H
+from app.services.agent.lead import FREE
 from app.services.agent.spoken import Said, _weekdays, day_he, phone_ok
 
 KIND_HE = {"diagnosis": "ביקור אבחון", "work": "ביקור עבודה"}
@@ -81,6 +82,9 @@ def action(name, cls, description, targets=(), fields=(), required=()):
     return wrap
 
 
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+
+
 def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]]:
     """The model's fields -> only what was really said or was already there, and the questions about what was refused (or only partly kept).
     A "when" value is the pair {"date", "time"}."""
@@ -100,7 +104,12 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
             v = said.phone(str(v))
         elif kind == "email":
             v = said.email(str(v).strip()[:254])
+            if v and not EMAIL.fullmatch(v):  # Hebrew and English mixed: it could never be saved, so it never reaches a card
+                said.unwritten = "את האימייל לא הצלחתי לכתוב, אפשר להקליד אותו. ממשיכים בלעדיו"
+                continue
         elif kind == "money":
+            if k == "fee" and FREE.search(said.turns[-1] if said.turns else ""):
+                continue  # "בלי תשלום" is a visit with no price, never a question about the price
             v = said.amount(v)
             v = None if v is not None and Decimal(str(v)) == 0 else v
         elif kind == "int":
@@ -246,9 +255,9 @@ async def _profile(c, f):
 
 
 # ---- customers ----
-@action("create_customer", "internal", "Add a new customer.", fields=("full_name", "phone", "address", "email", "force"), required=("full_name", "phone", "address"))
+@action("create_customer", "internal", "Add a new customer.", fields=("full_name", "phone", "address", "email", "force"), required=("full_name", "phone"))
 async def _create_customer(c, f):
-    missing = _need(f, ("full_name", "phone", "address")) + _bad_phone(f, ("phone",))
+    missing = _need(f, ("full_name", "phone")) + _bad_phone(f, ("phone",))
     if not missing and not f.get("force"):
         same = (await c.api.get(f"/customers?q={quote(f['phone'])}&limit=5"))["items"]
         if same:
@@ -272,13 +281,13 @@ async def _update_customer(c, f):
         targets=("customer_id",), fields=("customer_name", "customer_phone", "address", "title", "description", "visit_kind", "starts_at", "items", "add_vat", "fee"), required=("title",))
 async def _open_job(c, f):
     cust = await c.api.maybe(f"/customers/{f['customer_id']}") if f.get("customer_id") else None
-    missing = [] if cust else _need(f, ("customer_name", "customer_phone", "address")) + _bad_phone(f, ("customer_phone",))
+    missing = [] if cust else _need(f, ("customer_name", "customer_phone", *(("address",) if f.get("starts_at") or f.get("visit_kind") else ()))) + _bad_phone(f, ("customer_phone",))
     missing += _need(f, ("title",))
     if f.get("visit_kind") and not f.get("starts_at"):
         missing += _need(f, ("starts_at",))
     if f.get("items") and any(i["amount"] is None for i in f["items"]):
         missing.append(("items", "חסר מחיר לאחד הפריטים. כמה הוא עולה?"))
-    steps = [] if cust else [("POST", "/customers", {"full_name": f.get("customer_name"), "phone": f.get("customer_phone"), "address": f.get("address")})]
+    steps = [] if cust else [("POST", "/customers", {"full_name": f.get("customer_name"), "phone": f.get("customer_phone"), "address": f.get("address") or ""})]
     cid = (lambda r: cust["id"]) if cust else (lambda r: r[0]["id"])
     n = len(steps)  # the index of the work order among the results
     steps.append(lambda r: ("POST", "/work-orders", {"customer_id": cid(r), "title": f.get("title"), **{k: f[k] for k in ("description", "address") if f.get(k)}}))
@@ -526,11 +535,20 @@ async def _update_change(c, f):
             **({"items": items, "add_vat": f.get("add_vat", ch.get("add_vat"))} if items else {})}
     missing = _priced({"items": items}, True) if f.get("items") else []
     same = lambda rows: [(i["description"], Decimal(str(i.get("amount") or 0))) for i in rows]
-    if not missing and body["description"] == ch["description"] and same(items) == same(old) and body.get("add_vat", ch.get("add_vat")) == ch.get("add_vat"):
+    if ch["status"] != "draft" and not missing and body["description"] == ch["description"] and same(items) == same(old) and body.get("add_vat", ch.get("add_vat")) == ch.get("add_vat"):
         missing = [("items", "מה לשנות בתוספת? אמרו את הסכום החדש.")]  # also an amount that was not understood: never resend the old one as new
     steps = [("PATCH", f"/changes/{ch['id']}", body), lambda r: ("POST", f"/changes/{ch['id']}/submit", {"version": r[0]["version"]})]
     return Plan(f"עדכון התוספת של {cust['full_name']}", steps, missing, _u("job", id=wo["id"]), {"message": "change", "work_order_id": wo["id"]}, True, "אישור ושליחה",
                 [("התוספת עד עכשיו", f"₪{ch['additional_amount']}", True)], resume=True)
+
+
+@action("cancel_link", "sensitive", "Cancel the links that were sent to this job's customer, when asked to (wrong number, sent to the wrong person). They stop working.", targets=("work_order_id",))
+async def _cancel_link(c, f):
+    wo, cust = await job(c, f)
+    if not wo:
+        return _not_found("ביטול הקישור", "work_order_id")
+    return Plan(f"ביטול הקישור של {cust['full_name']}", [("DELETE", f"/work-orders/{wo['id']}/portal-link", None)], page=_u("job", id=wo["id"]), sensitive=True,
+                button="ביטול הקישור", extra=[("שימו לב", "הקישורים שנשלחו יפסיקו לעבוד. כדי שהלקוח יראה שוב, שולחים קישור חדש", False)])
 
 
 @action("send_again", "sensitive", "Send the customer again, in one WhatsApp message, everything that waits for their answer (visit, estimate, addition, permission).", targets=("work_order_id",))
@@ -614,7 +632,7 @@ ROUTES = {
     "POST /agreements/{id}/submit": "send_estimate", "POST /agreements/{id}/withdraw": "withdraw_estimate", "POST /work-orders/{work_order_id}/changes": "add_change",
     "POST /changes/{id}/submit": "add_change", "PATCH /changes/{id}": "update_change", "POST /changes/{id}/cancel": "cancel_change", "POST /changes/{id}/apply-permission": "apply_permission",
     "POST /work-orders/{work_order_id}/permissions": "ask_permission", "POST /permissions/{id}/submit": "ask_permission", "POST /permissions/{id}/revoke": "revoke_permission",
-    "POST /work-orders/{work_order_id}/portal-link": "send_link", "POST /customer-news/seen": "mark_news_seen",
+    "DELETE /work-orders/{work_order_id}/portal-link": "cancel_link", "POST /work-orders/{work_order_id}/portal-link": "send_link", "POST /customer-news/seen": "mark_news_seen",
 }
 
 # Every route that changes data and is NOT reached by an action above, with the reason. The coverage test reads this.
@@ -637,7 +655,6 @@ NOT_HERE = {
     "POST /calendar/google/callback": "Google's redirect",
     "DELETE /calendar/google": "disconnecting an outside account: by hand",
     "POST /work-orders/{work_order_id}/attachments": "a photo or a file cannot be spoken: the agent opens the job and says what to press",
-    "DELETE /work-orders/{work_order_id}/portal-link": "stopping a customer's link is a security action: by hand on the job screen",
     "POST /work-orders/{work_order_id}/notifications": "the copy-by-hand link: the agent opens WhatsApp with the portal link instead",
     "POST /customer-news/{event_id}/seen": "one piece of news is marked by opening it",
     "POST /portal/": "the customer's own routes, not the professional's",
