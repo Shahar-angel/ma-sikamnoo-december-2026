@@ -542,13 +542,13 @@ async def _update_change(c, f):
                 [("התוספת עד עכשיו", f"₪{ch['additional_amount']}", True)], resume=True)
 
 
-@action("cancel_link", "sensitive", "Cancel the links that were sent to this job's customer, when asked to (wrong number, sent to the wrong person). They stop working.", targets=("work_order_id",))
-async def _cancel_link(c, f):
+@action("stop_links", "sensitive", "Cancel the links that were sent to this job's customer, when asked to (wrong number, sent to the wrong person). They stop working.", targets=("work_order_id",))
+async def _stop_links(c, f):
     wo, cust = await job(c, f)
     if not wo:
         return _not_found("ביטול הקישור", "work_order_id")
-    return Plan(f"ביטול הקישור של {cust['full_name']}", [("DELETE", f"/work-orders/{wo['id']}/portal-link", None)], page=_u("job", id=wo["id"]), sensitive=True,
-                button="ביטול הקישור", extra=[("שימו לב", "הקישורים שנשלחו יפסיקו לעבוד. כדי שהלקוח יראה שוב, שולחים קישור חדש", False)])
+    return Plan(f"ביטול הקישורים של {cust['full_name']}", [("DELETE", f"/work-orders/{wo['id']}/portal-link", None)], page=_u("job", id=wo["id"]), sensitive=True,
+                button="ביטול הקישורים ללקוח", extra=[("שימו לב", "הקישורים שנשלחו יפסיקו לעבוד, וגם העותק באפליקציה של הלקוח. כדי שהלקוח יראה שוב, שולחים קישור חדש", False)])
 
 
 @action("send_again", "sensitive", "Send the customer again, in one WhatsApp message, everything that waits for their answer (visit, estimate, addition, permission).", targets=("work_order_id",))
@@ -632,7 +632,7 @@ ROUTES = {
     "POST /agreements/{id}/submit": "send_estimate", "POST /agreements/{id}/withdraw": "withdraw_estimate", "POST /work-orders/{work_order_id}/changes": "add_change",
     "POST /changes/{id}/submit": "add_change", "PATCH /changes/{id}": "update_change", "POST /changes/{id}/cancel": "cancel_change", "POST /changes/{id}/apply-permission": "apply_permission",
     "POST /work-orders/{work_order_id}/permissions": "ask_permission", "POST /permissions/{id}/submit": "ask_permission", "POST /permissions/{id}/revoke": "revoke_permission",
-    "DELETE /work-orders/{work_order_id}/portal-link": "cancel_link", "POST /work-orders/{work_order_id}/portal-link": "send_link", "POST /customer-news/seen": "mark_news_seen",
+    "DELETE /work-orders/{work_order_id}/portal-link": "stop_links", "POST /work-orders/{work_order_id}/portal-link": "send_link", "POST /customer-news/seen": "mark_news_seen",
 }
 
 # Every route that changes data and is NOT reached by an action above, with the reason. The coverage test reads this.

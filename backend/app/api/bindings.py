@@ -1,7 +1,7 @@
 """Agreements, permissions and change requests: drafts by the professional, decisions only through the portal."""
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, Depends, Request
 
 from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
@@ -10,7 +10,7 @@ from app.core.exact import ExactRoute
 from app.models.records import Status
 from app.schemas.records import (AgreementIn, AgreementOut, ApplyPermission, ChangeIn, ChangeOut, ChangePatch, PermissionIn,
                                  PermissionOut, Submit, UpdateOut)
-from app.services import audit, push
+from app.services import audit
 from app.services.permissions import apply_preapproved
 from app.services.supabase import Supabase, eq
 
@@ -51,9 +51,8 @@ async def _move(request, sb, user, table, id, allowed, to, action, extra=None):
     return rows[0]
 
 
-async def _submit(request, bg, user, sb, table, id, body, action):
+async def _submit(request, user, sb, table, id, body, action):
     row = await _move(request, sb, user, table, id, {Status.draft}, "pending", action, {"version": eq(body.version)})
-    bg.add_task(push.notify_customer, request.app.state, user.id, UUID(row["work_order_id"]), True)
     return row
 
 
@@ -69,9 +68,9 @@ async def create_agreement(work_order_id: UUID, body: AgreementIn, user: AuthUse
 
 
 @router.post("/agreements/{id}/submit", response_model=AgreementOut)
-async def submit_agreement(id: UUID, body: Submit, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user),
+async def submit_agreement(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
                            sb: Supabase = Depends(db)):
-    return await _submit(request, bg, user, sb, "work_agreements", id, body, "agreement_submitted")
+    return await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
 
 
 @router.post("/agreements/{id}/withdraw", response_model=AgreementOut)
@@ -91,9 +90,9 @@ async def create_permission(work_order_id: UUID, body: PermissionIn, user: AuthU
 
 
 @router.post("/permissions/{id}/submit", response_model=PermissionOut)
-async def submit_permission(id: UUID, body: Submit, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user),
+async def submit_permission(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
                             sb: Supabase = Depends(db)):
-    return await _submit(request, bg, user, sb, "permissions", id, body, "permission_submitted")
+    return await _submit(request, user, sb, "permissions", id, body, "permission_submitted")
 
 
 @router.post("/permissions/{id}/revoke", response_model=PermissionOut)
@@ -125,9 +124,9 @@ async def patch_change(id: UUID, body: ChangePatch, sb: Supabase = Depends(db)):
 
 
 @router.post("/changes/{id}/submit", response_model=ChangeOut)
-async def submit_change(id: UUID, body: Submit, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user),
+async def submit_change(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
                         sb: Supabase = Depends(db)):
-    return await _submit(request, bg, user, sb, "change_requests", id, body, "change_submitted")
+    return await _submit(request, user, sb, "change_requests", id, body, "change_submitted")
 
 
 @router.post("/changes/{id}/cancel", response_model=ChangeOut)

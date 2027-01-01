@@ -222,10 +222,10 @@ def test_cancelling_the_customers_link_needs_a_press(app, fake):
     w = job(app, customer(app))
     pending_estimate(app, w)
     token = ptok(link(app, w))
-    t, card = proposed(app, w, "cancel_link", "תבטל את הקישור ששלחתי")
+    t, card = proposed(app, w, "stop_links", "תבטל את הקישור ששלחתי")
     assert card["sensitive"] and card["ready"] and "יפסיקו לעבוד" in str(card["lines"]), card
     for said in ("נכון", "כן תבטל", "מאשר"):
-        script(app).add([call("propose_cancel_link", work_order_id=w["id"])])
+        script(app).add([call("propose_stop_links", work_order_id=w["id"])])
         t.send(said)
     assert app.get(f"{API}/portal", headers=token).status_code == 200
     assert t.press().status_code == 200

@@ -29,7 +29,7 @@
 | POST | `/changes/{id}/cancel` | טיוטה או ממתין ← `cancelled`, מותנה בסטטוס ובגרסה (409 `invalid_state` / `status_changed`) |
 | POST | `/changes/{id}/apply-permission` | `{permission_id, version, scope_confirmed: true}` ← `{applied}` |
 | POST | `/{agreements,permissions,changes}/{id}/submit` | `{version}`: טיוטה ← ממתין, מותנה בסטטוס ובגרסה, אחרת 409 |
-| POST / DELETE | `/work-orders/{id}/portal-link` | יצירה ← `{url, expires_at}` (הטוקן מוחזר פעם אחת, קישור קודם מבוטל, רק לעבודה שאינה טיוטה), ביטול ← `{revoked}` |
+| POST / DELETE | `/work-orders/{id}/portal-link` | יצירה ← `{url, expires_at}` (הטוקן מוחזר פעם אחת, קישורים קודמים ממשיכים לעבוד, רק לעבודה שאינה טיוטה; כאן בלבד נשלחת התראה לטלפון של הלקוח, אם משהו מחכה לתשובה), ביטול (כל הקישורים והעותק באפליקציית הלקוח) ← `{revoked}` |
 | POST | `/work-orders/{id}/notifications` | `{type: portal_link\|completion}` ← `{notification_id, status: "manual_copy", destination, message, url, copy_text, expires_at}`. לא נשלח כלום; הטוקן וה-URL לא נשמרים ב-`notifications`, ב-audit או בלוגים; `destination` = טלפון הלקוח. `completion` רק לעבודה שהושלמה (409 `not_completed`) |
 | POST | `/work-orders/{id}/complete` | סימון ידני, בעל מקצוע בלבד, מותנה בסטטוס. מותר מ-`open`, `awaiting_action`, `in_progress`. 409: `awaiting_customer_approval`, `pending_requests` (הסכם, הרשאה או שינוי ממתינים), `invalid_transition`, `status_changed`. `PATCH` עם `completed` נדחה (`invalid_transition`) |
 | POST | `/work-orders/{id}/completion-summary` | `{text, ai_task_id?}` שבעל המקצוע אישר, רק לעבודה שהושלמה (409 `not_completed`). נוצר אירוע `completion_summary` (`professional_confirmed`, גלוי ללקוח); `ai_task_id` חייב להיות משימה שלו, `completed`, מסוג `completion_summary` של אותה עבודה (422), ומסומן `confirmed`. לא נשלח כלום |

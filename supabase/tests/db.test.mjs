@@ -1104,7 +1104,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', 'drop_customer_push', 'phone_revokes_links', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1514,7 +1514,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 29) // voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
+  assert.equal(defs.length, 31) // customer app: drop_customer_push, phone_revokes_links; voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2557,9 +2557,29 @@ test('customer app: token kind defaults to link; only the service role reads tok
     await denied(as(role, uid, `insert into customer_push_subscriptions (token_id, endpoint, p256dh, auth) values ($1,$2,$3,$4)`, [app.id, ep, p256dh, auth]), /permission denied/)
     await denied(as(role, uid, `select kind from portal_tokens`), /permission denied/)
   }
+  // turned off, or dead at the push service: the row goes
+  const left = async () => (await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length
+  assert.equal(await left(), 0)
+  // a revoked token takes its subscription with it (revoke, "remove from this phone", anonymise)
+  await add(ep)
+  await svc(`update portal_tokens set revoked_at = now() where id = $1`, [app.id])
+  assert.equal(await left(), 0)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  // a new phone number revokes the job's links in the same write; another change does not
+  await add(ep)
+  await pro(A, `update customers set address = 'ד' where id = $1`, [c])
+  assert.equal(await left(), 1)
+  await pro(A, `update customers set phone = '050-8' where id = $1`, [c])
+  assert.equal(await left(), 0)
+  assert.equal((await svc(`select * from portal_tokens where work_order_id = $1 and revoked_at is null`, [wo])).length, 0)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  await add(ep)
   // anonymising ends app tokens like links
   await svc(`select anonymise_customer($1,$2)`, [A, c])
+  assert.equal(await left(), 0)
   assert.ok((await svc(`select revoked_at from portal_tokens where id = $1`, [app.id]))[0].revoked_at)
+  await db.query(`update portal_tokens set revoked_at = null where id = $1`, [app.id])
+  await add(ep)
   await db.query(`delete from portal_tokens where id = $1`, [app.id]) // only the database owner can delete: the subscription goes with it
   assert.equal((await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length, 0)
 })

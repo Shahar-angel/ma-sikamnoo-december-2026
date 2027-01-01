@@ -11,7 +11,7 @@ from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import ResponseIn
 from app.schemas.portal import AnswerIn, DecisionIn, EmailIn, FeedbackIn
-from app.services import portal
+from app.services import portal, push
 from app.services.supabase import Supabase
 
 def attach_after(request: Request, bg: BackgroundTasks) -> None:
@@ -22,11 +22,15 @@ router = APIRouter(tags=["portal"], dependencies=[Depends(attach_after)])
 
 
 @router.post("/work-orders/{work_order_id}/portal-link", status_code=201)
-async def create_link(work_order_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+async def create_link(work_order_id: UUID, request: Request, bg: BackgroundTasks, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     wo = await get_work_order(sb, work_order_id)  # ownership, with the user's JWT, before any service-role call
     if wo["status"] == WorkOrderStatus.draft:
         raise AppError(409, "work_order_draft", "אי אפשר לשלוח קישור לעבודה שטרם נפתחה")
     out = await portal.create_link(request.app.state.sb, request.app.state.settings, user.id, work_order_id)
+    # the one place the customer's phone is told of something new: every send press makes a link; saving or "נכון" alone does not
+    waiting = await portal.request_for_owner(sb, user.id, work_order_id)
+    if waiting["parts"] and not waiting["expired"]:
+        bg.add_task(push.notify_customer, request.app.state, user.id, work_order_id, True)
     return {"url": out["url"], "expires_at": out["expires_at"]}  # the only time the token is shown
 
 

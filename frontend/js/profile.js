@@ -127,13 +127,22 @@ function fill(p) {
   if (replaced.length) announce(`הפרטים עודכנו. מה שהוקלד כאן ולא נשמר הוחלף: ${replaced.join(", ")}`);
 }
 
+// the server's list of what the profile still lacks (services/missing.py): at most two, each goes to its field
+function gaps(list) {
+  const at = { full_name: "full_name", business_name: "business_name", owner_phone: "phone", owner_email: "owner_email" };
+  $("#gaps").replaceChildren(...(list.length ? [el("div", { class: "gaps", role: "group", "aria-labelledby": "gaps-h" }, el("h2", { id: "gaps-h" }, "חסר להמשך"),
+    ...list.slice(0, 2).map((i) => { const b = el("button", { type: "button", class: "btn secondary" }, i.label); b.addEventListener("click", () => $("#" + at[i["key"]]).focus()); return b; }))] : []));
+}
+
 async function load() {
   const box = $("#content"), hadFocus = box.contains(document.activeElement); // a retry button was just pressed
   clearAnnounce();
   form.hidden = true;
   box.replaceChildren(stateBox("loading", "טוענים…"));
   try {
-    fill(await api("/profile"));
+    const p = await api("/profile");
+    fill(p);
+    gaps(p.missing || []);
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }

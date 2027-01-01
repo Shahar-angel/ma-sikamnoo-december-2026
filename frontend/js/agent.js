@@ -281,11 +281,16 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {},
     mic.replaceChildren(micIcon());
     slot.replaceChildren(el("div", { class: "vc-row" }, mic, el("p", { class: "vc-eg", id: "mic-hint" }, "אפשר לומר: ", examples[0]), typing));
   };
+  // the place of the guide's written line (agentbar.js fills it), right under the microphone; room is kept until it arrives, so nothing jumps
+  const guide = el("div", { "data-agent-guide": "", class: agent && window.MS_CONFIG.live ? "vc-slot vc-wait" : "vc-slot" });
+  new MutationObserver((_, seen) => { guide.classList.remove("vc-wait"); seen.disconnect(); }).observe(guide, { childList: true });
+  slot.after(guide);
   const draw = !big ? drawSlim : agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {
     hide(true);
+    guide.classList.add("vc-away");
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
-    back.addEventListener("click", () => { draw(); hide(false); ($("#mic") || $("#typing")).focus(); });
+    back.addEventListener("click", () => { draw(); hide(false); guide.classList.remove("vc-away"); ($("#mic") || $("#typing")).focus(); });
     talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
   mic.addEventListener("click", agent ? () => agent(open("mic")) : open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));
