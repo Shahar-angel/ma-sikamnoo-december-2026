@@ -121,7 +121,7 @@ def addition(jobkey, net):
 
 
 def ask_perm(jobkey, amount, *scope):
-    return [new("permissions", work_order_id=ref(jobkey), status="pending", maximum_amount=money(amount), permitted_scope=has(*scope)), message("link", jobkey)]
+    return [new("permissions", work_order_id=ref(jobkey), status="pending", maximum_amount=money(amount), permitted_scope=has(*scope)), message("permission", jobkey)]
 
 
 def reminders(visitkey, day_before, hours_before):
@@ -165,10 +165,14 @@ class Mission:
     first: tuple = ()  # regexes the FIRST answer must contain
     ask_first: bool = False  # the first answer asks, and shows no card that is ready to approve
     answer: str = ""  # the offline model's answer to a question
+    together: bool = False  # everything said is proposed in one answer, one card at a time
+    then: str = ""  # and to the second line, when the server asked "which one" instead
     persona: str = ""
     new_user: bool = False  # no profile and nothing else yet
     clock: str = NOW
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
+    opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
+    once: tuple = ()  # a question matching this is asked in one reply at most
 
 
 MISSIONS: list[Mission] = []
@@ -686,6 +690,6 @@ M("read-5", "phone", "home", "לשאול מה הטלפון של גיא סלע.",
 M("read-6", "unknown customer", "home", "לשאול מתי אתה אצל רמי דהן (לא קיים).", "",
   "מתי אני אצל רמי דהן? | אין כזה לקוח?", say=(r"לא מצא|אין|לא קיים",), answer="לא מצאתי לקוח בשם רמי דהן.", tags=(168,))
 M("read-7", "first name shared", "home", "לשאול מתי אתה אצל דנה (הכוונה לדנה לוי).", "",
-  "מתי אני אצל דנה? | לוי", say=(r"איזו|למי|לוי|כהן", r"09:00|בתשע|9:00"), answer="איזו דנה, כהן או לוי? אצל דנה לוי ביום שלישי בשעה 09:00.", about=("dk", "dl"), tags=(2,))
+  "מתי אני אצל דנה? | לוי", say=(r"איזו|למי|לוי|כהן", r"09:00|בתשע|9:00"), answer="איזו דנה, כהן או לוי?", then="אצל דנה לוי ביום שלישי בשעה 09:00.", about=("dk", "dl"), tags=(2,))
 M("read-8", "cancelled visit", "job:drain", "לשאול אם יש ביקור אצל גיא סלע.", "",
   "יש לי ביקור אצל גיא סלע?", say=(r"אין|בוטל|לא",), answer="אין ביקור קרוב, הביקור בוטל.", about=("gs",))

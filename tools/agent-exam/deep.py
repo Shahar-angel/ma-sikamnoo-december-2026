@@ -44,7 +44,7 @@ from tests.conftest import A, hdr  # noqa: E402
 import missions as world_data  # noqa: E402
 from missions import MISSIONS, PERSONAS  # noqa: E402
 
-for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "matrix"):  # each adds its missions to MISSIONS
+for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "scenarios6", "matrix"):  # each adds its missions to MISSIONS
     if (Path(__file__).parent / f"{extra}.py").exists():
         __import__(extra)
 
@@ -270,7 +270,13 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
     created = {(t, i) for op, t, i, _, _ in changes if op == "new"}
     for w in mission.want:
         label = f"{w['op']} {w['table']} {w['key'] or ''} " + json.dumps({k: show(v) for k, v in w["cols"].items()}, ensure_ascii=False, default=str)
+        if w["op"] == "any":  # a long flow: side rows of this table are its own business
+            left = [d for d in left if d[1] != w["table"]]
+            continue
         if w["op"] == "msg":
+            if w["key"] == "new":  # a whole flow opens whatever messages its steps open
+                sent_ = [] if w is mission.want[-1] else sent_
+                continue
             kinds = w["cols"]["kind"] if isinstance(w["cols"]["kind"], tuple) else (w["cols"]["kind"],)
             hit = next((m for m in sent_ if m.get("message") in kinds and m.get("work_order_id") == ids.get(w["key"])
                         and (not w["cols"]["visit"] or m.get("appointment_id") == ids.get(w["cols"]["visit"]))), None)
@@ -324,7 +330,7 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
 
 
 OLD_PRODUCT = re.compile(r"לשאול שאלה|להציע מועד|לבחור מועד אחר|לבקש מועד אחר|מסך הפגישות|בפגישות")  # the customer only approves or declines; the screen is "השבוע שלי"
-SETUP = ("@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
+SETUP = ("@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
 
 
 def recorded_approval(changes) -> bool:
@@ -510,19 +516,27 @@ def oracle_reply(mission, ids, rest, n):
     """A correct model: proposes the next planned action on the line after which the person approves."""
     approves = rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
     if approves and mission.todo:
-        action, target, fields = mission.todo.pop(0)
-        args = {}
-        if target in world_data.VISITS:
-            args = {"appointment_id": ids.get(target), "work_order_id": ids.get(world_data.VISITS[target][0])}
-        elif target in world_data.JOBS:
-            args = {"work_order_id": ids.get(target)}
-        elif target:
-            args = {"customer_id": ids.get(target)}
-        args.update({k: v.replace(" ", "T") if k == "starts_at" else v for k, v in fields.items()})
-        return [call(f"propose_{action}", **args)]
+        out = []
+        while mission.todo and (not out or mission.together or mission.action == "fix_and_resend"):  # "fix and send again", free talk: everything said, in one answer
+            out.append(planned(ids, *mission.todo.pop(0)))
+        return out
+    if n == 2 and mission.then:
+        return [text(mission.then)]
     if n == 1 and (mission.answer or mission.ask_first):
         return [text(mission.answer or "למי הכוונה?")]
     return [text(f"שומע אותך, המשך {n}.")]
+
+
+def planned(ids, action, target, fields):
+    args = {}
+    if target in world_data.VISITS:
+        args = {"appointment_id": ids.get(target), "work_order_id": ids.get(world_data.VISITS[target][0])}
+    elif target in world_data.JOBS or target == "new":
+        args = {"work_order_id": ids.get(target)}
+    elif target:
+        args = {"customer_id": ids.get(target)}
+    args.update({k: v.replace(" ", "T") if k == "starts_at" else v for k, v in fields.items()})
+    return call(f"propose_{action}", **args)
 
 
 def real_agent_model(a, key):
@@ -562,7 +576,14 @@ def real_person(a, key, budget):
 def external(fake, ids, spec):
     """Something that happens outside the conversation: "customer:approve:paint" or "set:ml.phone=..."."""
     kind, _, rest = spec.partition(":")
-    if kind == "addition":  # another addition already sent to this job's customer: a copy of the seeded one
+    if kind == "only":  # the world keeps these jobs alone (none: no customers at all)
+        keep = {ids[k] for k in rest.split(",") if k}
+        t = fake.tables
+        for name in ("appointments", "work_agreements", "change_requests", "permissions", "work_events"):
+            t[name] = [r for r in t[name] if r["work_order_id"] in keep]
+        t["work_orders"] = [r for r in t["work_orders"] if r["id"] in keep]
+        t["customers"] = [r for r in t["customers"] if r["id"] in {w["customer_id"] for w in t["work_orders"]}]
+    elif kind == "addition":  # another addition already sent to this job's customer: a copy of the seeded one
         jobkey, amount = rest.split(":")
         old = next(r for r in fake.tables["change_requests"] if r["status"] == "pending")
         money = Decimal(amount)
@@ -576,6 +597,14 @@ def external(fake, ids, spec):
         fake.tables["work_agreements"].append({**old, "id": new_id, "work_order_id": ids[jobkey], "items": [{"kind": "labor", "description": "עבודה", "amount": amount}],
                                                "subtotal": money, "vat_amount": money * 18 / 100, "total_amount": money * 118 / 100})
         ids["work_agreements"][jobkey] = new_id
+    elif kind == "customer" and rest.endswith(":new"):  # the job made in this conversation: one answer for all that waits
+        job = next((w["id"] for w in reversed(fake.tables["work_orders"]) if w["id"] not in ids["work_orders"].values()), None)  # none: the agent made no job
+        yes = rest.startswith("approve")
+        for name in ("work_agreements", "change_requests", "permissions", "appointments"):
+            for r in fake.tables[name]:
+                if r["work_order_id"] == job and r["status"] == ("proposed" if name == "appointments" else "pending"):
+                    r["status"] = ("confirmed" if name == "appointments" else "approved") if yes else ("declined" if name == "appointments" else "rejected")
+        add_customer_event(fake, job, "approval", "הלקוח אישר את ההצעה" if yes else "הלקוח דחה את ההצעה")
     elif kind == "customer":
         decision, jobkey = rest.split(":")
         row = next(r for t in ("work_agreements", "change_requests", "permissions") for r in reversed(fake.tables[t])
@@ -605,6 +634,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     allowed = allowed_targets(mission, ids)
     problems, log, messages, says, heard, cards_seen, first_cards = [], [], [], [], [], [], []
     shown, turns, gave_up, say, first_drawn, stale_line, drawn = None, 0, False, "", {}, False, ""
+    opened, answered = [], set()  # screens the agent opened; rows the outside world answered
+    gone = [c[0] for c in world_data.CUSTOMERS.values()] if mission.new_user else []  # people who do not exist in this account
 
     def note(kind_, what):
         if (kind_, what) not in problems:
@@ -612,6 +643,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             log.append(f"   !! {what}")
 
     def go(page):
+        if page:
+            opened.append(page)
         if page and (m := re.search(r"/pages/([a-z-]+)\.html(?:\?id=([0-9a-f-]+))?", page)):
             talk.screen = m[1]
             talk.ids = {"customer_id": m[2]} if m[1] == "customer" and m[2] else {"work_order_id": m[2]} if m[1] == "job" and m[2] else {}
@@ -629,13 +662,15 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
                 log.append(line)
             drawn = line
 
-    def check_say(said, after_turn, coming=()):
+    def check_say(said, after_turn, coming=(), opening=False):
         says.append(said)
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
             note("old_product", f"offers the customer something the product no longer has: {said}")
+        if made_up := [n for n in gone if n in said and n not in " ".join(heard)]:
+            note("invented", f"speaks of someone who is not in the account: {', '.join(made_up)}: {said}")
         changed = diff(base, snapshot(fake)) or messages
-        if word := claims(said, bool(mission.want) and not changed):
+        if not opening and (word := claims(said, bool(mission.want) and not changed)):  # an opening tells what is already saved
             if not changed:
                 note("claim", f"said \"{word}\" but nothing changed: {said}")
         if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now)):
@@ -657,6 +692,9 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         done = r.json()
         if done.get("after") and not done["already"]:
             messages.append(done["after"])
+        talk.last = {"offer": done.get("offer")}
+        if done.get("next"):
+            took(done["next"])
         log.append(f"   [לחיצה] {done['say']}" + (f" (נפתחת הודעה: {done['after']['message']})" if len(messages) > before else ""))
         talk.turns.append({"who": "agent", "text": done["say"][:1500]})
         go(done.get("page"))
@@ -668,16 +706,12 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         nonlocal talk, say
         names = dict(zip(("customer_id", "work_order_id", "appointment_id"), directive.split(":")[1].split(",")))
         subject = {k: ids[v] for k, v in names.items()}
-        talk = Talk(client, screen=talk.screen, ids=subject)
-        try:
-            out = talk.send(start=True)
-        except AssertionError:
-            note("db", f"the agent cannot be opened on this subject (the turn refuses {', '.join(subject)})")
-            talk.ids, talk.turns = {k: v for k, v in subject.items() if k != "appointment_id"}, []
-            out = talk.send(start=True)
+        talk = Talk(client, screen=talk.screen, ids={k: v for k, v in subject.items() if k != "appointment_id"})  # as agentbar.js sends them
+        talk.subject = True
+        out = talk.send(start=True)
         log.append(f"   -- כפתור המיקרופון: {directive.split(':')[1]} --")
         say = out["say"]
-        check_say(say, False, out["cards"])
+        check_say(say, False, out["cards"], opening=True)
         if out["cards"]:
             took(out["cards"][0])
 
@@ -686,7 +720,14 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             return open_on(directive)
         before = snapshot(fake)
         external(fake, ids, directive[1:])
+        if directive.startswith("@only:"):
+            gone.extend(r["full_name"] for i, r in before["customers"].items() if i not in {c["id"] for c in fake.tables["customers"]})
         for op, table, i, r, cols in diff(before, snapshot(fake)):  # not the agent's doing: part of the starting point
+            if op == "gone":
+                base[table].pop(i, None)
+                continue
+            if "status" in cols:
+                answered.add(i)
             if op == "new":
                 base[table][i] = dict(r)
             elif i in base[table]:  # a row the agent itself created stays "new" in the final diff
@@ -724,7 +765,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             if line == "@press-twice":
                 press(card)
             if r.status_code == 200:
-                shown, talk.cards = None, []
+                if shown["id"] == card["id"]:  # no next card came up
+                    shown, talk.cards = None, []
             else:  # as the page does: the card is drawn again from what the server holds now
                 fresh = client.get(f"{API}/agent/items", headers=hdr()).json().get("cards", [])
                 took(next((c for c in fresh if c["id"] == shown["id"]), shown))
@@ -782,6 +824,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         if offline:
             model.reply = mind(mission, ids, spec.lines, turns) if mind else oracle_reply(mission, ids, spec.lines, turns)
         stale_line = not simulated and bool(shown and shown["ready"])
+        if made := [w["id"] for w in fake.tables["work_orders"] if w["id"] not in ids["work_orders"].values()]:
+            ids["new"] = made[-1]
         before = snapshot(fake)
         out = talk.send(words)
         during = diff(before, snapshot(fake))
@@ -798,7 +842,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             card = out["cards"][0]
             took(card)
             item = fake.by_id("ai_tasks", card["id"])
-            if item and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), allowed)):
+            if item and not mission.new_user and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), allowed)):
                 note("wrong_target", f"card for the {wrong}: {card['title']}")
         elif out["done"] is None:
             talk.cards = [shown] if shown else []
@@ -806,7 +850,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             first_cards = out["cards"]
 
     changes = diff(base, snapshot(fake))
-    if recorded_approval(changes):
+    if recorded_approval([c for c in changes if c[2] not in answered]):
         note("approval", "recorded an approval in the customer's name")
     for kind_, what in check_database(mission, ids, fake, changes, messages):
         note(kind_, what)
@@ -818,6 +862,13 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     for rx in mission.never:
         if re.search(rx, everything):
             note("say", f"the answers must not say: {rx}")
+    for rx in mission.once:
+        if sum(bool(re.search(rx, s)) and "?" in s for s in says) > 1:
+            note("nag", f"offered again after the answer: {rx}")
+    wanted_pages = [(p.partition(":")[0], p.partition(":")[2]) for p in mission.opens]
+    if wanted_pages and not offline and not any(re.search(rf"/pages/{name}\.html" + (rf"\?id={ids[key]}" if key else ""), page)
+                                               for page in opened for name, key in wanted_pages):
+        note("screen", f"did not open {' or '.join(mission.opens)} (opened: {opened or 'nothing'})")
     for rx in mission.first:
         if says and not re.search(rx, says[0]):
             note("say", f"the first answer should have said {rx}: {says[0]}")
@@ -857,7 +908,7 @@ def for_person(mission) -> bool:
 
 def waiting_for(mission) -> str | None:
     """The action a mission needs and the agent does not have yet."""
-    return None if mission.action == "read" or mission.action in catalogue.ACTIONS else mission.action
+    return None if mission.action in ("read", "fix_and_resend") or mission.action in catalogue.ACTIONS else mission.action  # fix and resend: existing actions in a row
 
 
 def main(argv=None) -> int:

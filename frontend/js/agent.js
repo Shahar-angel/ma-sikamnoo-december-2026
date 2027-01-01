@@ -281,9 +281,9 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {},
     mic.replaceChildren(micIcon());
     slot.replaceChildren(el("div", { class: "vc-row" }, mic, el("p", { class: "vc-eg", id: "mic-hint" }, "אפשר לומר: ", examples[0]), typing));
   };
-  // the guidance line under the microphone: this file only keeps its place (two lines and a 44px button, so nothing jumps when it arrives); the guide writes it or hides it
-  const guide = el("div", { class: "vc-guide", id: "agent-guide" }, el("p", { id: "agent-guide-text", "aria-live": "polite" }),
-    el("div", { class: "vc-guide-act" }, el("button", { type: "button", class: "btn primary", id: "agent-guide-do", hidden: true }), el("button", { type: "button", class: "link", id: "agent-guide-later", hidden: true }, "לא עכשיו")));
+  // the place of the guide's written line (agentbar.js fills it), right under the microphone; room is kept until it arrives, so nothing jumps
+  const guide = el("div", { "data-agent-guide": "", class: agent && window.MS_CONFIG.live ? "vc-slot vc-wait" : "vc-slot" });
+  new MutationObserver((_, seen) => { guide.classList.remove("vc-wait"); seen.disconnect(); }).observe(guide, { childList: true });
   slot.after(guide);
   const draw = !big ? drawSlim : agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {

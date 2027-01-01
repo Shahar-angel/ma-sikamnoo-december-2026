@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { announce, clearAnnounce, el, put } from "./dom.js";
 import { itemsEditor } from "./itemsedit.js";
-import { LABEL, msgAddition, msgCompletion, msgEstimate, msgReschedule, msgVisit } from "./messages.js";
+import { LABEL, msgAddition, msgAgain, msgCompletion, msgEstimate, msgPermission, msgReschedule, msgVisit } from "./messages.js";
 import { sendWa, waLinkNode } from "./visit.js";
 import { bdi, newWindow } from "./ui.js";
 
@@ -61,7 +61,8 @@ export function cardNode(card, hooks, before = null) {
       card.missing.length ? el("p", { class: "warn-text", "data-missing": "" }, `חסר: ${card.missing[0].question}`) : null,
       card.sensitive && card.ready ? el("p", { class: "mut" }, "מאשרים רק בלחיצה.") : null, problem, el("div", { class: "row" }, yes, fix), drop);
     yes.addEventListener("click", () => run(yes, async () => {
-      const done = await api("/agent/approve", { method: "POST", body: { id: card.id, rev: card.rev } });
+      let skipped = []; try { skipped = JSON.parse(localStorage.getItem("ms.skip") || "[]"); } catch { /* nothing put off */ }
+      const done = await api("/agent/approve", { method: "POST", body: { id: card.id, rev: card.rev, skipped } });
       await hooks.saved(done, node, card);
     }));
     fix.addEventListener("click", () => edit());
@@ -106,7 +107,9 @@ export function messageBox(after) {
         completion: async () => msgCompletion({ bill: await api(`/work-orders/${id}/bill`), title: w.title })(),
         estimate: async () => msgEstimate((await list("agreements")).find((a) => a.status === "pending"))(),
         change: async () => { const ch = (await list("changes")).find((c) => c.status === "pending"); return msgAddition({ ...ch, gross: ch.additional_amount, grand_total: (await api(`/work-orders/${id}/bill`)).grand_total })(); },
-        reschedule: async () => { const a = (await list("appointments")).filter((x) => x.status === "proposed").at(-1); return msgReschedule({ kind: a.kind, oldAt: after.old, newAt: a.starts_at, address })(); },
+        reschedule: async () => { const a = (await list("appointments")).filter((x) => x.status === "proposed").at(-1); return msgReschedule({ ...a, oldAt: after.old, newAt: a.starts_at, address })(); }, // with the visit's price
+        permission: async () => msgPermission((await list("permissions")).find((p) => p.status === "pending"))(),
+        again: msgAgain, // everything that waits: sendWa writes it from the server
         visit: async () => { const a = (await list("appointments")).find((x) => x.id === after.appointment_id); return msgVisit({ kind: a.kind, starts_at: a.starts_at, address, fee_total: a.fee_total, add_vat: a.add_vat })(); },
         link: async () => ({ body: "כל הפרטים בקישור.", label: LABEL.view }),
       }[after.message];

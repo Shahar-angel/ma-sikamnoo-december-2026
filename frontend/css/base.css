@@ -678,6 +678,9 @@ html:has(body.has-bar){scroll-padding-bottom:calc(var(--bar-h,84px) + 16px)}
 .agent-start{flex:1;max-width:340px}
 .agent-state{font-weight:800;color:var(--pri);text-align:center}
 .agent-state[data-state=muted]{color:var(--mut)}
+.agent-guide{border:1px solid var(--hair);border-radius:12px;background:var(--sf);padding:var(--s2) var(--s3);margin-block-end:var(--s3)}
+.agent-guide .row{align-items:center;gap:var(--s3)}
+.agent-guide .btn,.agent-guide .link{min-height:44px}
 .agent-said{text-align:center;line-height:1.5;max-height:3em;overflow:hidden}
 /* a phone keyboard: the bar gets out of the way of the field being typed in (only when no conversation is on) */
 body:has(textarea:focus,input:not([type=radio]):not([type=checkbox]):focus) .agent-bar.idle{display:none}
@@ -791,17 +794,8 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 .vc-row .mic-agent{inline-size:48px;block-size:48px}
 .vc-row .mic-agent svg{fill:currentColor;stroke:none}
 body:has(.vc-row) .agent-bar.idle:has(#agent-problem[hidden]){display:none}
-/* empty it takes no room; the guide adds .vc-wait before it asks the server, so the line arrives into its place */
-.vc-guide{display:flex;flex-direction:column;gap:4px}
-.vc-guide.vc-wait,.vc-guide:has(>p:not(:empty)){min-block-size:96px;margin-block:0 12px;padding:6px 10px}
-.vc-guide:not(.vc-wait):has(>p:empty)>.vc-guide-act{display:none}
-.vc-guide[hidden],.vc-guide.vc-away{display:none}
-.vc-guide p{margin:0;font-size:15px;line-height:1.3}
-.vc-guide.vc-wait p{min-block-size:2.6em}
-.vc-guide-act{display:flex;align-items:center;gap:12px;min-block-size:44px}
-.vc-guide-act .btn{inline-size:auto;min-block-size:44px;padding-block:4px}
-.vc-guide-act .btn[hidden],.vc-guide-act .link[hidden]{display:none}
-.vc-guide-act .link{min-height:44px}
+.vc-slot.vc-wait{min-block-size:96px}
+.vc-slot.vc-away{display:none}
 /* the customer's answer: two buttons of one size, clearly apart */
 .portal-ask .answer{display:flex;flex-direction:column;gap:16px;margin-top:8px}
 .portal-ask .answer .btn{min-height:56px}

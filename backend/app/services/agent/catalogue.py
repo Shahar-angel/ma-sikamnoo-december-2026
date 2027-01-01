@@ -284,7 +284,7 @@ async def _open_job(c, f):
     steps.append(lambda r: ("POST", "/work-orders", {"customer_id": cid(r), "title": f.get("title"), **{k: f[k] for k in ("description", "address") if f.get(k)}}))
     steps.append(lambda r: ("PATCH", f"/work-orders/{r[n]['id']}", {"status": "open"}))
     if f.get("starts_at"):
-        kind = f.get("visit_kind") or ("diagnosis" if (c.profile or {}).get("diagnosis_enabled") and not f.get("items") else "work")
+        kind = f.get("visit_kind") or ("diagnosis" if (c.profile or {}).get("diagnosis_enabled") is not False and not f.get("items") else "work")
         fee = {"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {}
         steps.append(lambda r: ("POST", f"/work-orders/{r[n]['id']}/appointments", {"kind": kind, "starts_at": f["starts_at"], **fee}))
     if f.get("items"):
@@ -366,7 +366,7 @@ async def _schedule(c, f):
     wo, cust = await job(c, f)
     if not wo:
         return _not_found("קביעת ביקור", "work_order_id")
-    kind = f.get("visit_kind") or ("diagnosis" if (c.profile or {}).get("diagnosis_enabled") and wo["status"] == "open" and not await records(c, wo["id"], "agreements") else "work")
+    kind = f.get("visit_kind") or ("diagnosis" if (c.profile or {}).get("diagnosis_enabled") is not False and wo["status"] == "open" and not await records(c, wo["id"], "agreements") else "work")
     body = {"kind": kind, "starts_at": f.get("starts_at"), **{k: f[k] for k in ("duration_minutes", "note") if f.get(k)},
             **({"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {})}
     return Plan(f"{KIND_HE[kind]} אצל {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/appointments", body)], _need(f, ("starts_at",)),
@@ -432,6 +432,11 @@ async def _note(c, f):
         return _not_found("הערה בתיק", "work_order_id")
     show = bool(f.get("show_customer"))
     body = {"description": f.get("text"), "source_type": "original", **({"event_type": "work_progress"} if show else {"event_type": "system", "visibility": "internal"})}
+    seen = [a for a in await records(c, wo["id"], "appointments") if a["kind"] == "diagnosis" and a["status"] == "confirmed" and datetime.fromisoformat(a["starts_at"]) <= c.now]
+    if seen:
+        last = max(seen, key=lambda a: a["starts_at"])["id"]
+        if not any(e.get("source_reference") == f"visit_note:{last}" for e in await records(c, wo["id"], "events")):
+            body["source_reference"] = f"visit_note:{last}"
     return Plan(f"הערה בתיק של {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/events", body)], _need(f, ("text",)), _u("job", id=wo["id"]), sensitive=show)
 
 
@@ -459,7 +464,8 @@ async def _latest(c, wo_id, table, statuses, record_id=None):
     return max(rows, key=lambda r: r["created_at"]) if rows else None
 
 
-@action("send_estimate", "sensitive", "Send the ready estimate to the customer for approval.", targets=("work_order_id",))
+@action("send_estimate", "sensitive", "Send the ready estimate to the customer for approval. To fix it and send again in one step pass all its lines with the new amounts.",
+        targets=("work_order_id",), fields=("items", "add_vat"))
 async def _send_estimate(c, f):
     wo, cust = await job(c, f)
     if not wo:
@@ -468,6 +474,11 @@ async def _send_estimate(c, f):
     if not a:
         return Plan(f"שליחת הצעה ל{cust['full_name']}", missing=[("items", "עוד אין הצעת מחיר. מה הפריטים והמחירים?")], sensitive=True)
     steps = []
+    if f.get("items"):  # fixed and sent again: one card, one press
+        body = {"items": f["items"], "add_vat": f.get("add_vat", a["add_vat"]), "is_estimate": True, "terms": "הצעת מחיר", **({"overrun_cap": a["overrun_cap"]} if a.get("overrun_cap") else {})}
+        steps = [("POST", f"/work-orders/{wo['id']}/agreements", body), lambda r: ("POST", f"/agreements/{r[0]['id']}/submit", {"version": r[0]["version"]})]
+        return Plan(f"שליחת הצעת המחיר המתוקנת ל{cust['full_name']}", steps, _priced(f, True), _u("job", id=wo["id"]), {"message": "estimate", "work_order_id": wo["id"]},
+                    True, "אישור ושליחה", [("ההצעה הקודמת", f"₪{a['total_amount']}", True)], resume=True)
     if a["status"] == "rejected":
         body = {"items": a["items"], "add_vat": a["add_vat"], "is_estimate": True, "terms": "הצעת מחיר", **({"overrun_cap": a["overrun_cap"]} if a.get("overrun_cap") else {})}
         steps = [("POST", f"/work-orders/{wo['id']}/agreements", body), lambda r: ("POST", f"/agreements/{r[0]['id']}/submit", {"version": r[0]["version"]})]
@@ -499,6 +510,42 @@ async def _add_change(c, f):
     return Plan(f"תוספת לעבודה של {cust['full_name']}", steps, _priced(f, True), _u("job", id=wo["id"]), {"message": "change", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
 
 
+@action("update_change", "sensitive", "Change an addition that was sent and not answered yet (or saved and not sent): its lines, amounts or description. It is sent again for approval.",
+        targets=("work_order_id", "record_id"), fields=("description", "items", "add_vat"))
+async def _update_change(c, f):
+    wo, cust = await job(c, f)
+    live = [r for r in await records(c, wo["id"], "changes") if r["status"] in ("draft", "pending") and f.get("record_id") in (None, r["id"])] if wo else []
+    if len(live) != 1:
+        return _none_there("עדכון תוספת", wo, "יש כמה תוספות פתוחות, בחרו אחת במסך העבודה," if live else "אין תוספת פתוחה.")
+    ch = live[0]
+    old = ch.get("items") or []
+    was = {i["description"]: i.get("amount") for i in old}
+    items = [{**i, "amount": i["amount"] if i.get("amount") is not None else was.get(i["description"])} for i in f.get("items") or old]
+    auto = lambda rows: ", ".join(i["description"] for i in rows)
+    body = {"description": f.get("description") or (auto(items) if items and ch["description"] == auto(old) else ch["description"]),
+            **({"items": items, "add_vat": f.get("add_vat", ch.get("add_vat"))} if items else {})}
+    missing = _priced({"items": items}, True) if f.get("items") else []
+    same = lambda rows: [(i["description"], Decimal(str(i.get("amount") or 0))) for i in rows]
+    if not missing and body["description"] == ch["description"] and same(items) == same(old) and body.get("add_vat", ch.get("add_vat")) == ch.get("add_vat"):
+        missing = [("items", "מה לשנות בתוספת? אמרו את הסכום החדש.")]  # also an amount that was not understood: never resend the old one as new
+    steps = [("PATCH", f"/changes/{ch['id']}", body), lambda r: ("POST", f"/changes/{ch['id']}/submit", {"version": r[0]["version"]})]
+    return Plan(f"עדכון התוספת של {cust['full_name']}", steps, missing, _u("job", id=wo["id"]), {"message": "change", "work_order_id": wo["id"]}, True, "אישור ושליחה",
+                [("התוספת עד עכשיו", f"₪{ch['additional_amount']}", True)], resume=True)
+
+
+@action("send_again", "sensitive", "Send the customer again, in one WhatsApp message, everything that waits for their answer (visit, estimate, addition, permission).", targets=("work_order_id",))
+async def _send_again(c, f):
+    wo, cust = await job(c, f)
+    req = wo and await c.api.get(f"/work-orders/{wo['id']}/request")
+    if not req or not req["parts"]:
+        return _none_there("שליחה שוב", wo, "אין משהו שמחכה לתשובת הלקוח.")
+    if req["expired"]:
+        return _none_there("שליחה שוב", wo, "המועד שנשלח כבר עבר, צריך לקבוע מועד חדש.")
+    what = {"appointment": "מועד", "agreement": "הצעת מחיר", "change_request": "תוספת", "permission": "בקשת אישור"}
+    return Plan(f"שליחה שוב ל{cust['full_name']}", page=_u("job", id=wo["id"]), after={"message": "again", "work_order_id": wo["id"]},
+                sensitive=True, button="פתיחת וואטסאפ", extra=[("מחכה לתשובה", ", ".join(what[p["type"]] for p in req["parts"]), False)])
+
+
 @action("cancel_change", "sensitive", "Cancel an addition that the customer has not answered.", targets=("work_order_id", "record_id"))
 async def _cancel_change(c, f):
     wo, cust = await job(c, f)
@@ -517,7 +564,7 @@ async def _permission(c, f):
         return _not_found("בקשת רשות", "work_order_id")
     body = {"maximum_amount": f.get("maximum_amount"), "permitted_scope": f.get("scope")}
     steps = [("POST", f"/work-orders/{wo['id']}/permissions", body), lambda r: ("POST", f"/permissions/{r[0]['id']}/submit", {"version": r[0]["version"]})]
-    return Plan(f"בקשת רשות מ{cust['full_name']}", steps, _need(f, ("maximum_amount", "scope")), _u("job", id=wo["id"]), {"message": "link", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
+    return Plan(f"בקשת רשות מ{cust['full_name']}", steps, _need(f, ("maximum_amount", "scope")), _u("job", id=wo["id"]), {"message": "permission", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
 
 
 @action("revoke_permission", "sensitive", "Cancel a permission that was asked or given.", targets=("work_order_id", "record_id"))
@@ -565,7 +612,7 @@ ROUTES = {
     "POST /appointments/{id}/reschedule": "move_visit", "POST /appointments/{id}/cancel": "cancel_visit", "PUT /appointments/{id}/reminders": "set_reminders",
     "POST /work-orders/{work_order_id}/events": "record_note", "POST /work-orders/{work_order_id}/agreements": "draft_estimate",
     "POST /agreements/{id}/submit": "send_estimate", "POST /agreements/{id}/withdraw": "withdraw_estimate", "POST /work-orders/{work_order_id}/changes": "add_change",
-    "POST /changes/{id}/submit": "add_change", "POST /changes/{id}/cancel": "cancel_change", "POST /changes/{id}/apply-permission": "apply_permission",
+    "POST /changes/{id}/submit": "add_change", "PATCH /changes/{id}": "update_change", "POST /changes/{id}/cancel": "cancel_change", "POST /changes/{id}/apply-permission": "apply_permission",
     "POST /work-orders/{work_order_id}/permissions": "ask_permission", "POST /permissions/{id}/submit": "ask_permission", "POST /permissions/{id}/revoke": "revoke_permission",
     "POST /work-orders/{work_order_id}/portal-link": "send_link", "POST /customer-news/seen": "mark_news_seen",
 }
@@ -593,7 +640,6 @@ NOT_HERE = {
     "DELETE /work-orders/{work_order_id}/portal-link": "stopping a customer's link is a security action: by hand on the job screen",
     "POST /work-orders/{work_order_id}/notifications": "the copy-by-hand link: the agent opens WhatsApp with the portal link instead",
     "POST /customer-news/{event_id}/seen": "one piece of news is marked by opening it",
-    "PATCH /changes/{id}": "an edit of a sent addition: cancel it and add a new one (both are actions)",
     "POST /portal/": "the customer's own routes, not the professional's",
     "POST /unsubscribe": "the customer's own route",
 }

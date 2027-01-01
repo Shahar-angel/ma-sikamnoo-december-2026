@@ -91,7 +91,8 @@ def test_first_entry_fills_the_profile_by_talking_and_asks_about_notifications(a
 
 def test_greeting_order_unfinished_then_todays_visit_then_help(app, fake):
     next(p for p in fake.tables["profiles"] if p["id"] == A).update(full_name="משה כהן", business_name="אינסטלציה בע\"מ")
-    assert Talk(app).send(start=True)["say"] == "שלום משה. במה לעזור?"
+    first = Talk(app).send(start=True)["say"]  # never "how can I help": what is missing, or that all is in order and one idea
+    assert first.startswith("שלום משה. ") and "במה לעזור" not in first and "?" in first, first
     w = job(app, customer(app))
     soon = (datetime.now(timezone.utc) + timedelta(minutes=30)).replace(second=0, microsecond=0)
     assert app.post(f"{API}/work-orders/{w['id']}/appointments", json={"kind": "work", "starts_at": soon.isoformat()}, headers=hdr()).status_code == 201

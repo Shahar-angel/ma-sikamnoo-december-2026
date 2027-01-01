@@ -49,12 +49,14 @@ class Talk:
 
     def __init__(self, client, who=A, screen="home", ids=None):
         self.client, self.who, self.screen, self.ids, self.turns, self.cards, self.last = client, who, screen, ids or {}, [], [], None
+        self.subject = False  # opened from the microphone beside a customer
 
     def send(self, said=None, start=False, request_id=None) -> dict:
         if said is not None:
             self.turns.append({"who": "user", "text": said})
         body = {"request_id": request_id or str(uuid.uuid4()), "transcript": self.turns[-24:], "screen": self.screen, "ids": self.ids,
-                "cards": [{"id": c["id"], "rev": c["rev"]} for c in self.cards], "start": start}
+                "cards": [{"id": c["id"], "rev": c["rev"]} for c in self.cards], "start": start,
+                "subject": self.subject, "offer": None if start else (self.last or {}).get("offer")}
         r = self.client.post(f"{API}/agent/turn", json=body, headers=hdr(self.who))
         assert r.status_code == 200, r.text
         self.last = r.json()

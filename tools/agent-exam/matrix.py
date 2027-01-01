@@ -51,4 +51,4 @@ for action, (named, unnamed, want) in WAITING.items():
         said = named if elsewhere else unnamed
         if not elsewhere and ":" not in screen:
             said += " | של משה לוי"  # the server may ask whose, before anything is cancelled
-        cell(action, screen, "waiting, named" if elsewhere else "waiting, not named", said + " | @press", want, P(action, jobkey))
+        cell(action, screen, "waiting, named" if elsewhere else "waiting, not named", said + " | @press", want, P(action, jobkey, **({"items": [{"kind": "part", "description": "מנוע לתריס", "amount": "300"}]} if action == "update_change" else {})))
