@@ -235,7 +235,7 @@ export function changeSheet({ w, cust, opener, saved, edit = null }) {
 
 // ---- a new time for a visit ----
 export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
-  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind });
+  const f = visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "rs", only: appt.kind, skip: appt.id });
   const wa = waOption({ phone: cust.phone, hasVisit: true, id: "rs-wa" });
   const go = el("button", { type: "button", class: "btn primary block", id: "rs-save" }, "שינוי המועד");
   const edit = el("div", { class: "form", id: "rs-edit" }, f.node, go);
@@ -339,7 +339,7 @@ export const summaryMsg = (w) => async (prof) => msgCompletion({ bill: await bil
 // ---- "תיקון ושליחה שוב": the customer said no to the request. One sheet filled with what was sent; change the time, the estimate or both, and send ONE new request.
 // appt: the declined visit (or null); est: the rejected estimate (or null). What was not changed goes again as it was: the same time is a new visit (the declined one stays in the history).
 export function fixSheet({ w, cust, appt, est, opener, saved }) {
-  const f = appt ? visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "fx", only: appt.kind }) : null;
+  const f = appt ? visitFields({ kind: appt.kind, iso: appt.starts_at, none: false, id: "fx", only: appt.kind, skip: appt.id }) : null;
   const ed = est ? itemsEditor("fx", (est.items || []).map((i) => ({ kind: i.kind, description: i.description, amount: i.amount ?? "" }))) : null;
   const vat = est ? el("input", { type: "checkbox", id: "fx-vat", name: "vat", ...(est.add_vat ? { checked: true } : {}) }) : null;
   const cap = est ? el("input", { id: "fx-cap", type: "text", inputmode: "decimal", dir: "ltr", maxlength: 13, autocomplete: "off", value: est.overrun_cap || "" }) : null;

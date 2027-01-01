@@ -37,7 +37,7 @@ function speechButton(label, onText) {
 
 // The visit part of a form. none=true adds "בלי ביקור". read() -> {kind: null} (no visit), {kind, starts_at}, or null (an error is shown).
 // labels: { diagnosis, work } replaces the words of the radios (the opening: "מעבר ישיר לעבודה", or "קביעת מועד לעבודה" when there is no diagnosis visit at all).
-export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null, labels = {} } = {}) {
+export function visitFields({ kind = null, iso = null, none = true, id = "v", only = null, labels = {}, skip = null } = {}) {
   const parts = iso ? ilParts(iso) : { date: "", time: "" };
   const diag = diagOn();
   const opts = [...(diag || kind === "diagnosis" || only === "diagnosis" ? [["diagnosis", labels.diagnosis || VISIT_KIND.diagnosis]] : []), ["work", labels.work || VISIT_KIND.work], ...(none ? [["none", "בלי ביקור"]] : [])];
@@ -61,6 +61,7 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
       if (r.time) time.value = r.time;
       if (fs.querySelector("input:checked").value === "none") { const d = fs.querySelector('input[value="diagnosis"]') || fs.querySelector('input[value="work"]'); d.checked = true; d.dispatchEvent(new Event("change", { bubbles: true })); }
       date.dispatchEvent(new Event("input", { bubbles: true }));
+      look();
       say.value = "";
       announce(`הוקלט: ${[r.date && r.date.split("-").reverse().join("."), r.time].filter(Boolean).join(" ")}${r.date && r.time ? "" : ". חסר " + (r.date ? "שעה" : "תאריך")}`);
       (r.date && !r.time ? time : date).focus();
@@ -75,9 +76,27 @@ export function visitFields({ kind = null, iso = null, none = true, id = "v", on
     when.hidden = k === "none";
     warn.hidden = k !== "none" && !!date.value && !!time.value;
   };
+  // a time that touches another visit (approved, or still waiting) is said in one line; it never blocks
+  const clash = el("p", { class: "warn", id: id + "-clash", role: "status", hidden: true });
+  let asked = "";
+  const look = async () => {
+    const r = date.value && time.value && fs.querySelector("input:checked").value !== "none" ? toInstant(date.value, time.value) : {};
+    if (r.iso === asked) return;
+    asked = r.iso; clash.hidden = true;
+    if (!r.iso) return;
+    const at = Date.parse(r.iso), day = 864e5;
+    try {
+      const out = await api(`/appointments?${new URLSearchParams({ from: new Date(at - day).toISOString(), to: new Date(at + day).toISOString(), limit: "100" })}`);
+      const hit = out.items.find((a) => a.id !== skip && (a.status === "confirmed" || a.status === "proposed") && Date.parse(a.starts_at) < at + 36e5 && at < Date.parse(a.starts_at) + (a.duration_minutes || 60) * 6e4);
+      if (!hit || asked !== r.iso) return;
+      clash.textContent = `שימו לב: ב-${fmtT(hit.starts_at)} כבר יש ביקור אצל ${hit.customer_name || "לקוח"}${hit.status === "proposed" ? " (מחכה לאישור)" : ""}.`;
+      clash.hidden = false;
+    } catch { /* a warning only: without an answer there is nothing to say */ }
+  };
   fs.addEventListener("change", sync); date.addEventListener("input", sync); time.addEventListener("input", sync);
+  for (const i of [fs, date, time]) i.addEventListener("change", look);
   sync();
-  const node = el("div", { class: "visit-fields" }, fs, sayRow, when, warn);
+  const node = el("div", { class: "visit-fields" }, fs, sayRow, when, warn, clash);
   const read = () => {
     const k = fs.querySelector("input:checked").value;
     setError(date, ""); setError(time, "");

@@ -164,10 +164,21 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await shot('home');
 });
 
+await step('first use: one short screen with four steps, shown once; the menu opens it again', async () => {
+  await page.waitForSelector('dialog[open] .intro');
+  eq(await page.$$eval('.intro li', (n) => n.length), 4, 'four steps'); has(await text('.intro'), 'ביקורי אבחון פעילים', 'diagnosis visits are on'); eq(await text('dialog .sheet-head button'), 'דילוג', 'a quiet way out'); eq((await active()).id, 'intro-go', 'focus on the start button');
+  await shot('intro');
+  await page.setViewport({ width: 320, height: 640 }); eq((await overflow()).h <= 0, true, '320px'); await shot('intro-320'); await page.setViewport({ width: 1280, height: 800 }); await shot('intro-desktop'); await page.setViewport(PHONE);
+  await page.click('#intro-go'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  await go('/pages/home.html'); await waitText('#h1', 'דנה'); await sleep(500); eq(await page.$('dialog'), null, 'only once');
+  await page.click('#menu-btn'); await page.click('#menu-how'); await page.waitForSelector('dialog[open] .intro'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  eq((await active()).id, 'menu-btn', 'focus back on the menu button');
+});
+
 await step('storage: session in sessionStorage only, no password, no tokens in localStorage', async () => {
   const s = await store();
   if (s.includes(PASS)) throw new Error('password found in storage');
-  eq(await page.evaluate(() => Object.keys(localStorage).length), 0, 'localStorage keys');
+  eq(await page.evaluate(() => Object.keys(localStorage).join()), 'ms.intro', 'localStorage keys: only "the first-use screen was shown"');
   has(s, 'refresh_token', 'session');
 });
 
@@ -579,73 +590,81 @@ await step('confirm answers 409: "הבקשה עודכנה, רעננו", nothing 
   await page.click('#yes'); await page.waitForFunction(() => location.pathname === '/pages/customer.html', { timeout: 8000 * SLOW });
 });
 
-await step('appointments: list (4 seeded + 2 new), statuses, no calendar configured', async () => {
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li');
-  if ((await page.$$eval('#content ul.list li', (n) => n.length)) < 6) throw new Error('expected at least 6 appointments');
-  has(await text('#content'), 'ממתינה לאישור הלקוח', 'proposed'); has(await text('#content'), 'מאושרת', 'confirmed');
-  has(await text('#gcal-h + p'), 'עוד לא מוגדר', 'calendar not configured'); await shot('appointments');
+await step('"השבוע שלי": only approved visits, seven days, the next one stands out, what waits is counted; phone strip, wide columns', async () => {
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-strip button');
+  eq(await text('#h1'), 'השבוע שלי', 'the name');
+  eq(await page.$$eval('.wk-strip button', (n) => n.length), 7, 'seven days from today'); eq(await page.$eval('.wk-strip button', (n) => n.classList.contains('today')), true, 'today is first and marked');
+  eq(await page.$$eval('.wk-slot', (n) => n.every((x) => x.textContent.includes('מועד אושר') && x.querySelector('.mic-agent'))), true, 'only approved visits, each with the microphone');
+  eq(await page.$(`li[data-id="${S.appts[1].id}"]`), null, 'a waiting visit is not in the schedule'); has(await text('#wk-waiting'), 'מחכ', 'and is counted'); has(await page.$eval('#wk-waiting', (n) => n.href), '/pages/customers.html?tab=customer', 'opens that tab');
+  has(await text('#wk-next-h'), 'הבא בתור', 'what is next');
+  has(await text('.wk-gcal'), 'עוד לא מוגדר', 'calendar not configured, one quiet row'); await shot('week');
+  await page.evaluate((id) => document.querySelector(`li[data-id="${id}"]`).closest('.wk-day').dataset.day, S.appts[2].id).then((day) => page.click(`.wk-strip button[data-day="${day}"]`));
+  eq(await page.$eval(`li[data-id="${S.appts[2].id}"]`, (n) => n.offsetParent !== null), true, 'the chosen day is on the screen'); await shot('week-day');
+  await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('week-320');
+  await page.setViewport({ width: 1280, height: 800 }); eq(await page.$$eval('.wk-day', (n) => n.filter((x) => x.offsetParent !== null).length), 7, 'wide: seven columns'); if (SHOTS) await page.screenshot({ path: join(SHOTS, 'week-desktop.png') }); await page.setViewport(PHONE);
+  await page.click('#wk-next'); await page.waitForSelector('#wk-today'); eq(await page.$('.wk-next'), null, '"next" belongs to this week'); await shot('week-later'); await page.click('#wk-today'); await page.waitForSelector('.wk-next');
 });
 
-const row = (id) => page.$(`li[data-id="${id}"]`);
-const rowAction = async (id, label) => { const li = await row(id); const b = await li.$(`button[aria-label^="${label}"]`); if (!b) throw new Error('no button ' + label); await b.click(); await page.waitForSelector('dialog[open]'); };
+const slot = (id) => page.$(`li[data-id="${id}"]`);
+// a press on the slot (also on a day that is not the chosen one on a phone) opens its actions; then one of them
+const rowAction = async (id, label) => { await page.waitForSelector(`li[data-id="${id}"] .wk-open`); await page.$eval(`li[data-id="${id}"] .wk-open`, (b) => { b.closest('.wk-day') && document.querySelector(`.wk-strip button[data-day="${b.closest('.wk-day').dataset.day}"]`).click(); b.focus(); b.click(); }); await page.waitForSelector('dialog[open]'); await clickText('dialog button', label); await page.waitForSelector('dialog[open]'); };
+const ahead = async (id) => (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 40 * 864e5).toISOString())}&limit=100`)).items.find((i) => i.id === id);
 const A3 = () => S.appts[2].id;
 
 await step('reschedule in two taps; 15 min stays confirmed (the database\'s 30-minute rule)', async () => {
   await rowAction(A3(), 'שינוי מועד'); await shot('reschedule-sheet');
-  await clickText('dialog button', 'באיחור של רבע שעה'); await waitText('#status', 'נשארה מאושרת'); eq(await page.$('dialog'), null, 'sheet closed');
+  await clickText('dialog button', 'באיחור של רבע שעה'); await waitText('#status', 'נשאר מאושר'); eq(await page.$('dialog'), null, 'sheet closed');
   eq((await active()).id, 'h1', 'focus on the heading');
 });
 
-await step('reschedule by voice: another 15 (30 in all) stays confirmed; a stale version answers 409', async () => {
+await step('reschedule by voice: another 15 (30 in all) stays confirmed; a stale version answers 409; beyond 30 minutes needs the customer and leaves the schedule', async () => {
   await rowAction(A3(), 'שינוי מועד'); await clickText('dialog button', 'לומר או להקליד במקום'); await page.waitForSelector('dialog #say');
   await type('dialog #say', 'אני מאחר ברבע שעה'); await page.click('dialog #say-go'); await page.waitForSelector('dialog .card.ai'); has(await text('dialog .card.ai'), 'נשארת מאושרת', 'expected');
-  const before = await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`); const cur = before.items.find((i) => i.id === A3());
-  await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await page.click('dialog #yes'); await waitText('#status', 'נשארה מאושרת');
-  const after = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`)).items.find((i) => i.id === A3());
+  const cur = await ahead(A3());
+  await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await page.click('dialog #yes'); await waitText('#status', 'נשאר מאושר');
+  const after = await ahead(A3());
   eq(Date.parse(after.starts_at) - Date.parse(cur.starts_at), 15 * 60000, 'moved 15 minutes'); eq(Date.parse(after.starts_at) - Date.parse(S.appts[2].starts_at), 30 * 60000, '30 in all'); eq(after.status, 'confirmed', 'still confirmed');
   rules.once.set(`POST /api/v1/appointments/${A3()}/reschedule`, { status: 409, body: { error: { code: 'stale_version', message: 'x' } } });
   await rowAction(A3(), 'שינוי מועד'); await clickText('dialog button', 'שעה אחרי'); await waitText('#alert', 'הבקשה עודכנה, רעננו'); await page.waitForFunction(() => !document.querySelector('dialog'));
-});
-
-await step('reschedule beyond 30 minutes needs the customer; a typed time is read as Israel time', async () => {
   await rowAction(A3(), 'שינוי מועד'); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שעה אחרי'); await waitText('#status', 'הלקוח צריך לאשר');
-  const now = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`)).items.find((i) => i.id === A3());
-  eq(now.status, 'proposed', 'proposed again'); eq(Date.parse(now.starts_at) - Date.parse(S.appts[2].starts_at), 90 * 60000, '90 in all');
-  const d = new Date(Date.now() + 10 * 864e5), ymd = d.toISOString().slice(0, 10);
-  await rowAction(A3(), 'שינוי מועד'); await page.$eval('#when', (n, v) => { n.value = v; }, `${ymd}T10:30`); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('#status', 'הלקוח צריך לאשר');
-  const want = await page.evaluate(async (y, m, dd) => (await import('/js/ui.js')).ilInstant(y, m, dd, 10, 30), +ymd.slice(0, 4), +ymd.slice(5, 7), +ymd.slice(8, 10));
-  const moved = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 40 * 864e5).toISOString())}&limit=100`)).items.find((i) => i.id === A3());
-  eq(Date.parse(moved.starts_at), Date.parse(want), 'typed 10:30 is Israel time');
+  const now = await ahead(A3()); eq(now.status, 'proposed', 'proposed again'); eq(Date.parse(now.starts_at) - Date.parse(S.appts[2].starts_at), 90 * 60000, '90 in all');
+  await page.waitForFunction((id) => !document.querySelector(`li[data-id="${id}"]`), {}, A3());
 });
 
-await step('reschedule: empty time is an error in the sheet; Esc closes and focus returns', async () => {
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li'); await rowAction(A3(), 'שינוי מועד');
-  await clickText('dialog button', 'שמירת המועד'); await waitText('dialog .sheet-live-alert', 'יש לבחור תאריך ושעה'); eq((await active()).id, 'when', 'focus on the box');
+await step('a typed time is read as Israel time; an empty time is an error in the sheet; a time on another visit is said in one line', async () => {
+  const id = S.appts[3].id, other = await ahead(id);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n) => { n.value = ''; }); await page.$eval('#mv-time', (n) => { n.value = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('dialog .sheet-live-alert', 'תאריך ושעה'); eq((await active()).id, 'mv-date', 'focus on the box');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
-  has((await active()).text, 'שינוי מועד', '');
+  const waiting = await ahead(A3()), parts = await page.evaluate(async (iso) => (await import('/js/visit.js')).ilParts(iso), waiting.starts_at);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n, v) => { n.value = v; }, parts.date); await page.$eval('#mv-time', (n, v) => { n.value = v; n.dispatchEvent(new Event('change', { bubbles: true })); }, parts.time);
+  await waitText('#mv-clash', 'כבר יש ביקור'); await shot('week-clash'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  const d = new Date(Date.now() + 5 * 864e5), ymd = d.toISOString().slice(0, 10);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n, v) => { n.value = v; }, ymd); await page.$eval('#mv-time', (n) => { n.value = '10:30'; }); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('#status', 'הלקוח צריך לאשר');
+  const want = await page.evaluate(async (y, m, dd) => (await import('/js/ui.js')).ilInstant(y, m, dd, 10, 30), +ymd.slice(0, 4), +ymd.slice(5, 7), +ymd.slice(8, 10));
+  eq(Date.parse((await ahead(id)).starts_at), Date.parse(want), 'typed 10:30 is Israel time'); eq(!!other, true, 'it was there before');
 });
 
 await step('cancel asks first: "no" keeps it, "yes" cancels; 409 reloads; reminders and the .ics file', async () => {
-  const id = S.appts[3].id, n0 = await page.$$eval('#content ul.list li', (n) => n.length);
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await page.waitForFunction(() => document.querySelector('dialog h2').textContent === 'לבטל את הפגישה?');
+  const id = S.appts[0].id, n0 = await page.$$eval('.wk-slot', (n) => n.length);
+  await rowAction(id, 'ביטול הביקור'); await page.waitForFunction(() => document.querySelector('dialog h2').textContent === 'לבטל את הביקור?');
   await shot('cancel-sheet'); eq((await active()).text, 'לא, להשאיר', 'safe choice focused'); await page.keyboard.press('Enter'); await page.waitForFunction(() => !document.querySelector('dialog'));
-  eq(await page.$$eval('#content ul.list li', (n) => n.length), n0, 'kept');
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'הורדת קובץ יומן');
+  eq(await page.$$eval('.wk-slot', (n) => n.length), n0, 'kept');
+  await rowAction(id, 'הורדת קובץ יומן');
   const ics = await page.waitForResponse((r) => r.url().endsWith(`/appointments/${id}/calendar.ics`)); eq(ics.status(), 200, 'ics'); has(ics.headers()['content-type'], 'text/calendar', 'type');
   { const direct = await fetch(ics.url(), { headers: { authorization: ics.request().headers().authorization, accept: 'text/calendar' } }); eq(direct.status, 200, 'ics direct'); has(await direct.text(), 'BEGIN:VCALENDAR', 'file'); } // the body is fetched here: a browser download (a blob link) is not readable on every OS
   await waitText('dialog .sheet-live-status', 'הקובץ הורד');
   await clickText('dialog button', 'תזכורות'); await page.waitForFunction(() => document.querySelector('dialog h2')?.textContent === 'תזכורות'); await waitText('dialog', 'יום לפני:'); eq(/[A-Za-z]{3,}/.test(await text('dialog')), false, 'no English words on the reminders screen'); await shot('reminders'); eq(await page.$$eval('dialog button', (n) => n.some((b) => b.textContent.includes('העתקת'))), false, 'no copy-text button: a message is a wa.me link'); const rw = await page.$('#remind-wa'); if (rw) has(await page.$eval('#remind-wa', (n) => n.href), 'https://wa.me/', 'the reminder opens WhatsApp');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
   rules.once.set(`POST /api/v1/appointments/${id}/cancel`, { status: 409, body: { error: { code: 'stale_version', message: 'x' } } });
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await clickText('dialog button', 'כן, לבטל'); await waitText('#alert', 'הבקשה עודכנה, רעננו');
+  await rowAction(id, 'ביטול הביקור'); await clickText('dialog button', 'כן, לבטל'); await waitText('#alert', 'הבקשה עודכנה, רעננו');
   await page.waitForFunction(() => !document.querySelector('dialog'));
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await clickText('dialog button', 'כן, לבטל'); await waitText('#status', 'הפגישה בוטלה');
-  await page.waitForFunction((n) => document.querySelectorAll('#content ul.list li').length === n - 1, {}, n0);
+  await rowAction(id, 'ביטול הביקור'); await clickText('dialog button', 'כן, לבטל'); await waitText('#status', 'הביקור בוטל');
+  await page.waitForFunction((id) => !document.querySelector(`li[data-id="${id}"]`), {}, id);
 });
 
-await step('appointments offline: the error state with retry', async () => {
+await step('"השבוע שלי" offline: the error state with retry', async () => {
   rules.abortApi = true; await go('/pages/appointments.html'); await page.waitForSelector('.state.offline'); rules.abortApi = false;
-  await page.click('.state.offline button'); await page.waitForSelector('#content ul.list li'); await page.waitForFunction(() => document.activeElement.id === 'h1');
+  await page.click('.state.offline button'); await page.waitForSelector('.wk-strip'); await page.waitForFunction(() => document.activeElement.id === 'h1');
 });
 
 await step('profile by voice: one microphone per group fills its fields (stay editable), e-mails have their own English-only microphone, the website is typed only, one save', async () => {
@@ -852,9 +871,9 @@ await step('keyboard only: opening (radios, new customer fields), appointments s
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await reach('#yes'); await nav(() => page.keyboard.press('Enter'));
   await reach('input[name=who]'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('input[name=who]:checked', (n) => n.value), 'new', 'arrow selects "new"'); await page.waitForSelector('#new-fields:not([hidden])');
   await reach('#c-name'); await reach('#go1'); await page.keyboard.press('Enter'); await waitText('#c-phone-err', 'טלפון תקין');
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li'); await reach('button[aria-label^="שינוי מועד"]'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await reach('.wk-open'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
   for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => !!document.activeElement.closest('dialog')))) throw new Error('focus left the sheet'); }
-  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); has((await active()).text, 'שינוי מועד', 'focus back on the opener');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq(await page.evaluate(() => document.activeElement.classList.contains('wk-open')), true, 'focus back on the opener');
 });
 
 await step('no horizontal scroll at 320 and no vertical scroll at 375x700 on the one-thing screens', async () => {
@@ -899,14 +918,14 @@ const clearNews = async () => { await go('/pages/home.html'); await page.waitFor
 await step('voice hint: the mic says what it does, announced (aria-describedby), still one screen at 375x700 and 320', async () => {
   await clearNews(); await go('/pages/home.html'); await page.waitForSelector('#mic');
   eq(await page.$eval('#mic', (n) => n.getAttribute('aria-describedby')), 'mic-hint', 'described by the hint');
-  const hint = await text('#mic-hint'); for (const x of ['פתח עבודה', 'תראה לי את הלקוחות', 'מה הפגישות שלי', 'מה המצב אצל דנה']) has(hint, x, 'example');
+  const hint = await text('#mic-hint'); for (const x of ['פתח עבודה', 'תראה לי את הלקוחות', 'מה השבוע שלי', 'מה המצב אצל דנה']) has(hint, x, 'example');
   let o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow(); if (o.h > 0) throw new Error('home 320 sideways ' + o.h); await page.setViewport(PHONE);
   await shot('home-hint');
 });
 
 await step('voice navigation from home: each phrase lands on the right page, focus on the heading, nothing saved, no "נכון"', async () => {
-  const phrases = [['תראה לי את הלקוחות', '/pages/customers.html'], ['מה הפגישות שלי?', '/pages/appointments.html'], ['הפרופיל שלי', '/pages/profile.html'], ['חפש את משה', '/pages/customers.html'], ['מה יש לי מחר', '/pages/appointments.html']];
+  const phrases = [['תראה לי את הלקוחות', '/pages/customers.html'], ['מה השבוע שלי?', '/pages/appointments.html'], ['הפרופיל שלי', '/pages/profile.html'], ['חפש את משה', '/pages/customers.html'], ['מה יש לי מחר', '/pages/appointments.html']];
   const t0 = await count('ai_tasks');
   for (const [phrase, to] of phrases) {
     await go('/pages/home.html'); await page.waitForSelector('#mic'); await page.click('#typing'); await page.waitForSelector('#say'); await type('#say', phrase);
@@ -1764,13 +1783,13 @@ await step('axe: round 2 screens and states (home talk, cards, search, history, 
   await A(`/pages/customer.html?id=${R3.customer}`, ['visit sheet, past time error', click('#set-visit') + wait(400) + fill('#sv-date', '2020-01-01') + fill('#sv-time', '09:00') + click('dialog button[type=submit]') + wait(300)]);
   await A('/pages/customers.html', ['list with "אין מועד"']);
   await A('/pages/appointments.html');
-  const first = 'document.querySelector("#content li button")';
-  await A('/pages/appointments.html', ['reschedule sheet', `${first}.click();` + wait(300)]);
-  await A('/pages/appointments.html', ['reschedule sheet, typed', `${first}.click();` + wait(300) + 'document.querySelector("dialog .btn.secondary.block:last-of-type").click();' + wait(300) + fill('dialog #say', 'אני מאחר ברבע שעה') + click('dialog #say-go') + wait(1800)]);
-  await A('/pages/appointments.html', ['reschedule sheet, empty time', `${first}.click();` + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="שמירת המועד") b.click();' + wait(300)]);
-  await A('/pages/appointments.html', ['more sheet', 'document.querySelectorAll("#content li button")[1].click();' + wait(300)]);
-  await A('/pages/appointments.html', ['cancel question', 'document.querySelectorAll("#content li button")[1].click();' + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="ביטול הפגישה") b.click();' + wait(300)]);
-  await A('/pages/appointments.html', ['reminders', 'document.querySelectorAll("#content li button")[1].click();' + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();' + wait(900)]);
+  const first = 'document.querySelector(".wk-slot .wk-open")';
+  const act = (id, ms = 300) => `${first}.click();` + wait(300) + `document.querySelector("#${id}").click();` + wait(ms);
+  await A('/pages/appointments.html', ['visit actions', `${first}.click();` + wait(300)]);
+  await A('/pages/appointments.html', ['reschedule sheet', act('d-move')]);
+  await A('/pages/appointments.html', ['reschedule sheet, typed', act('d-move') + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="לומר או להקליד במקום") b.click();' + wait(300) + fill('dialog #say', 'אני מאחר ברבע שעה') + click('dialog #say-go') + wait(1800)]);
+  await A('/pages/appointments.html', ['cancel question', act('d-cancel')]);
+  await A('/pages/appointments.html', ['reminders', act('d-remind', 900)]);
   await A('/pages/calendar-return.html');
   rules.abortApi = true;
   await A('/pages/customers.html'); await A(`/pages/customer.html?id=${S.dana}`); await A(`/pages/job.html?id=${S.current}`); await A('/pages/appointments.html');
@@ -1828,9 +1847,9 @@ await step('messaging: the removal page (no token, bad token, success, used toke
   await ctl('skipped', 'blocked');
   await go('/pages/login.html'); await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html');
   await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
-  const sheet = 'document.querySelectorAll("#content li button")[1].click();await new Promise(r=>setTimeout(r,300));for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();await new Promise(r=>setTimeout(r,900));';
+  const sheet = 'document.querySelector(".wk-slot .wk-open").click();await new Promise(r=>setTimeout(r,300));document.querySelector("#d-remind").click();await new Promise(r=>setTimeout(r,900));';
   await A('/pages/appointments.html', ['reminders skipped', sheet]);
-  await go('/pages/appointments.html'); await page.waitForSelector('#content li button'); await page.evaluate(`(async()=>{${sheet}})()`);
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await page.evaluate(`(async()=>{${sheet}})()`);
   await waitText('dialog', 'לא נשלחה: אי אפשר לשלוח ללקוח הזה הודעות'); await shot('reminders-skipped');
   has(await text('dialog'), 'לא תישלח: מסרון אליכם עוד לא פעיל', 'a waiting SMS to the professional is not promised'); has(await text('#remind-pro'), 'באימייל', 'the preferences do not promise SMS');
   eq(/blocked|skipped|pending/.test(await text('dialog')), false, 'no raw codes'); eq(/[A-Za-z]{3,}/.test((await text('dialog ul'))), false, 'no English words in the list');

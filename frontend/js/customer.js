@@ -73,7 +73,7 @@ function emailSheet(c, opener) {
   const input = el("input", { id: "cust-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: c.email || "", "aria-describedby": "cust-mail-hint cust-mail-err" });
   const save = el("button", { type: "submit", class: "btn secondary block", id: "cust-mail-save" }, "שמירת האימייל");
   const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "אימייל הלקוח (לא חובה)"),
-    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הפגישות ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
+    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הביקורים ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault(); clearAnnounce();
     const v = input.value.trim();
