@@ -449,6 +449,11 @@ async def _reminders(c, f):
         return _none_there("תזכורות לביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     cur = (await c.api.get(f"/appointments/{a['id']}/reminders?limit=1"))["prefs"]
     hours = f.get("hours_before", cur["hours_before"])
+    if f.get("day_before") is False and not hours and not cur["day_before"] and not cur["hours_before"]:  # M13
+        return _not_found("תזכורות לביקור", "work_order_id", "אין תזכורות לביקור הזה, אז לא שיניתי כלום.")
+    if "day_before" in f and f.get("hours_before") == 0:
+        f.pop("hours_before")  # "0 שעות" is never shown nor saved
+        hours = None
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
     missing = [] if "day_before" in f or "hours_before" in f else [("day_before", FIELDS["day_before"][2])]
     if f.get("day_before") and day_before_at(a["starts_at"]) <= c.now:

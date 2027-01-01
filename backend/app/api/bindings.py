@@ -70,7 +70,11 @@ async def create_agreement(work_order_id: UUID, body: AgreementIn, user: AuthUse
 @router.post("/agreements/{id}/submit", response_model=AgreementOut)
 async def submit_agreement(id: UUID, body: Submit, request: Request, user: AuthUser = Depends(current_user),
                            sb: Supabase = Depends(db)):
-    return await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
+    row = await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
+    for old in await sb.select("work_agreements", {"work_order_id": eq(UUID(str(row["work_order_id"]))), "status": eq(Status.pending)}):
+        if old["id"] != row["id"]:  # M6: exactly one estimate waits for the customer
+            await _move(request, sb, user, "work_agreements", UUID(str(old["id"])), {Status.pending}, "superseded", "agreement_withdrawn")
+    return row
 
 
 @router.post("/agreements/{id}/withdraw", response_model=AgreementOut)

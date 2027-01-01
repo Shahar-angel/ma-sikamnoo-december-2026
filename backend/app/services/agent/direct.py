@@ -21,6 +21,10 @@ STARTED = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:התחלתי|התחלנו|�
 DONE = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:גמרתי|סיימתי|גמרנו|סיימנו)(?: את העבודה)?[\s.,!]*$")
 CLOSE = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:סגור|תסגור|לסגור|תסגרי)(?: את העבודה)?[\s.,!]*$")
 PRICE_FILL = {"הצעה", "הצעת", "מחיר", "של", "על", "תכין", "להכין", "תרשום", "שקל", "שקלים", 'ש"ח', "₪", "פלוס", "ועוד", "בתוספת", "בלי", "ללא", "לפני", 'מע"מ', "זה", "אז", "טוב"}
+FILLER = {"עכשיו", "אז", "טוב", "ועוד", "אוקיי", "וגם", "תוסיף", "את"}
+DELETE_CUSTOMER = re.compile(r"(?:תמחק|למחוק|תסיר|להסיר)[^.?!]{0,12}(?<![א-ת])(?:את )?ה?לקוח(?:ה)?(?![א-ת])")
+HAVE_ANY = re.compile(r"^[\s.,]*(?:יש לי|יש) (?:כבר )?(?:לקוחות|עבודות)[\s?.!]*$")
+FOR_WHOM = re.compile(r"(?:תעדכן|לעדכן|עדכן) (?:ללקוחה? |ל)((?!ה)[א-ת]{2,} [א-ת]{2,}) (?:את )?ה?(?:טלפון|כתובת|מייל|אימייל)")
 NOT_A_NAME = {"טלפון", "הטלפון", "מספר", "המספר", "שלו", "שלה", "שלי", "תעדכן", "עדכן", "כתובת", "לקוח", "לקוחה", "חדש", "חדשה", "תרשום", "תוסיף", "תשלח", "זה", "הוא", "היא", "כן", "לא"}
 RECENT = timedelta(minutes=30)
 JUST_DUE = timedelta(minutes=20)  # a visit whose hour has just passed cannot be moved any more (the database refuses)
@@ -110,15 +114,21 @@ def one_price(heard: str) -> dict | None:
 def new_person(heard: str) -> dict | None:
     """"דניאל רז, 050-7654321, מזגן": a full name, a whole phone number and perhaps the job."""
     parts = [p.strip(" .") for p in heard.split(",") if p.strip(" .")]
-    if len(parts) not in (2, 3):
+    if len(parts) not in (2, 3, 4):
         return None
     name, phone = parts[0].split(), H.phone_from_speech(H.tokens(parts[1]))
+    while name and name[0] in FILLER:  # "עכשיו רז אמיר"
+        name = name[1:]
     if not (2 <= len(name) <= 3) or not phone or NOT_A_NAME & set(name) or not all(re.fullmatch(r"[א-ת'\"-]{2,}", w) for w in name):
         return None
-    job = parts[2] if len(parts) == 3 else ""
-    if job and (re.search(r"[0-9]", job) or len(job.split()) > 6):
-        return None
-    return {"customer_name": parts[0], "customer_phone": phone, **({"title": job} if job else {})}
+    extra = {}
+    for part in parts[2:]:  # a part that ends in a number is the address ("הדס אחת"), the other one is the job
+        words = part.split()
+        key = "address" if words[-1].isdigit() or words[-1] in H.W else "title"
+        if key in extra or len(words) > 6 or key == "title" and re.search(r"[0-9]", part):
+            return None
+        extra[key] = part
+    return {"customer_name": " ".join(name), "customer_phone": phone, **extra}
 
 
 async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple[str, dict] | None:
@@ -137,7 +147,7 @@ async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple
             c.sure = nxt["customer_id"]
             return "move_visit", {"work_order_id": nxt["work_order_id"], "appointment_id": nxt["id"], **({"delay_minutes": minutes.pop()} if len(minutes) == 1 else {})}
     if (person := new_person(heard)) and not await _named(c, person["customer_name"]):
-        return ("open_job" if "title" in person else "create_customer"), (person if "title" in person else {"full_name": person["customer_name"], "phone": person["customer_phone"]})
+        return ("open_job" if "title" in person else "create_customer"), (person if "title" in person else {"full_name": person["customer_name"], "phone": person["customer_phone"], **({"address": person["address"]} if "address" in person else {})})
     vat = one_price(heard)
     if vat is not None and (wo := await job_in_hand(c)):
         value = H.last_amount(H.tokens(heard))  # the sum of these words alone, not a phone number said before
@@ -168,6 +178,12 @@ async def answer(c, heard: str) -> tuple[str, str | None] | None:
             cust = await c.api.maybe(f"/customers/{due['customer_id']}") or {}
             at = H.to_local(datetime.fromisoformat(due["starts_at"])).strftime("%H:%M")
             return f"הביקור אצל {lead.short(cust.get('full_name') or 'הלקוח')} נקבע ל-{at}, והשעה כבר עברה, אז אי אפשר להזיז אותו. פתחתי את כרטיס הלקוח, ומשם כותבים בוואטסאפ או מתקשרים.", C._u("customer", id=due["customer_id"])
+    if DELETE_CUSTOMER.search(heard):  # M7: there is no such button anywhere
+        return "אי אפשר למחוק לקוח מהאפליקציה. אם צריך להסיר את הפרטים, פונים למפעיל (הכתובת בעמוד הפרטיות).", None
+    if HAVE_ANY.search(heard) and not (await c.api.get("/customers?limit=1"))["items"]:  # M14
+        return "עדיין אין לקוחות. " + ("להוסיף את הראשון? אומרים שם, טלפון וכתובת." if c.profile else "קודם הפרופיל, ואז הלקוח הראשון. איך קוראים לכם?"), None
+    if (m := FOR_WHOM.search(heard)) and not (set(m[1].split()) & NOT_A_NAME) and not await _named(c, m[1]):
+        return f"לא מצאתי את {m[1]}. להוסיף לקוח חדש?", None
     if LINK_ASKED.search(heard):
         return appguide.LINK_LIFE.split(". ")[0] + ".", None  # only what was asked
     if VAT_WHERE.search(heard):

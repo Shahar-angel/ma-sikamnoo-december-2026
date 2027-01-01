@@ -2847,3 +2847,13 @@
 - עודכן: ` backend/tests/test_agent_offtopic.py `
 - עודכן: ` tools/agent-exam/deep.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 18:40] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/app/services/agent/lead.py `
+- נוסף: ` backend/tests/test_agent_real_run6.py `
+- עודכן: ` wiki/log.md `

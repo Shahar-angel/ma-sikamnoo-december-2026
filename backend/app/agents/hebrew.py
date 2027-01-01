@@ -10,7 +10,7 @@ TOK = re.compile(r"[0-9]+(?:[.,:][0-9]+)*|[֐-׿]+(?:[\"״'׳][֐-׿]+)*|₪|[^\
 
 
 def tokens(text: str) -> list[str]:
-    return [t.replace("״", '"') for t in TOK.findall(text)]
+    return ['מע"מ' if t == "מעמ" else t.replace("״", '"') for t in TOK.findall(text)]  # M8: typed without the mark
 
 
 # ---- number words ----
@@ -118,6 +118,7 @@ def vat(toks: list[str]) -> str | None:
 # ---- phone numbers ----
 def phone_from_speech(toks: list[str]) -> str | None:
     """A run of spoken or written digits that is a whole Israeli number -> "050-1234567" / "02-1234567"; a partial one ("אפס חמש אפס…") -> None."""
+    toks = ["אפס" if t == "לאפס" else t for t in toks]  # "ל-052…" spoken: the prefix is not part of the digit
     best, i = None, 0
     while i < len(toks):
         if toks[i] in DIGIT_WORDS or toks[i].isascii() and toks[i].isdigit():
@@ -302,7 +303,8 @@ def _day_number(toks: list[str], i: int) -> tuple[int, int] | None:
         return (int(toks[i]), i + 1) if 1 <= int(toks[i]) <= 31 else None
     words, j = [], i
     while j < len(toks) and (norm(toks[j]) in W or (j == i and toks[j][:1] in "בהל" and toks[j][1:] in W)):
-        words.append(norm(toks[j])[1:] if j == i and toks[j][:1] in "בהל" and toks[j] not in W else norm(toks[j]))
+        n = norm(toks[j])  # "לשלושים": norm already drops the "ל"
+        words.append(n if n in W else n[1:])
         j += 1
     while words and not 1 <= (number(words) or 0) <= 31:
         words.pop(); j -= 1
