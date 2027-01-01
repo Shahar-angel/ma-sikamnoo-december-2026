@@ -419,6 +419,23 @@
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
   });
+  // the customer's side of the app: a saved job gets its own (made-up) token; no notifications in the demo
+  const saved = (h) => { const x = portalCtx(h); return x && x.t.app ? x : null; };
+  R("POST", "/portal/app", (_m, _b, _q, h) => {
+    const x = portalCtx(h); if (!x || x.t.app) return NOT_FOUND;
+    const token = token43(), id = uid();
+    db.tokens[token] = { wo: x.w.id, exp: Date.now() + 30 * DAY, app: id };
+    return ok({ token, id, job: x.w.id, expires_at: isoMs(db.tokens[token].exp) }, 201);
+  });
+  R("GET", "/portal/app", (_m, _b, _q, h) => {
+    const x = saved(h); if (!x) return NOT_FOUND;
+    const done = x.w.status === "completed" || x.w.status === "closed", r = waiting(x.w);
+    const visit = db.appts.filter((a) => a.work_order_id === x.w.id && a.status === "confirmed" && ts(a.starts_at) > Date.now()).sort((a, b) => ts(a.starts_at) - ts(b.starts_at))[0];
+    const state = done ? "finished" : r && !r.expired ? "waiting" : x.w.status === "in_progress" ? "work" : visit ? "visit" : "open";
+    return ok({ job: x.w.id, business: db.profile.business_name || db.profile.full_name, title: x.w.title, state, visit_at: state === "visit" ? visit.starts_at : null, asks: state === "waiting" ? [...new Set(r.parts.map((p) => p.type))] : [] });
+  });
+  R("POST", "/portal/app/remove", (_m, _b, _q, h) => { if (!saved(h)) return NOT_FOUND; delete db.tokens[h["x-portal-token"]]; return ok({ removed: true }); });
+  R("GET", "/portal/push", (_m, _b, _q, h) => (saved(h) ? ok({ enabled: false, public_key: null }) : NOT_FOUND));
   R("POST", "/portal/answer", (_m, b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
     const r = waiting(x.w);
@@ -530,6 +547,12 @@
     }
     return realFetch(input, init);
   };
+
+  // "I am a professional" from the customer's screens: signed in like the landing page does, no password in the demo
+  if (location.pathname.endsWith("/start.html") && location.search === "?as=pro") {
+    sessionStorage.setItem("ms.session", JSON.stringify({ access_token: "demo.token", refresh_token: "demo-refresh", expires_at: Math.floor(Date.now() / 1000) + 31536000, email: "demo@example.test" }));
+    sessionStorage.setItem("ms.terms", "1");
+  }
 
   // ---- demo-only UI: microphone note, WhatsApp message panel ----
   // recording is replaced by a short note; the buttons exist (as in a real browser) and the typed box stays

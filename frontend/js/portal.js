@@ -1,4 +1,5 @@
 // portal.html#<token>: the customer's page. No login: the link is the key (sent as X-Portal-Token, never in a URL that is requested, never stored).
+// portal.html?app=<id>: the same page for a job saved in the app; the address holds only the entry's id, the token stays in the phone's storage.
 // Everything that waits for an answer is ONE request at the top, with one approve and one decline (the server records all of it or nothing).
 // Its words and their order come from messages.js, the same source as the WhatsApp message. Updates inside the overrun ("ראיתי") and the final bill follow.
 // The answer is bound to the hash of the exact parts that were shown. The internal note and the internal events never come from the server.
@@ -9,8 +10,12 @@ import { bdi, fmtD, fmtDT, grp, guard, money, newWindow, row } from "./ui.js";
 import { det } from "./disc.js";
 import { approval, requestNote, requestParts, sh } from "./messages.js";
 import { safeHref } from "./profilefields.js";
+import { forget, jobs, role, saveJob, setRole } from "./device.js";
+import { cover, pushBlock } from "./custpush.js";
+import { ios, standalone } from "./notify.js";
 
-const token = decodeURIComponent(location.hash.slice(1));
+const appId = new URLSearchParams(location.search).get("app");
+const token = appId ? jobs().find((j) => j.id === appId)?.token || "" : decodeURIComponent(location.hash.slice(1));
 history.replaceState(null, "", location.pathname + location.search); // the token stays in this variable only, not in the address bar or history
 const content = $("#content");
 const STATUS = { confirmed: "אישרתם", declined: "לא אישרתם", change_requested: "ביקשתם מועד אחר" };
@@ -23,9 +28,49 @@ async function call(path, method = "GET", body) {
   const data = await readJson(res);
   if (res.ok) return data;
   const e = data && data.error;
-  if (res.status === 404 || res.status === 401) throw new ApiError(res.status, "bad_link", BAD_LINK, { badLink: true });
+  if (res.status === 404 || res.status === 401) throw new ApiError(res.status, "bad_link", BAD_LINK, { badLink: true, gone: res.status === 404 && e?.code === "not_found" });
   if (res.status === 409) throw new ApiError(409, (e && e.code) || "conflict", "הביקור עודכן בינתיים. הצגנו את המצב העדכני.", { refetch: true });
   throw new ApiError(res.status, (e && e.code) || "http_error", (e && typeof e.message === "string" && e.message) || MSG.generic);
+}
+
+// the link or the saved job opens nothing any more. A saved job is dropped quietly and the list says so in one line.
+function dead(e) {
+  if (appId && e.gone) {
+    forget(appId);
+    try { sessionStorage.setItem("ms.cust.gone", "1"); } catch { /* the list still opens */ }
+    location.replace("/pages/my.html?list=1");
+    return;
+  }
+  content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true });
+}
+
+// opened from WhatsApp: one quiet line to keep the job in the app. On an iPhone the installed app cannot see Safari's storage, so the link is copied instead.
+let kept = false;
+function keepLine() {
+  const line = el("p", { class: "mut noprint keep-line" });
+  const done = () => line.replaceChildren("✓ נשמר באפליקציה. ", el("a", { class: "link", href: "/pages/my.html?list=1" }, "לעבודות שלי"));
+  if (kept) { done(); return line; }
+  const copy = ios && !standalone;
+  const press = el("button", { type: "button", class: "link", id: "keep" }, copy ? "העתקת הקישור" : "לשמור באפליקציה");
+  let busy = false;
+  press.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true; clearAnnounce();
+    try {
+      if (copy) {
+        await navigator.clipboard.writeText(`${location.origin}${location.pathname}#${token}`).catch(() => { throw new Error("לא הצלחנו להעתיק. אפשר להעתיק את ההודעה מהוואטסאפ."); });
+        announce("✓ הקישור הועתק. פתחו את האפליקציה והדביקו אותו שם.");
+      } else {
+        const made = await saveJob(token);
+        if (!role()) setRole("customer"); // never changes a stored choice
+        await cover(jobs().find((j) => j.id === made.id).token);
+        kept = true; done(); announce("✓ העבודה נשמרה באפליקציה"); line.querySelector("a").focus();
+      }
+    } catch (e) { if (e.gone) dead({ message: BAD_LINK }); else announce(e.message, { error: true }); }
+    finally { busy = false; }
+  });
+  line.append(press, copy ? " ואז פותחים את אפליקציית מה סיכמנו ומדביקים אותו שם." : "");
+  return line;
 }
 
 let drawn = false; // after an answer the page is drawn again: the focused button is gone, so focus goes to the heading
@@ -33,7 +78,7 @@ let drawn = false; // after an answer the page is drawn again: the focused butto
 async function load(message) {
   let v;
   try { v = await call("/portal"); } catch (e) {
-    if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+    if (e.badLink) { dead(e); return; }
     throw e; // a network loss or a server error: guard() shows it with "לנסות שוב"
   }
   const prof = v.professional || {}, biz = prof.business_name || prof.full_name || "בעל המקצוע";
@@ -64,6 +109,7 @@ async function load(message) {
   if (!final && v.events.some((e) => e.event_type === "work_progress")) cards.push(progress(v.events));// notes the professional chose to show
   $("#h1").textContent = head; document.title = `${head} – מה סיכמנו`;
   content.replaceChildren(
+    ...(appId ? [el("p", { class: "noprint" }, el("a", { class: "link", id: "back", href: "/pages/my.html?list=1" }, "→ לעבודות שלי"))] : []),
     el("div", { class: "card portal-hero", role: "group", "aria-labelledby": "biz-h" }, el("div", { class: "ph-top" }, el("h2", { id: "biz-h" }, biz), req && !req.expired ? el("span", { class: "pill" }, "ממתין לתשובתך") : null),
       prof.business_name && prof.full_name ? el("p", {}, prof.full_name) : null,
       prof.phone ? el("p", {}, "טלפון: ", el("a", { href: `tel:${prof.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, prof.phone)) : null,
@@ -71,10 +117,11 @@ async function load(message) {
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
     ...cards,
     ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
-    ...(v.expires_at ? [el("p", { class: "mut noprint", id: "link-expiry" }, "הקישור בתוקף עד ", bdi(fmtD(v.expires_at)))] : []),
+    ...(appId ? [pushBlock()] : [keepLine()]),
+    ...(v.expires_at && !appId ? [el("p", { class: "mut noprint", id: "link-expiry" }, "הקישור בתוקף עד ", bdi(fmtD(v.expires_at)))] : []),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   const foot = document.querySelector(".site-footer a"); // the statement shows THIS professional's contact: the token goes in the hash, which is never sent anywhere
-  if (foot) foot.href = `/pages/accessibility.html#${encodeURIComponent(token)}`;
+  if (foot && !appId) foot.href = `/pages/accessibility.html#${encodeURIComponent(token)}`; // a saved job's token never goes into an address
   if (drawn) focusHeading();
   drawn = true;
   if (message) announce(message);
@@ -113,7 +160,7 @@ function request(v) {
     for (const b of [ok, no]) b.setAttribute("aria-disabled", "true");
     try { await call("/portal/answer", "POST", { decision, hash: req.hash }); await load("✓ התשובה נשלחה. תודה!"); }
     catch (e) {
-      if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+      if (e.badLink) { dead(e); return; }
       if (e.refetch || e.status === 409) { await load(); announce("התוכן עודכן בינתיים. הצגנו את המצב העדכני, בדקו ואשרו שוב.", { error: true }); return; }
       announce(e.message, { error: true }); // network loss: the page stays, press again
     } finally { busy = false; for (const b of [ok, no]) b.removeAttribute("aria-disabled"); }
@@ -140,7 +187,7 @@ function updates(v, biz) {
     const seen = el("button", { type: "button", class: "btn primary block", id: `seen-${u.id}` }, "ראיתי");
     seen.addEventListener("click", async () => {
       clearAnnounce();
-      try { await call(`/portal/updates/${u.id}/seen`, "POST"); await load("✓ סומן שראיתם"); } catch (e) { if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); return; } if (e.status === 409) { await load(); } announce(e.message, { error: true }); }
+      try { await call(`/portal/updates/${u.id}/seen`, "POST"); await load("✓ סומן שראיתם"); } catch (e) { if (e.badLink) { dead(e); return; } if (e.status === 409) { await load(); } announce(e.message, { error: true }); }
     });
     wrap.append(el("div", { class: "card portal-updates", role: "group", "aria-labelledby": `up-h-${u.id}` }, el("h2", { id: `up-h-${u.id}` }, `עדכון מ${biz}`), el("p", { class: "mut" }, "לא צריך לאשר"),
       el("ul", { class: "receipt" }, el("li", { class: "rrow addition" }, el("span", {}, u.description, el("small", { class: "sub-label" }, bdi(fmtDT(u.created_at)))), el("span", {}, "+", money(u.amount))), total ? row("סה״כ", money(total), "total") : null),
@@ -180,7 +227,7 @@ function feedbackCard(v) {
     busy = true; clearAnnounce(); send.setAttribute("aria-disabled", "true");
     try { await call("/portal/feedback", "POST", { text }); await load("✓ תודה! המשוב נשלח"); }
     catch (e) {
-      if (e.badLink) { content.replaceChildren(stateBox("error", e.message)); announce(e.message, { error: true }); return; }
+      if (e.badLink) { dead(e); return; }
       if (e.code === "already_sent") { await load(); announce("כבר שלחתם משוב על העבודה הזו.", { error: true }); return; }
       announce(e.status === 409 ? "אפשר לכתוב משוב רק אחרי שהעבודה הסתיימה." : e.status === 422 ? "המשוב ארוך מדי או לא תקין. קצרו ונסו שוב." : e.message, { error: true });
     } finally { busy = false; send.removeAttribute("aria-disabled"); }
@@ -234,4 +281,5 @@ function emailBox(a) {
     mail, el("span", { class: "error", id: `m-${a.id}-err` })), save]);
 }
 
-if (!/^[A-Za-z0-9_-]{43}$/.test(token)) { content.replaceChildren(stateBox("error", BAD_LINK)); } else guard(content, load);
+if (appId && !token) location.replace("/pages/my.html?list=1"); // removed from this phone (an old notification)
+else if (!/^[A-Za-z0-9_-]{43}$/.test(token)) { content.replaceChildren(stateBox("error", BAD_LINK)); } else guard(content, load);

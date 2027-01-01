@@ -36,7 +36,7 @@ for (const f of ['pages', 'js', 'css'].flatMap((d) => walk(join(out, d)))) {
     const cfg = `<script src="${base}/config.js"></script>`;
     if (!s.includes(cfg)) throw new Error(`${f}: no config.js script to hook`);
     s = s.replace(cfg, `<link rel="stylesheet" href="${base}/demo/demo.css">${cfg}<script src="${base}/demo/mock.js"></script><script src="${base}/demo/sim.js"></script>`);
-    const portal = f.endsWith('portal.html');
+    const portal = f.endsWith('portal.html') || f.endsWith('my.html');
     s = /<a class="skip"[^>]*>[^<]*<\/a>/.test(s) ? s.replace(/(<a class="skip"[^>]*>[^<]*<\/a>)/, `$1${bar(portal)}`) : s.replace(/(<body[^>]*>)/, `$1${bar(portal)}`);
   }
   writeFileSync(f, s);

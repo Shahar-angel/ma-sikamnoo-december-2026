@@ -18,14 +18,15 @@ MIMES = {"image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/mp4", "au
 
 ALL = {"profiles", "customers", "work_orders", "work_agreements", "permissions", "change_requests", "work_events",
        "approvals", "attachments", "audit_log", "portal_tokens", "ai_tasks", "notifications", "customer_updates", "app_settings", "appointments", "appointment_events", "reminders", "appointment_reminder_prefs",
-       "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions"}
+       "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions", "customer_push_subscriptions"}
 CAL_FNS = {"create_calendar_state", "consume_calendar_state", "save_calendar_connection", "get_calendar_connection", "set_calendar_state",
            "disconnect_calendar", "claim_calendar_jobs", "finish_calendar_job"}
-GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions"}}
+GRANTS = {t: {"select", "insert", "update"} for t in ALL - {"work_events", "approvals", "audit_log", "portal_tokens", "customer_updates", "app_settings", "appointment_events", "reminders", "calendar_connections", "calendar_oauth_states", "calendar_jobs", "terms_acceptances", "news_seen", "push_subscriptions", "customer_push_subscriptions"}}
 GRANTS |= {"work_events": {"select", "insert"}, "approvals": {"select"}, "audit_log": {"select"},
            "customer_updates": {"select"}, "app_settings": {"select"}, "appointment_events": {"select"}, "reminders": {"select"},
            "calendar_connections": {"select"}, "calendar_jobs": {"select"}, "calendar_oauth_states": set(), "terms_acceptances": {"select"},
-           "news_seen": {"select", "insert"}, "push_subscriptions": {"select", "insert", "update"}}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
+           "news_seen": {"select", "insert"}, "push_subscriptions": {"select", "insert", "update"},
+           "customer_push_subscriptions": set()}  # round 4: only definer functions write  # portal_tokens: none; customer_updates/app_settings: the backend (service) writes
 INSERT_COLS = {
     "profiles": {"id", "full_name", "notifications", "phone", "business_name", "vat_mode", "diagnosis_enabled", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email", "website", "owner_email"},
     "customers": {"owner_id", "full_name", "phone", "email", "address"},
@@ -683,6 +684,13 @@ class FakeSupabase:
             raise Err(409, "23505")
         row.update({"disabled_at": None, **row})
 
+    def new_customer_push_subscriptions(self, row, role, sub):
+        if not any(t["id"] == row["token_id"] for t in self.tables["portal_tokens"]):
+            raise Err(409, "23503")
+        if any(r["token_id"] == row["token_id"] for r in self.tables["customer_push_subscriptions"]):
+            raise Err(409, "23505")
+        row.update({"disabled_at": None, **row})
+
     def new_notifications(self, row, role, sub):
         row.update({"status": "pending", "sent_at": None, **row})
         if row["status"] not in ("pending", "manual_copy", "sent", "failed"):
@@ -703,7 +711,7 @@ class FakeSupabase:
         if any(t["token_hash"] == row["token_hash"] for t in self.tables["portal_tokens"]):
             raise Err(409, "23505")
         self.wo_fk(row)
-        row.update({"revoked_at": None, "last_used_at": None, **row})
+        row.update({"revoked_at": None, "last_used_at": None, "kind": "link", **row})
 
     def new_approvals(self, row, role, sub):
         """apply_approval trigger: exact version, pending only, snapshot, status change, event."""

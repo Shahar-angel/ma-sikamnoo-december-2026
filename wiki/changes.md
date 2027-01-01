@@ -2140,6 +2140,48 @@
 - נוסף: ` supabase/migrations/20270101100000_diagnosis_default_on.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
 
+## [2027-01-01 12:59] feature/customer-app
+- נוסף: ` docs/CUSTOMER_APP.md `
+
+## [2027-01-01 13:15] feature/customer-app
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_customer_app.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- נוסף: ` supabase/migrations/20270102090000_customer_app.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+
+## [2027-01-01 13:18] feature/customer-app
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_customer_app.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/index.html `
+- עודכן: ` demo/landing.js `
+- עודכן: ` demo/mock.js `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/custpush.js `
+- נוסף: ` frontend/js/device.js `
+- נוסף: ` frontend/js/link.js `
+- נוסף: ` frontend/js/my.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/js/start.js `
+- עודכן: ` frontend/manifest.webmanifest `
+- עודכן: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/my.html `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/pages/start.html `
+- נוסף: ` frontend/tests/customer.e2e.mjs `
+- נוסף: ` frontend/tests/link.test.mjs `
+- עודכן: ` frontend/tests/package.json `
 ## [2027-01-01 12:56] feature/tester-round
 - עודכן: ` backend/app/api/appointments.py `
 - עודכן: ` backend/app/schemas/appointments.py `
@@ -2236,3 +2278,85 @@
 - עודכן: ` backend/tests/test_owner_final.py `
 - עודכן: ` backend/tests/test_owner_notes.py `
 - ועוד 77
+## [2027-01-01 13:19] feature/customer-app
+- עודכן: ` README.md `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/tests/test_board.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/images/demo-agent-transcript.png `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-login.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/calendar-return.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/gcal.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/intro.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/menu.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/route.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/week.js `
+- עודכן: ` frontend/pages/about.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/week.test.mjs `
+- ועוד 1
+
+## [2027-01-01 13:43] feature/launch-round
+- עודכן: ` README.md `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- נוסף: ` backend/tests/test_customer_app.py `
+- עודכן: ` backend/tests/test_run_local.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/index.html `
+- עודכן: ` demo/landing.js `
+- עודכן: ` demo/mock.js `
+- נוסף: ` docs/CUSTOMER_APP.md `
+- עודכן: ` docs/images/demo-landing.png `
+- עודכן: ` docs/images/demo-login.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/custpush.js `
+- נוסף: ` frontend/js/device.js `
+- נוסף: ` frontend/js/link.js `
+- נוסף: ` frontend/js/my.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/js/start.js `
+- עודכן: ` frontend/manifest.webmanifest `
+- עודכן: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/my.html `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/pages/start.html `
+- נוסף: ` frontend/tests/customer.e2e.mjs `
+- נוסף: ` frontend/tests/link.test.mjs `
+- עודכן: ` frontend/tests/package.json `
+- נוסף: ` supabase/migrations/20270102090000_customer_app.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `

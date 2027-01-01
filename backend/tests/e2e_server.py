@@ -17,12 +17,15 @@ from decimal import Decimal
 
 import httpx
 import uvicorn
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Request
 from fastapi.responses import PlainTextResponse, Response
 
 from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
 from app.services.live import Live
+from app.services.push import b64e
 from run_local import FRONTEND, mount_frontend
 from tests.agent_helpers import Script, call, text
 from tests.conftest import KEY, KID, jwk, settings
@@ -83,9 +86,21 @@ def build(port: int):
     fake = FakeSupabase(KEY.public_key(), KID)
     fake.jwks_keys = [jwk(KEY, KID)]
     fake.signing_key = KEY
+    pushed: list[str] = []  # E2E_PUSH: real Web Push with throwaway keys; the push service is recorded, never reached
+    push_keys = {}
+    if os.getenv("E2E_PUSH"):
+        k = ec.generate_private_key(ec.SECP256R1())
+        push_keys = {"vapid_private_key": b64e(k.private_numbers().private_value.to_bytes(32, "big")), "vapid_subject": "mailto:e2e@example.test",
+                     "vapid_public_key": b64e(k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)),
+                     "portal_rate_limit_per_minute": 100_000}  # the customer run sends hundreds a minute from one address; the real limit has its own tests
     live_on = bool(os.getenv("E2E_LIVE"))  # frontend/tests/live.e2e.mjs: the conversation with a scripted provider
-    s = settings(rate_limit_per_minute=100_000, customer_email=True, **({"live_voice": True, "openai_api_key": "sk-e2e-fake"} if live_on else {}))  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
+    s = settings(rate_limit_per_minute=100_000, customer_email=True, **push_keys, **({"live_voice": True, "openai_api_key": "sk-e2e-fake"} if live_on else {}))  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
+    if push_keys:
+        async def push_service(req: httpx.Request):
+            pushed.append(str(req.url))
+            return httpx.Response(201)
+        app.state.push.http = httpx.AsyncClient(transport=httpx.MockTransport(push_service))
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
     provider = {"status": 201, "creates": 0, "closes": 0}
@@ -174,6 +189,8 @@ def build(port: int):
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":
             return PlainTextResponse(",".join(r["status"] for r in fake.tables[value]))
+        elif what == "pushed":  # the push endpoints the server posted to (the payload is encrypted)
+            return PlainTextResponse(json.dumps(pushed))
         elif what == "calls":
             return PlainTextResponse("\n".join(f"{m} {p} {q}" for m, p, q in fake.auth_log))
         return PlainTextResponse("ok")

@@ -4,14 +4,19 @@
 import { api } from "./api.js";
 import { announce, el } from "./dom.js";
 
+// one browser subscription serves both sides of the app on a shared phone; which side registered it is remembered here
+const stored = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* asked again next time */ } };
+const customersOnly = () => !!stored("ms.cust.push") && !stored("ms.pro.push");
+
 const demo = !!(window.MS_CONFIG && window.MS_CONFIG.demo);
 const hasNotification = "Notification" in window;
-const canPush = !demo && "serviceWorker" in navigator && "PushManager" in window && hasNotification;
-const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+export const canPush = !demo && "serviceWorker" in navigator && "PushManager" in window && hasNotification;
+export const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 export const IOS_NOTE = "באייפון צריך קודם להוסיף את האפליקציה למסך הבית: לוחצים על כפתור השיתוף בדפדפן, בוחרים \"הוספה למסך הבית\", פותחים את האפליקציה משם, וחוזרים לכאן להפעיל.";
-const key = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(b64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+export const pushKey = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(b64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 
 // Chrome may show only a quiet prompt (the question stays unanswered), and a blocked site is never asked again: both say where to allow it
 const WAITING = "מחכים לאישור בדפדפן. לא קפצה שאלה? לחצו על הסמל שליד הכתובת, ואז הרשאות, התראות, אישור.";
@@ -23,7 +28,7 @@ async function config() {
   if (!cfg) { try { cfg = await api("/push/config"); } catch { cfg = { enabled: false }; } }
   return cfg;
 }
-async function registration() {
+export async function registration() {
   await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   return navigator.serviceWorker.ready;
 }
@@ -31,9 +36,10 @@ async function registration() {
 const askPermission = (hold) => new Promise((done) => { hold?.(done); try { const r = Notification.requestPermission(done); if (r && r.then) r.then(done, done); } catch { done("default"); } }); // old Safari takes a callback
 async function subscribe() {
   const reg = await registration(), c = await config();
-  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key(c.public_key) });
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey(c.public_key) });
   const j = sub.toJSON();
   await api("/push/subscriptions", { method: "POST", body: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth } });
+  store("ms.pro.push", "1");
   return sub;
 }
 
@@ -43,7 +49,7 @@ export async function notifyState() {
   const perm = hasNotification ? Notification.permission : "none";
   if (canPush && c.enabled) {
     if (perm === "denied") return { mode: "push", on: false, blocked: true };
-    if (perm === "granted") { const sub = await (await registration()).pushManager.getSubscription(); if (sub) return { mode: "push", on: true, sub }; }
+    if (perm === "granted") { const sub = await (await registration()).pushManager.getSubscription(); if (sub && !customersOnly()) return { mode: "push", on: true, sub }; }
     return { mode: "push", on: false };
   }
   if (hasNotification) return { mode: "page", on: perm === "granted", blocked: perm === "denied", why: demo ? "demo" : ios && !standalone ? "ios" : c.enabled ? "browser" : "server" };
@@ -55,7 +61,7 @@ export async function notifyOff() {
     const st = await notifyState();
     if (!st.sub) return;
     await api("/push/subscriptions/off", { method: "POST", body: { endpoint: st.sub.endpoint } });
-    await st.sub.unsubscribe();
+    if (!stored("ms.cust.push")) await st.sub.unsubscribe(); // the customer side of this phone shares it
   } catch { /* nothing is sent to an account that said no */ }
 }
 

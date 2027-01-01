@@ -45,6 +45,7 @@ function store(d, email) {
 
 export async function signIn(email, password) {
   store(await call("token", { query: "?grant_type=password", body: { email, password } }), email);
+  try { localStorage.setItem("ms.role", "pro"); } catch { /* the app's first screen asks once */ }
 }
 
 // The recovery (or invitation) link's session sets the new password. The token is used once and never stored.
