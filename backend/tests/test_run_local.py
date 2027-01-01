@@ -47,7 +47,7 @@ def test_service_worker_and_manifest_are_served_from_the_root_under_the_strict_p
     m = web.get("/manifest.webmanifest")
     assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
     data = m.json()
-    assert data["dir"] == "rtl" and data["lang"] == "he" and data["start_url"] == "/pages/home.html" and data["display"] == "standalone"
+    assert data["dir"] == "rtl" and data["lang"] == "he" and data["start_url"] == "/pages/start.html" and data["id"] == "/pages/home.html" and data["display"] == "standalone"
     for icon in data["icons"]:
         assert web.get(icon["src"]).status_code == 200
     assert "script-src" not in sw.headers["content-security-policy"] and "worker-src" not in sw.headers["content-security-policy"]  # falls back to default-src 'self'

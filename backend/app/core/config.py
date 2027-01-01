@@ -31,7 +31,7 @@ class Settings:
     live_user_daily: int = 20  # LIVE_USER_DAILY: conversations per user per day
     live_global_daily: int = 100  # LIVE_GLOBAL_DAILY: conversations per day, everyone together
     live_user_monthly_minutes: int = 300  # LIVE_USER_MONTHLY_MINUTES: voice minutes per professional per calendar month, measured here
-    agent_user_daily: int = 400  # AGENT_USER_DAILY: turns a professional may have understood per day (each is up to 4 model calls)
+    agent_user_daily: int = 400  # AGENT_USER_DAILY: turns a professional may have understood per day (each is up to 5 model calls)
     agent_global_daily: int = 2000  # AGENT_GLOBAL_DAILY: turns per day, everyone together
     messaging: str = "simulated"  # "live": TextMe and Resend (services/providers.py checks the rest, at startup); anything else fails at startup
     textme_username: str = ""  # the three TEXTME_ settings: all blank = no SMS

@@ -12,6 +12,12 @@ from tests.test_api import mk_customer
 from tests.test_auth import err
 from tests.voice_flow import ESTIMATE, FAUCET, FINISH, OPEN, PIPE, voice_story
 
+
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """These tests answer one part at a time; the guard that forbids it while more waits has its own tests (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)
+
 NOW = datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc)  # Wednesday 10:00 in Israel
 
 

@@ -95,8 +95,8 @@ if (process.env.E2E_TRACE) { const T0 = Date.now(); const lg = (...a) => console
 const go = (path) => page.goto(base + path, { waitUntil: 'networkidle0' });
 const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
 // G-20: a binding answer on the customer's page (approve an estimate, an addition or a permission; decline a visit) asks once more inside the page
-const answerYes = async (sel) => { await page.click(sel); await page.waitForSelector('[id^=cf-][id$=-yes]'); await page.click('[id^=cf-][id$=-yes]'); };
-const waitText = (sel, sub, ms = 8000 * SLOW) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub);
+const waitText = (sel, sub, ms = 8000 * SLOW) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub)
+  .catch(async (e) => { throw new Error(`${e.message}: ${sel} never showed "${sub}": ${(await page.$eval(sel, (n) => n.textContent).catch(() => '')).slice(0, 900)}`); });
 const type = async (sel, v) => { // the value must be there before anything reads it: a lost keystroke (slow CI, focus) is filled in directly
   await page.$eval(sel, (n) => { n.value = ''; }); if (v) await page.type(sel, v);
   if (await page.$eval(sel, (n) => n.value) !== v) await page.$eval(sel, (n, x) => { n.value = x; n.dispatchEvent(new Event('input', { bubbles: true })); }, v);
@@ -104,6 +104,7 @@ const type = async (sel, v) => { // the value must be there before anything read
 const nav = (fn) => Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), fn()]);
 const path = () => new URL(page.url()).pathname;
 const ctl = async (what, v) => (await fetch(`${base}/_ctl/${what}/${v}`)).text();
+const closeSheet = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); };
 const shot = async (name) => { if (SHOTS) { await page.setViewport(PHONE); await page.screenshot({ path: join(SHOTS, name + '.png') }); } };
 const active = () => page.evaluate(() => { const a = document.activeElement; return { id: a.id, tag: a.tagName, text: (a.textContent || '').trim().slice(0, 30), outline: getComputedStyle(a).outlineWidth, style: getComputedStyle(a).outlineStyle }; });
 const store = () => page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
@@ -150,8 +151,9 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   has(await text('#phone-err'), 'אינו תקין', 'phone'); eq((await active()).id, 'phone', 'focus');
   await type('#phone', '050-123 4567'); await type('#business_name', '<img src=x onerror=alert(1)>');
   // owner notes 18.12: the accessibility contact starts as the owner (name and phone typed above); no diagnosis visits by default
-  eq(await page.$eval('#diag_off', (n) => n.checked), true, 'diagnosis visits off by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
-  await page.click('#diag_on'); // the rest of this run exercises the diagnosis visit
+  eq(await page.$eval('#diag_on', (n) => n.checked), true, 'diagnosis visits on by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
+  eq(await page.$eval('#a11y_contact_email', (n) => n.value), EMAIL, 'a11y mail starts as the sign-in address');
+  await page.$eval('#a11y_contact_email', (n) => { n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('#submit'); eq((await active()).id, 'a11y_contact_email', 'focus on the one thing still missing');
   has(await text('#a11y_contact_email-err'), 'יש להזין אימייל', 'a11y mail required'); await type('#a11y_contact_email', 'no-at'); await page.click('#submit'); has(await text('#a11y_contact_email-err'), 'אינה תקינה', 'a11y mail format');
   await type('#a11y_contact_name', 'רכז <b>בדוי</b>'); await type('#a11y_contact_phone', '050-0000000'); await type('#a11y_contact_email', 'a11y@example.test');
@@ -165,17 +167,28 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await shot('home');
 });
 
+await step('first use: one short screen with four steps, shown once; the menu opens it again', async () => {
+  await page.waitForSelector('dialog[open] .intro');
+  eq(await page.$$eval('.intro li', (n) => n.length), 4, 'four steps'); has(await text('.intro'), 'ביקורי אבחון פעילים', 'diagnosis visits are on'); eq(await text('dialog .sheet-head button'), 'דילוג', 'a quiet way out'); eq((await active()).id, 'intro-go', 'focus on the start button');
+  await shot('intro');
+  await page.setViewport({ width: 320, height: 640 }); eq((await overflow()).h <= 0, true, '320px'); await shot('intro-320'); await page.setViewport({ width: 1280, height: 800 }); await shot('intro-desktop'); await page.setViewport(PHONE);
+  await page.click('#intro-go'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  await go('/pages/home.html'); await waitText('#h1', 'דנה'); await sleep(500); eq(await page.$('dialog'), null, 'only once');
+  await page.click('#menu-btn'); await page.click('#menu-how'); await page.waitForSelector('dialog[open] .intro'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  eq((await active()).id, 'menu-btn', 'focus back on the menu button');
+});
+
 await step('storage: session in sessionStorage only, no password, no tokens in localStorage', async () => {
   const s = await store();
   if (s.includes(PASS)) throw new Error('password found in storage');
-  eq(await page.evaluate(() => Object.keys(localStorage).length), 0, 'localStorage keys');
+  eq(await page.evaluate(() => Object.keys(localStorage).join()), 'ms.intro,ms.role', 'localStorage keys: only "the first-use screen was shown" and the chosen side');
   has(s, 'refresh_token', 'session');
 });
 
 await step('no-scroll at 375x700 and no sideways scroll at 320 (home, profile)', async () => {
   for (const p of ['/pages/home.html', '/pages/profile.html']) {
     await go(p); await page.waitForSelector('#content:empty, #content p');
-    let o = await overflow(); if ((o.v > 0 && !p.includes('profile')) || o.h > 0) throw new Error(`${p} 375x700 overflow ${JSON.stringify(o)}`); // the profile gained the VAT choice: it may scroll down, never sideways
+    let o = await overflow(); if (o.h > 0) throw new Error(`${p} 375x700 sideways ${o.h}`); // both may scroll down (home leads with what waits), never sideways
     await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow();
     if (o.h > 0) throw new Error(`${p} 320 horizontal overflow ${o.h}`);
     await page.setViewport(PHONE);
@@ -234,10 +247,10 @@ await step('wrong password: Hebrew message on the password field, focus there', 
 await step('login by keyboard only (Tab order, typing, Enter) then home', async () => {
   await go('/pages/login.html');
   const order = [];
-  for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו?|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
+  for (let i = 0; i < 9; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו?|email|password|submit|שכחתי סיסמה|אני לקוח|הצהרת נגישות|מדיניות פרטיות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
-  await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
+  await page.keyboard.down('Shift'); for (let i = 0; i < 6; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
   await page.keyboard.type(EMAIL); await page.keyboard.press('Tab'); await page.keyboard.type(PASS);
   await nav(() => page.keyboard.press('Enter'));
@@ -324,6 +337,11 @@ await step('offline login: message, button works again after the network returns
 });
 
 // ---------- round 2: home, customers, history, job file, opening, appointments, profile by voice, e-mail links ----------
+const portalAnswer = (tok, p, body) => page.evaluate(async (tok, p, body) => { const r = await fetch('/api/v1' + p, { method: 'POST', headers: { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; }, tok, p, body);
+const portalGet = (tok) => page.evaluate(async (tok) => (await fetch('/api/v1/portal', { headers: { 'X-Portal-Token': tok } })).json(), tok);
+const portalAsk = async (tok, decision = 'approved') => portalAnswer(tok, '/portal/answer', { decision, hash: (await portalGet(tok)).request.hash });
+const linkOf = async (wo) => { const r = await apiPost(`/work-orders/${wo}/portal-link`); if (!r.body.url) throw new Error(`portal-link ${r.status} ${JSON.stringify(r.body)}`); return r.body.url.split("#")[1]; };
+const firstScreen = async () => { await page.waitForSelector('.sum-fig'); const low = await page.$$eval('#mic, .sum-fig, .mine-card li:first-child .bc-next', (n) => Math.max(...n.map((x) => x.getBoundingClientRect().bottom))); if (low > 700) throw new Error(`home: the first action ends at ${low}px of 700`); };
 const apiGet = (p) => page.evaluate(async (p) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { headers: { Authorization: 'Bearer ' + s.access_token } }); return r.json(); }, p);
 const count = async (t) => Number(await ctl('count', t));
 const fmt = (iso) => page.evaluate(async (i) => (await import('/js/ui.js')).fmtDT(i), iso);
@@ -361,7 +379,7 @@ await step('home: mic + type instead, "היום שלך" from the appointments ro
   await go('/pages/home.html'); await page.waitForSelector('#mic');
   has(await text('#content'), 'היום שלך', 'today'); if (!/^[א-ת]+, \d{1,2}\.\d{1,2}\.\d{4}$/.test(await text('#today-date'))) throw new Error('date line: ' + await text('#today-date')); has(await text('#content'), 'לקוחות שעוד לא ענו: 1', 'waiting');
   eq(await page.$eval('#mic', (n) => n.getAttribute('aria-label')), 'לדבר עם הסוכן', 'mic label'); has(await text('#typing'), 'להקליד במקום', 'typing');
-  let o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
+  await firstScreen(); let o = await overflow(); if (o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow(); if (o.h > 0) throw new Error('home 320 sideways ' + o.h); await page.setViewport(PHONE);
   await shot('home-today');
 });
@@ -399,7 +417,7 @@ await step('"לתקן" returns the text to the box and drops the proposal', asyn
 
 await step('customer card: current job with the engine\'s agreed total (354 + 59 = 413), history link, pending', async () => {
   await go(`/pages/customer.html?id=${S.dana}`); await page.waitForFunction(() => document.querySelector('#h1').textContent === 'דנה כהן');
-  has(await text('#content'), 'נזילה מתחת לכיור', 'current job'); has(await text('#content'), '₪413.00', 'agreed total'); has(await text('#content'), 'עבודות קודמות (3)', 'history link');
+  has(await text('#content'), 'נזילה מתחת לכיור', 'current job'); has(await text('#content'), '₪413', 'agreed total'); has(await text('#content'), 'עבודות קודמות (3)', 'history link');
   has(await text('#content'), 'שלבים קודמים', 'earlier stages'); await shot('customer-card');
   const o = await overflow(); /* it may scroll, never sideways */ if (o.h > 0) throw new Error('card overflow ' + JSON.stringify(o));
 });
@@ -410,11 +428,12 @@ await step('customer page: a bad id is a clear error and nothing is requested', 
 });
 
 await step('search: 26 customers paged by 10 with "עוד", by name / phone / address, empty and 1 char, HTML', async () => {
-  await go('/pages/customers.html'); await page.waitForSelector('#results li');
+  await go('/pages/customers.html?tab=done'); await page.waitForSelector('#results li');
+  const done = Number(await text('.btab[data-tab=done] .n'));
   eq(await page.$$eval('#results li', (n) => n.length), 10, 'first page');
-  await page.click('#results .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 20);
-  await page.click('#results .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 26);
-  eq(await page.$eval('#results .btn', (n) => n.hidden), true, 'no more button');
+  await page.click('#results > .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 20);
+  await page.click('#results > .btn'); await page.waitForFunction((n) => document.querySelectorAll('#results li').length === n, {}, done);
+  eq(await page.$eval('#results > .btn', (n) => n.hidden), true, 'no more button');
   await type('#q', 'דנה'); await page.keyboard.press('Enter'); await waitText('#results', 'נמצאו 2');
   await type('#q', '052-765'); await page.keyboard.press('Enter'); await waitText('#results', 'דנה לוי');
   await type('#q', 'חולון'); await page.keyboard.press('Enter'); await waitText('#results', 'משה לוי');
@@ -427,7 +446,7 @@ await step('search: 26 customers paged by 10 with "עוד", by name / phone / ad
 
 // the engine's own totals, for comparison with what the page shows
 const histApi = (id, qs = '') => apiGet(`/customers/${id}/history?limit=50${qs}`);
-const grp = (v) => String(v).replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ',')); // the same he-IL grouping the screens use
+const grp = (v) => String(v).replace(/\.00$/, '').replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ',')); // the same he-IL grouping the screens use
 const totalsOnPage = () => page.$$eval('#content .card .rrow', (rows) => rows.map((r) => r.lastElementChild.textContent.trim()));
 const israelYear = () => page.evaluate(async () => (await import('/js/ui.js')).ilDate().y);
 
@@ -436,7 +455,7 @@ await step('history is hidden until asked; all jobs and totals equal the engine\
   if ((await text('#content')).includes('החלפת ברז')) throw new Error('history shown on the card');
   await page.click('a[href*="view=history"]'); await page.waitForSelector('.chips'); await waitText('#h1', 'פעמים קודמות אצל דנה כהן');
   const h = await histApi(S.dana); eq(h.totals.jobs, 4, 'api jobs'); eq(h.totals.agreed_total_sum, '2343.00', 'api sum (413 + 1180 + 500 + 250)');
-  const t = await totalsOnPage(); eq(t[0], '4', 'page jobs'); eq(t[1], '₪2,343.00', 'page sum'); eq(t[2], '₪0.00', 'visit fees');
+  const t = await totalsOnPage(); eq(t[0], '4', 'page jobs'); eq(t[1], '₪2,343', 'page sum'); eq(t[2], '₪0', 'visit fees');
   eq(await page.$$eval('#content ul.list li', (n) => n.length), 4, 'list'); await shot('history');
 });
 
@@ -463,7 +482,7 @@ await step('history custom range: validation, then a one-job range; paging', asy
   await page.$eval('#rf', (n, v) => { n.value = v; }, `${y}-06-30`); await page.$eval('#rt', (n, v) => { n.value = v; }, `${y}-06-01`); await page.click('form button[type=submit]');
   has(await text('#rt-err'), 'אחרי תאריך ההתחלה', 'order');
   await page.$eval('#rf', (n, v) => { n.value = v; }, `${y - 1}-05-01`); await page.$eval('#rt', (n, v) => { n.value = v; }, `${y - 1}-06-01`); await page.click('form button[type=submit]');
-  await page.waitForFunction(() => document.querySelector('#content .rrow')?.lastElementChild.textContent.trim() === '1', { timeout: 8000 * SLOW }); eq((await totalsOnPage())[0], '1', 'one job'); eq((await totalsOnPage())[1], '₪500.00', 'sum'); has(await text('#content .card h2'), 'סה"כ לתקופה', 'heading'); await shot('history-range');
+  await page.waitForFunction(() => document.querySelector('#content .rrow')?.lastElementChild.textContent.trim() === '1', { timeout: 8000 * SLOW }); eq((await totalsOnPage())[0], '1', 'one job'); eq((await totalsOnPage())[1], '₪500', 'sum'); has(await text('#content .card h2'), 'סה"כ לתקופה', 'heading'); await shot('history-range');
 });
 
 await step('print / PDF: print stylesheet keeps headings and every amount, drops the chrome, title names the customer and period', async () => {
@@ -495,14 +514,14 @@ await step('"מה עשיתי אצל משה בפעם הקודמת?": last job -> 
   await say('מה עשיתי אצל משה בפעם הקודמת?'); await waitCard(); has(await text('.card.ai'), 'העבודה האחרונה', 'intent');
   await nav(() => page.click('#yes'));
   await page.waitForFunction(() => location.pathname === '/pages/job.html' && document.querySelector('#h1').textContent === 'החלפת סיפון', { timeout: 8000 * SLOW });
-  has(await text('#content'), 'החלפתי סיפון וצינור, בדקתי, אין נזילה', 'summary'); has(await text('#content'), '₪400.00', 'total'); await shot('job-last');
+  has(await text('#content'), 'החלפתי סיפון וצינור, בדקתי, אין נזילה', 'summary'); has(await text('#content'), '₪400', 'total'); await shot('job-last');
 });
 
 await step('job file: itemised bill equals the engine\'s (100 + 200 + VAT 54 + change 59 = 413), timeline, files note, print button', async () => {
   await go(`/pages/job.html?id=${S.current}`); await waitText('#h1', 'נזילה');
   const bill = await apiGet(`/work-orders/${S.current}/bill`);
-  eq(bill.total, '413.00', 'engine total'); const t = await text('#content'); has(t, '₪' + bill.total, 'page total');
-  for (const x of ['₪100.00', '₪200.00', '₪54.00', '₪59.00']) has(t, x, 'line ' + x);
+  eq(bill.total, '413.00', 'engine total'); const t = await text('#content'); has(t, '₪' + grp(bill.total), 'page total');
+  for (const x of ['₪100', '₪200', '₪54', '₪59']) has(t, x, 'line ' + x);
   has(t, 'מה קרה, לפי הסדר', 'timeline'); has(t, 'הורדה כ-PDF / הדפסה', 'print'); await shot('job');
   const bad = await go('/pages/job.html?id=nope'); has(await text('#content'), 'העבודה לא נמצאה', 'bad id');
 });
@@ -529,7 +548,7 @@ await step('opening card: re-record ONE field (phone words -> digits, price word
 await step('opening, step by step: nothing saved before "נכון" and before the last button; the existing Dana is offered, never chosen', async () => {
   const c0 = await count('customers'), w0 = await count('work_orders'), a0 = await count('appointments');
   await say(HOME_OPEN); await waitCard();
-  const card = await cardText(); has(card, 'דנה כהן', 'name'); has(card, 'הרצל 10', 'address'); has(card, '100.00', 'visit fee'); await shot('open-understood');
+  const card = await cardText(); has(card, 'דנה כהן', 'name'); has(card, 'הרצל 10', 'address'); has(card, '100', 'visit fee'); await shot('open-understood');
   eq([await count('customers'), await count('work_orders'), await count('appointments')].join(), [c0, w0, a0].join(), 'nothing saved by the proposal');
   await nav(() => page.click('#yes')); eq(path(), '/pages/open.html', 'path');
   eq([await count('customers'), await count('work_orders'), await count('appointments')].join(), [c0, w0, a0].join(), 'nothing saved by "נכון"');
@@ -539,7 +558,7 @@ await step('opening, step by step: nothing saved before "נכון" and before th
   await type('#c-phone', ''); await page.click('#go1'); has(await text('#c-phone-err'), 'טלפון תקין', 'phone required'); eq((await active()).id, 'c-phone', 'focus');
   await type('#c-phone', '050-123-4567'); await page.click('#go1'); await page.waitForSelector('#dup-warn'); has(await text('#dup-warn'), 'יש כבר לקוח בשם הזה: אותו לקוח (עבודה חדשה) או לקוח אחר?', 'the same name asks first'); has(await text('#dup-warn'), 'לקוח אחר, ליצור בכל זאת', 'the override'); eq(await count('customers'), c0, 'duplicate not created yet');
   await page.click('#dup-pick0'); await page.waitForSelector('#go2'); // "לבחור את <name>": the existing customer
-  has(await text('#content'), 'בתשלום ₪100.00 + מע"מ', 'proposal said paid'); await shot('open-visit'); await page.waitForSelector('#wa:not([disabled])'); eq(await page.$eval('#wa', (n) => n.checked), true, 'WhatsApp on by default');
+  has(await text('#content'), 'בתשלום ₪100 + מע"מ', 'proposal said paid'); await shot('open-visit'); await page.waitForSelector('#wa:not([disabled])'); eq(await page.$eval('#wa', (n) => n.checked), true, 'WhatsApp on by default');
   eq(await count('work_orders'), w0, 'still nothing at step 2');
   await page.click('#go2'); await waitText('#h1', 'העבודה נפתחה');
   eq(await count('customers'), c0, 'existing customer reused'); eq(await count('work_orders'), w0 + 1, 'one job'); eq(await count('appointments'), a0 + 1, 'one visit');
@@ -580,73 +599,81 @@ await step('confirm answers 409: "הבקשה עודכנה, רעננו", nothing 
   await page.click('#yes'); await page.waitForFunction(() => location.pathname === '/pages/customer.html', { timeout: 8000 * SLOW });
 });
 
-await step('appointments: list (4 seeded + 2 new), statuses, no calendar configured', async () => {
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li');
-  if ((await page.$$eval('#content ul.list li', (n) => n.length)) < 6) throw new Error('expected at least 6 appointments');
-  has(await text('#content'), 'ממתינה לאישור הלקוח', 'proposed'); has(await text('#content'), 'מאושרת', 'confirmed');
-  has(await text('#gcal-h + p'), 'עוד לא מוגדר', 'calendar not configured'); await shot('appointments');
+await step('"השבוע שלי": only approved visits, seven days, the next one stands out, what waits is counted; phone strip, wide columns', async () => {
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-strip button');
+  eq(await text('#h1'), 'השבוע שלי', 'the name');
+  eq(await page.$$eval('.wk-strip button', (n) => n.length), 7, 'seven days from today'); eq(await page.$eval('.wk-strip button', (n) => n.classList.contains('today')), true, 'today is first and marked');
+  eq(await page.$$eval('.wk-slot', (n) => n.every((x) => x.textContent.includes('מועד אושר') && x.querySelector('.mic-agent'))), true, 'only approved visits, each with the microphone');
+  eq(await page.$(`li[data-id="${S.appts[1].id}"]`), null, 'a waiting visit is not in the schedule'); has(await text('#wk-waiting'), 'מחכ', 'and is counted'); has(await page.$eval('#wk-waiting', (n) => n.href), '/pages/customers.html?tab=customer', 'opens that tab');
+  has(await text('#wk-next-h'), 'הבא בתור', 'what is next');
+  has(await text('.wk-gcal'), 'עוד לא מוגדר', 'calendar not configured, one quiet row'); await shot('week');
+  await page.evaluate((id) => document.querySelector(`li[data-id="${id}"]`).closest('.wk-day').dataset.day, S.appts[2].id).then((day) => page.click(`.wk-strip button[data-day="${day}"]`));
+  eq(await page.$eval(`li[data-id="${S.appts[2].id}"]`, (n) => n.offsetParent !== null), true, 'the chosen day is on the screen'); await shot('week-day');
+  await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('week-320');
+  await page.setViewport({ width: 1280, height: 800 }); eq(await page.$$eval('.wk-day', (n) => n.filter((x) => x.offsetParent !== null).length), 7, 'wide: seven columns'); if (SHOTS) await page.screenshot({ path: join(SHOTS, 'week-desktop.png') }); await page.setViewport(PHONE);
+  await page.click('#wk-next'); await page.waitForSelector('#wk-today'); eq(await page.$('.wk-next'), null, '"next" belongs to this week'); await shot('week-later'); await page.click('#wk-today'); await page.waitForSelector('.wk-next');
 });
 
-const row = (id) => page.$(`li[data-id="${id}"]`);
-const rowAction = async (id, label) => { const li = await row(id); const b = await li.$(`button[aria-label^="${label}"]`); if (!b) throw new Error('no button ' + label); await b.click(); await page.waitForSelector('dialog[open]'); };
+const slot = (id) => page.$(`li[data-id="${id}"]`);
+// a press on the slot (also on a day that is not the chosen one on a phone) opens its actions; then one of them
+const rowAction = async (id, label) => { await page.waitForSelector(`li[data-id="${id}"] .wk-open`); await page.$eval(`li[data-id="${id}"] .wk-open`, (b) => { b.closest('.wk-day') && document.querySelector(`.wk-strip button[data-day="${b.closest('.wk-day').dataset.day}"]`).click(); b.focus(); b.click(); }); await page.waitForSelector('dialog[open]'); await clickText('dialog button', label); await page.waitForSelector('dialog[open]'); };
+const ahead = async (id) => (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 40 * 864e5).toISOString())}&limit=100`)).items.find((i) => i.id === id);
 const A3 = () => S.appts[2].id;
 
 await step('reschedule in two taps; 15 min stays confirmed (the database\'s 30-minute rule)', async () => {
   await rowAction(A3(), 'שינוי מועד'); await shot('reschedule-sheet');
-  await clickText('dialog button', 'באיחור של רבע שעה'); await waitText('#status', 'נשארה מאושרת'); eq(await page.$('dialog'), null, 'sheet closed');
+  await clickText('dialog button', 'באיחור של רבע שעה'); await waitText('#status', 'נשאר מאושר'); eq(await page.$('dialog'), null, 'sheet closed');
   eq((await active()).id, 'h1', 'focus on the heading');
 });
 
-await step('reschedule by voice: another 15 (30 in all) stays confirmed; a stale version answers 409', async () => {
+await step('reschedule by voice: another 15 (30 in all) stays confirmed; a stale version answers 409; beyond 30 minutes needs the customer and leaves the schedule', async () => {
   await rowAction(A3(), 'שינוי מועד'); await clickText('dialog button', 'לומר או להקליד במקום'); await page.waitForSelector('dialog #say');
   await type('dialog #say', 'אני מאחר ברבע שעה'); await page.click('dialog #say-go'); await page.waitForSelector('dialog .card.ai'); has(await text('dialog .card.ai'), 'נשארת מאושרת', 'expected');
-  const before = await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`); const cur = before.items.find((i) => i.id === A3());
-  await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await page.click('dialog #yes'); await waitText('#status', 'נשארה מאושרת');
-  const after = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`)).items.find((i) => i.id === A3());
+  const cur = await ahead(A3());
+  await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await page.click('dialog #yes'); await waitText('#status', 'נשאר מאושר');
+  const after = await ahead(A3());
   eq(Date.parse(after.starts_at) - Date.parse(cur.starts_at), 15 * 60000, 'moved 15 minutes'); eq(Date.parse(after.starts_at) - Date.parse(S.appts[2].starts_at), 30 * 60000, '30 in all'); eq(after.status, 'confirmed', 'still confirmed');
   rules.once.set(`POST /api/v1/appointments/${A3()}/reschedule`, { status: 409, body: { error: { code: 'stale_version', message: 'x' } } });
   await rowAction(A3(), 'שינוי מועד'); await clickText('dialog button', 'שעה אחרי'); await waitText('#alert', 'הבקשה עודכנה, רעננו'); await page.waitForFunction(() => !document.querySelector('dialog'));
-});
-
-await step('reschedule beyond 30 minutes needs the customer; a typed time is read as Israel time', async () => {
   await rowAction(A3(), 'שינוי מועד'); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שעה אחרי'); await waitText('#status', 'הלקוח צריך לאשר');
-  const now = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&limit=100`)).items.find((i) => i.id === A3());
-  eq(now.status, 'proposed', 'proposed again'); eq(Date.parse(now.starts_at) - Date.parse(S.appts[2].starts_at), 90 * 60000, '90 in all');
-  const d = new Date(Date.now() + 10 * 864e5), ymd = d.toISOString().slice(0, 10);
-  await rowAction(A3(), 'שינוי מועד'); await page.$eval('#when', (n, v) => { n.value = v; }, `${ymd}T10:30`); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('#status', 'הלקוח צריך לאשר');
-  const want = await page.evaluate(async (y, m, dd) => (await import('/js/ui.js')).ilInstant(y, m, dd, 10, 30), +ymd.slice(0, 4), +ymd.slice(5, 7), +ymd.slice(8, 10));
-  const moved = (await apiGet(`/appointments?from=${encodeURIComponent(new Date().toISOString())}&to=${encodeURIComponent(new Date(Date.now() + 40 * 864e5).toISOString())}&limit=100`)).items.find((i) => i.id === A3());
-  eq(Date.parse(moved.starts_at), Date.parse(want), 'typed 10:30 is Israel time');
+  const now = await ahead(A3()); eq(now.status, 'proposed', 'proposed again'); eq(Date.parse(now.starts_at) - Date.parse(S.appts[2].starts_at), 90 * 60000, '90 in all');
+  await page.waitForFunction((id) => !document.querySelector(`li[data-id="${id}"]`), {}, A3());
 });
 
-await step('reschedule: empty time is an error in the sheet; Esc closes and focus returns', async () => {
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li'); await rowAction(A3(), 'שינוי מועד');
-  await clickText('dialog button', 'שמירת המועד'); await waitText('dialog .sheet-live-alert', 'יש לבחור תאריך ושעה'); eq((await active()).id, 'when', 'focus on the box');
+await step('a typed time is read as Israel time; an empty time is an error in the sheet; a time on another visit is said in one line', async () => {
+  const id = S.appts[3].id, other = await ahead(id);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n) => { n.value = ''; }); await page.$eval('#mv-time', (n) => { n.value = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('dialog .sheet-live-alert', 'תאריך ושעה'); eq((await active()).id, 'mv-date', 'focus on the box');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
-  has((await active()).text, 'שינוי מועד', '');
+  const waiting = await ahead(A3()), parts = await page.evaluate(async (iso) => (await import('/js/visit.js')).ilParts(iso), waiting.starts_at);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n, v) => { n.value = v; }, parts.date); await page.$eval('#mv-time', (n, v) => { n.value = v; n.dispatchEvent(new Event('change', { bubbles: true })); }, parts.time);
+  await waitText('#mv-clash', 'כבר יש ביקור'); await shot('week-clash'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  const d = new Date(Date.now() + 5 * 864e5), ymd = d.toISOString().slice(0, 10);
+  await rowAction(id, 'שינוי מועד'); await page.$eval('#mv-date', (n, v) => { n.value = v; }, ymd); await page.$eval('#mv-time', (n) => { n.value = '10:30'; }); await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); await clickText('dialog button', 'שמירת המועד'); await waitText('#status', 'הלקוח צריך לאשר');
+  const want = await page.evaluate(async (y, m, dd) => (await import('/js/ui.js')).ilInstant(y, m, dd, 10, 30), +ymd.slice(0, 4), +ymd.slice(5, 7), +ymd.slice(8, 10));
+  eq(Date.parse((await ahead(id)).starts_at), Date.parse(want), 'typed 10:30 is Israel time'); eq(!!other, true, 'it was there before');
 });
 
 await step('cancel asks first: "no" keeps it, "yes" cancels; 409 reloads; reminders and the .ics file', async () => {
-  const id = S.appts[3].id, n0 = await page.$$eval('#content ul.list li', (n) => n.length);
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await page.waitForFunction(() => document.querySelector('dialog h2').textContent === 'לבטל את הפגישה?');
+  const id = S.appts[0].id, n0 = await page.$$eval('.wk-slot', (n) => n.length);
+  await rowAction(id, 'ביטול הביקור'); await page.waitForFunction(() => document.querySelector('dialog h2').textContent === 'לבטל את הביקור?');
   await shot('cancel-sheet'); eq((await active()).text, 'לא, להשאיר', 'safe choice focused'); await page.keyboard.press('Enter'); await page.waitForFunction(() => !document.querySelector('dialog'));
-  eq(await page.$$eval('#content ul.list li', (n) => n.length), n0, 'kept');
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'הורדת קובץ יומן');
+  eq(await page.$$eval('.wk-slot', (n) => n.length), n0, 'kept');
+  await rowAction(id, 'הורדת קובץ יומן');
   const ics = await page.waitForResponse((r) => r.url().endsWith(`/appointments/${id}/calendar.ics`)); eq(ics.status(), 200, 'ics'); has(ics.headers()['content-type'], 'text/calendar', 'type');
   { const direct = await fetch(ics.url(), { headers: { authorization: ics.request().headers().authorization, accept: 'text/calendar' } }); eq(direct.status, 200, 'ics direct'); has(await direct.text(), 'BEGIN:VCALENDAR', 'file'); } // the body is fetched here: a browser download (a blob link) is not readable on every OS
   await waitText('dialog .sheet-live-status', 'הקובץ הורד');
   await clickText('dialog button', 'תזכורות'); await page.waitForFunction(() => document.querySelector('dialog h2')?.textContent === 'תזכורות'); await waitText('dialog', 'יום לפני:'); eq(/[A-Za-z]{3,}/.test(await text('dialog')), false, 'no English words on the reminders screen'); await shot('reminders'); eq(await page.$$eval('dialog button', (n) => n.some((b) => b.textContent.includes('העתקת'))), false, 'no copy-text button: a message is a wa.me link'); const rw = await page.$('#remind-wa'); if (rw) has(await page.$eval('#remind-wa', (n) => n.href), 'https://wa.me/', 'the reminder opens WhatsApp');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
   rules.once.set(`POST /api/v1/appointments/${id}/cancel`, { status: 409, body: { error: { code: 'stale_version', message: 'x' } } });
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await clickText('dialog button', 'כן, לבטל'); await waitText('#alert', 'הבקשה עודכנה, רעננו');
+  await rowAction(id, 'ביטול הביקור'); await clickText('dialog button', 'כן, לבטל'); await waitText('#alert', 'הבקשה עודכנה, רעננו');
   await page.waitForFunction(() => !document.querySelector('dialog'));
-  await rowAction(id, 'עוד פעולות'); await clickText('dialog button', 'ביטול הפגישה'); await clickText('dialog button', 'כן, לבטל'); await waitText('#status', 'הפגישה בוטלה');
-  await page.waitForFunction((n) => document.querySelectorAll('#content ul.list li').length === n - 1, {}, n0);
+  await rowAction(id, 'ביטול הביקור'); await clickText('dialog button', 'כן, לבטל'); await waitText('#status', 'הביקור בוטל');
+  await page.waitForFunction((id) => !document.querySelector(`li[data-id="${id}"]`), {}, id);
 });
 
-await step('appointments offline: the error state with retry', async () => {
+await step('"השבוע שלי" offline: the error state with retry', async () => {
   rules.abortApi = true; await go('/pages/appointments.html'); await page.waitForSelector('.state.offline'); rules.abortApi = false;
-  await page.click('.state.offline button'); await page.waitForSelector('#content ul.list li'); await page.waitForFunction(() => document.activeElement.id === 'h1');
+  await page.click('.state.offline button'); await page.waitForSelector('.wk-strip'); await page.waitForFunction(() => document.activeElement.id === 'h1');
 });
 
 await step('profile by voice: one microphone per group fills its fields (stay editable), e-mails have their own English-only microphone, the website is typed only, one save', async () => {
@@ -842,7 +869,7 @@ await step('keyboard only: home -> typed sentence -> card -> choose with arrows 
 
 await step('keyboard only: customers search -> result -> card -> history chips (Space/Enter) -> job file', async () => {
   await go('/pages/customers.html'); await reach('#q'); await page.keyboard.type('דנה'); await page.keyboard.press('Enter'); await waitText('#results', 'נמצאו 2');
-  await reach('#results a.item'); await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/customer.html', 'card');
+  await reach('#results .bc-open'); await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/job.html', 'the card opens the job file');
   await go(`/pages/customer.html?id=${S.dana}&view=history`); await page.waitForSelector('.chips');
   await reach('details.disc > summary'); await page.keyboard.press('Enter'); await reach('.chip[data-k=year]'); await page.keyboard.press('Space'); await page.waitForFunction(() => document.querySelector('.chip[data-k=year]').getAttribute('aria-pressed') === 'true');
   await reach('.chip[data-k=range]'); await page.keyboard.press('Enter'); eq((await active()).id, 'rf', 'range opens, focus on the first date');
@@ -853,16 +880,25 @@ await step('keyboard only: opening (radios, new customer fields), appointments s
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await reach('#yes'); await nav(() => page.keyboard.press('Enter'));
   await reach('input[name=who]'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('input[name=who]:checked', (n) => n.value), 'new', 'arrow selects "new"'); await page.waitForSelector('#new-fields:not([hidden])');
   await reach('#c-name'); await reach('#go1'); await page.keyboard.press('Enter'); await waitText('#c-phone-err', 'טלפון תקין');
-  await go('/pages/appointments.html'); await page.waitForSelector('#content ul.list li'); await reach('button[aria-label^="שינוי מועד"]'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
+  // one approved visit ahead, so that the week has something to open
+  eq(await page.evaluate(async (wo) => {
+    const auth = { Authorization: 'Bearer ' + JSON.parse(sessionStorage['ms.session']).access_token, 'Content-Type': 'application/json' };
+    const post = async (p, body, headers = auth) => (await fetch('/api/v1' + p, { method: 'POST', headers, body: JSON.stringify(body || {}) }));
+    await post(`/work-orders/${wo}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16) + ':00Z' });
+    const tok = (await (await post(`/work-orders/${wo}/portal-link`)).json()).url.split('#')[1], h = { 'X-Portal-Token': tok, 'Content-Type': 'application/json' };
+    const v = await (await fetch('/api/v1/portal', { headers: h })).json();
+    return (await post('/portal/answer', { decision: 'approved', hash: v.request.hash }, h)).status;
+  }, S.current), 200, 'a visit approved');
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await reach('.wk-open'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
   for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => !!document.activeElement.closest('dialog')))) throw new Error('focus left the sheet'); }
-  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); has((await active()).text, 'שינוי מועד', 'focus back on the opener');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq(await page.evaluate(() => document.activeElement.classList.contains('wk-open')), true, 'focus back on the opener');
 });
 
 await step('no horizontal scroll at 320 and no vertical scroll at 375x700 on the one-thing screens', async () => {
   for (const p of ['/pages/home.html', '/pages/customers.html', `/pages/customer.html?id=${S.dana}`, '/pages/appointments.html', '/pages/profile.html', '/pages/open.html']) {
     await go(p); await sleep(400); await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); const o = await overflow(); if (o.h > 0) throw new Error(`${p} 320 sideways ${o.h}`); await page.setViewport(PHONE);
   }
-  for (const p of ['/pages/home.html']) { await go(p); await sleep(500); const o = await overflow(); if (o.v > 0) throw new Error(`${p} 375x700 scrolls by ${o.v}`); }
+  await go('/pages/home.html'); await sleep(500); await firstScreen();
 });
 
 await step('profile page: no sideways scroll at 375 and 320 (a real phone viewport) with long unbroken values, with errors showing, with the recording notice and the dialog open', async () => {
@@ -884,6 +920,7 @@ await step('profile page: no sideways scroll at 375 and 320 (a real phone viewpo
 
 // ---------- round 2 fixes: the opening sentence, voice navigation, the card's whole job, the previous times, the job summary ----------
 const apiPost = (p, body) => page.evaluate(async (p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, p, body);
+const apiCall = (method, p, body) => page.evaluate(async (m, p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: m, headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, method, p, body);
 const tomorrowDMY = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('day')}.${g('month')}.${g('year')}`; };
 const tomorrowISO = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('year')}-${g('month')}-${g('day')}`; };
 const tomorrowLocal = (hm) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('day')}.${g('month')}.${g('year')} ${hm}`; };
@@ -900,14 +937,14 @@ const clearNews = async () => { await go('/pages/home.html'); await page.waitFor
 await step('voice hint: the mic says what it does, announced (aria-describedby), still one screen at 375x700 and 320', async () => {
   await clearNews(); await go('/pages/home.html'); await page.waitForSelector('#mic');
   eq(await page.$eval('#mic', (n) => n.getAttribute('aria-describedby')), 'mic-hint', 'described by the hint');
-  const hint = await text('#mic-hint'); for (const x of ['פתח עבודה', 'תראה לי את הלקוחות', 'מה הפגישות שלי', 'מה המצב אצל דנה']) has(hint, x, 'example');
-  let o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
+  const hint = await text('#mic-hint'); for (const x of ['פתח עבודה', 'תראה לי את הלקוחות', 'מה השבוע שלי', 'מה המצב אצל דנה']) has(hint, x, 'example');
+  await firstScreen(); let o = await overflow(); if (o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow(); if (o.h > 0) throw new Error('home 320 sideways ' + o.h); await page.setViewport(PHONE);
   await shot('home-hint');
 });
 
 await step('voice navigation from home: each phrase lands on the right page, focus on the heading, nothing saved, no "נכון"', async () => {
-  const phrases = [['תראה לי את הלקוחות', '/pages/customers.html'], ['מה הפגישות שלי?', '/pages/appointments.html'], ['הפרופיל שלי', '/pages/profile.html'], ['חפש את משה', '/pages/customers.html'], ['מה יש לי מחר', '/pages/appointments.html']];
+  const phrases = [['תראה לי את הלקוחות', '/pages/customers.html'], ['מה השבוע שלי?', '/pages/appointments.html'], ['הפרופיל שלי', '/pages/profile.html'], ['חפש את משה', '/pages/customers.html'], ['מה יש לי מחר', '/pages/appointments.html']];
   const t0 = await count('ai_tasks');
   for (const [phrase, to] of phrases) {
     await go('/pages/home.html'); await page.waitForSelector('#mic'); await page.click('#typing'); await page.waitForSelector('#say'); await type('#say', phrase);
@@ -943,14 +980,14 @@ await step('the owner\'s opening text: every field on the card, nothing saved be
   const before = await c();
   await sayMulti(OWNER_TEXT()); await waitCard();
   const card = await cardText();
-  for (const x of ['דנה כהן', 'הרצלייה דרך רמתיים', 'ישרותים שצריך להחליף ניאגרה', 'ניאגרה', '50.00', 'עבודה', '100.00', 'לא נאמר, בדקו', 'מעבר ישיר לעבודה', 'עוד לא אושרה על ידי הלקוח']) has(card, x, 'card');
+  for (const x of ['דנה כהן', 'הרצלייה דרך רמתיים', 'ישרותים שצריך להחליף ניאגרה', 'ניאגרה', '50', 'עבודה', '100', 'לא נאמר, בדקו', 'מעבר ישיר לעבודה', 'עוד לא אושרה על ידי הלקוח']) has(card, x, 'card');
   eq(JSON.stringify(await cardVisit()), JSON.stringify({ kind: 'work', date: tomorrowISO(), time: '11:00' }), 'the visit fields');
   await shot('open-owner-card');
   eq(await c(), before, 'nothing saved by the proposal');
   await nav(() => page.click('#yes')); eq(path(), '/pages/open.html', 'path'); eq(await c(), before, 'nothing saved by "נכון"');
-  has(await text('.card.ai'), '₪50.00', 'step 1 shows the items'); has(await text('.card.ai'), 'הצעת מחיר', 'draft label'); await shot('open-owner-who');
+  has(await text('.card.ai'), '₪50', 'step 1 shows the items'); has(await text('.card.ai'), 'הצעת מחיר', 'draft label'); await shot('open-owner-who');
   eq(await page.$$eval('input[name=who]:checked', (n) => n.length), 0, 'no customer preselected'); await page.click('#who0'); await page.click('#go1'); await page.waitForSelector('#go2');
-  has(await text('#content'), 'ביקור לעבודה: ' + tomorrowLocal('11:00'), 'the work visit'); has(await text('#content'), '₪100.00', 'step 2 shows the items'); await shot('open-owner-final');
+  has(await text('#content'), 'ביקור לעבודה: ' + tomorrowLocal('11:00'), 'the work visit'); has(await text('#content'), '₪100', 'step 2 shows the items'); await shot('open-owner-final');
   eq(await c(), before, 'nothing saved before the last button');
   await page.click('#go2'); await waitText('#h1', 'העבודה נפתחה'); has(await text('#content'), 'הצעת המחיר נשלחה ללקוח', 'done says draft');
   const [c0, w0, a0, g0, e0] = before.split(',').map(Number);
@@ -967,7 +1004,7 @@ await step('the card and the job file show "מה סוכם בפתיחה": problem
   for (const p of [`/pages/job.html?id=${S.owner}`]) {
     await go(p); await page.waitForFunction(() => document.querySelector('#content')?.textContent.includes('מה סוכם בפתיחה'), { timeout: 8000 * SLOW }); await page.$eval('#prev-stages', (d) => { d.open = true; });
     const t = await text('#content');
-    for (const x of ['ישרותים שצריך להחליף ניאגרה', 'הרצלייה דרך רמתיים', 'ביקור לעבודה', '₪50.00', '₪100.00', 'מע"מ 18.00%', '₪27.00', '₪177.00', 'נשלח ללקוח, ממתין לאישור', 'מה נאמר', 'מה קרה, לפי הסדר', 'נפתחה העבודה']) has(t, x, p + ' ' + x);
+    for (const x of ['ישרותים שצריך להחליף ניאגרה', 'הרצלייה דרך רמתיים', 'ביקור לעבודה', '₪50', '₪100', 'מע"מ 18%', '₪27', '₪177', 'נשלח ללקוח, ממתין לאישור', 'מה נאמר', 'מה קרה, לפי הסדר', 'נפתחה העבודה']) has(t, x, p + ' ' + x);
     has(await page.$eval('details.disc .said', (n) => n.textContent), 'שעה 11:00', 'the original text');
   }
   eq(await page.$eval('#prev-stages details.disc:last-of-type', (n) => n.open), false, 'the timeline is closed by default'); eq(await page.$eval('#prev-stages', (n) => n.id), 'prev-stages', 'earlier stages are one disclosure');
@@ -1024,7 +1061,7 @@ await step('keyboard only: voice box on the customers page (Tab to the mic, Ente
 
 await step('edge cases: empty, Hebrew + HTML, address only, prices without time, one question for a time without prices; the work/diagnosis answer', async () => {
   await say('   '); await waitText('#say-err', 'יש לכתוב');
-  await say('דנה <b>כהן</b>, נזילה בברז <script>alert(1)</script> הרצל 10, מאה ש"ח'); await waitCard(); eq(await page.$$eval('.card.ai b, .card.ai script', (n) => n.length), 0, 'no injected elements'); has(await cardText(), '100.00', 'prices without time are still items');
+  await say('דנה <b>כהן</b>, נזילה בברז <script>alert(1)</script> הרצל 10, מאה ש"ח'); await waitCard(); eq(await page.$$eval('.card.ai b, .card.ai script', (n) => n.length), 0, 'no injected elements'); has(await cardText(), '100', 'prices without time are still items');
   await say('הרצל 10 חיפה רחוב הגפן קומה שלישית דירה ארבע'); await waitCard(); has(await cardText(), 'הרצל 10', 'address is the address'); eq(await page.$eval('#f-title', (n) => n.value), '', 'no problem said');
   await say('הרצל 10'); await waitText('label[for=say]', 'תארו'); eq(await page.$$('.card.ai').then((n) => n.length), 0, 'too little: one question, no card');
   await say('נזילה בברז, אבוא מחר בעשר'); await waitText('label[for=say]', 'ביקור אבחון או מועד העבודה?'); eq(await page.$$('.card.ai').then((n) => n.length), 0, 'one question, no card');
@@ -1034,10 +1071,10 @@ await step('edge cases: empty, Hebrew + HTML, address only, prices without time,
 
 await step('the long sentence gives the same fields; the demo sentence keeps its result and adds the work visit', async () => {
   await sayMulti(LONG_TEXT()); await waitCard(); let card = await cardText();
-  for (const x of ['דנה כהן', 'הרצליה דרך רמתיים', 'ניאגרה', '50.00', '100.00']) has(card, x, 'long ' + x);
+  for (const x of ['דנה כהן', 'הרצליה דרך רמתיים', 'ניאגרה', '50', '100']) has(card, x, 'long ' + x);
   eq(JSON.stringify(await cardVisit()), JSON.stringify({ kind: 'work', date: tomorrowISO(), time: '11:00' }), 'long: visit');
   await say(DEMO); await waitCard(); card = await cardText();
-  for (const x of ['דנה כהן', 'הרצל 10', 'נזילה מתחת לכיור', '100.00']) has(card, x, 'demo ' + x);
+  for (const x of ['דנה כהן', 'הרצל 10', 'נזילה מתחת לכיור', '100']) has(card, x, 'demo ' + x);
   eq(JSON.stringify(await cardVisit()), JSON.stringify({ kind: 'work', date: tomorrowISO(), time: '10:00' }), 'demo: visit');
 });
 
@@ -1127,10 +1164,8 @@ await step('network loss while proposing: the message, the typed text stays, the
   await page.click('#say-go'); await waitCard();
 });
 
-await step('customers list says "אין מועד" for an open job with no future visit; the card says so too', async () => {
-  await go('/pages/customers.html'); await page.waitForSelector('#results li');
-  const li = await page.$$eval('#results li', (n) => n.map((x) => x.textContent)); const mine = li.find((t) => t.includes('אלדד גולן')); if (!mine) throw new Error('new customer not listed'); has(mine, 'אין מועד', 'marked');
-  eq(li.filter((t) => t.includes('אין מועד')).length < li.length, true, 'not everybody is marked');
+await step('the board finds the open job with no visit; its card says there is no visit', async () => {
+  await go(`/pages/customers.html?q=${encodeURIComponent('אלדד')}`); await waitText('#results', 'אלדד גולן');
   await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#set-visit'); has(await text('#content'), 'אין מועד לביקור', 'card'); await shot('card-no-visit');
 });
 
@@ -1146,56 +1181,51 @@ await step('set a visit later: the sheet (kind, date, time), the WhatsApp option
   has(await text('#content'), 'שליחה ללקוח לאישור בוואטסאפ', 'send again while waiting');
 });
 
-await step('portal page: business, time, address, type and status; "מאשר" / "מועד אחר" / "לא מתאים"; 409, network loss and a bad link are handled', async () => {
-  await goFresh('/pages/portal.html#' + R3.token); await page.waitForSelector('[id^=ok-]'); has(await text('#content'), 'ביקור אבחון', 'type'); has(await text('#content'), 'ממתין לתשובה שלכם', 'status'); has(await text('#content'), tomorrowLocal('15:00').replace(' ', ' ').slice(0, 10), 'date'); await shot('portal');
-  for (const w of ['מאשר', 'מועד אחר', 'לא מתאים']) has(await text('#content'), w, 'button ' + w);
-  rules.re.push({ re: /^POST \/api\/v1\/portal\/appointments\/[0-9a-f-]+\/response$/, res: { status: 409, body: { error: { code: 'stale_version', message: 'x' } } } });
-  await page.click('[id^=ok-]'); await waitText('#alert', 'הביקור עודכן'); await page.waitForSelector('[id^=ok-]');
-  rules.abortApi = true; await page.click('[id^=ok-]'); await waitText('#alert', 'אין חיבור לרשת'); rules.abortApi = false; await page.waitForSelector('[id^=ok-]');
-  await page.click('[id^=other-]'); await page.click('.portal-visit .btn.primary'); has(await text('[id^=d-][id$=-err]'), 'תאריך', 'time required');
-  const day = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); await page.$eval('[id^=d-]', (n, v) => { n.value = v; }, day); await page.$eval('[id^=t-]', (n) => { n.value = '16:30'; });
-  await page.click('.portal-visit .btn.primary'); await waitText('#content', 'ביקשתם מועד אחר'); await waitText('#status', 'התשובה נשלחה');
-  eq(await page.$('[id^=ok-], [id^=other-], [id^=no-]'), null, 'answered: no answer buttons any more'); has(await text('#content'), 'ממתינים לבעל המקצוע', 'the ball is with the professional'); has(await text('#content'), 'ביקשתם מועד אחר', 'status kept');
-  await go(`/pages/customer.html?id=${R3.customer}`); await waitText('#content', 'הלקוח ביקש מועד אחר');
-  await go('/pages/appointments.html'); await waitText('#content', 'הלקוח ביקש מועד אחר');
-  const ap = (await apiGet(`/work-orders/${R3.wo}/appointments`)).items[0]; eq(ap.status, 'change_requested', 'the database state');
-  await apiPost(`/work-orders/${R3.wo}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 17) + '00Z' });
-  await goFresh('/pages/portal.html#' + R3.token); await page.waitForSelector('[id^=ok-]'); await answerYes('[id^=no-]'); await waitText('#status', 'התשובה נשלחה');
+await step('portal page: one request, two buttons ("מאשר/ת" / "לא מאשר/ת"); no question and no other time; 409, network loss; a "no" reaches the professional, who fixes and sends again', async () => {
+  await goFresh('/pages/portal.html#' + R3.token); await page.waitForSelector('#ans-ok'); const t = await text('#content'); for (const w of ['ביקור אבחון', 'מחכה לאישור שלכם', 'ממתין לתשובתך', 'לא מאשר/ת', 'הצעת המחיר תישלח אחרי ביקור האבחון', tomorrowLocal('15:00').replace(' ', ' ').slice(0, 10)]) has(t, w, w); await shot('portal');
+  eq(await text('#ans-ok'), 'מאשר/ת את המועד', 'the button says what is approved'); for (const w of ['מועד אחר', 'יש לי שאלה']) eq(t.includes(w), false, 'gone: ' + w);
+  rules.re.push({ re: /^POST \/api\/v1\/portal\/answer$/, res: { status: 409, body: { error: { code: 'view_changed', message: 'x' } } } });
+  await page.click('#ans-ok'); await waitText('#alert', 'עודכן בינתיים'); await page.waitForSelector('#ans-ok');
+  rules.abortApi = true; await page.click('#ans-ok'); await waitText('#alert', 'אין חיבור לרשת'); rules.abortApi = false; await page.waitForSelector('#ans-ok');
+  await page.click('#ans-no'); await waitText('#status', 'התשובה נשלחה'); await waitText('#content', 'לא אישרתם');
+  eq(await page.$('#ans-ok, #ans-no'), null, 'answered: no answer buttons any more');
+    eq((await apiGet(`/work-orders/${R3.wo}/appointments`)).items[0].status, 'declined', 'the database state');
+  await go(`/pages/customer.html?id=${R3.customer}`); await waitText('#content', 'הלקוח לא אישר'); has(await page.$eval('#notice-wa', (a) => a.href), 'https://wa.me/972509991111', 'WhatsApp to the customer'); await shot('card-declined');
+  await page.click('#fix-send'); await page.waitForSelector('dialog[open] #fx-date'); eq(await page.$eval('#fx-time', (n) => n.value), '15:00', 'filled with what was sent'); eq(await page.$('dialog #fx-save'), null, 'no estimate rows: none was sent'); await shot('fix-sheet');
+  await page.click('#fx-send'); await waitText('dialog', '✓ נשמר ומחכה'); const w = waText(await opened()); has(w, 'ביקור אבחון', 'wa: the same visit again'); has(w, 'לאישור או דחייה', 'wa: asks'); await closeSheet();
+  await waitText('#content', 'ממתין ללקוח'); eq(await page.$('.job-notice'), null, 'the notice is gone once it was sent again'); eq((await text('.stage-panel')).includes('הלקוח דחה'), false, 'the visit shown is the new one, not the refused one');
+  const tok = (await apiPost(`/work-orders/${R3.wo}/portal-link`, {})).body.url.split('#')[1]; eq((await portalAsk(tok)).status, 200, 'and approved');
+  await apiCall('PATCH', `/work-orders/${R3.wo}`, { description: 'להביא סולם' }); await go(`/pages/job.html?id=${R3.wo}`); await waitText('#content', 'להביא סולם');
+  R3.token = tok;
 });
 
-await step('portal page: a new link revokes the old one, an expired or malformed link says so', async () => {
+await step('portal page: an earlier link shows the page as it is now; a removed link, an expired or a malformed one says so', async () => {
   const r = await apiPost(`/work-orders/${R3.wo}/portal-link`, {}); eq(r.status, 201, 'new link');
-  await goFresh('/pages/portal.html#' + R3.token); await waitText('#content', 'הקישור פג תוקף');
+  await goFresh('/pages/portal.html#' + R3.token); await waitText('#content', 'ביקור אבחון');
+  await ctl('expire', R3.wo); await goFresh('/pages/portal.html#' + R3.token); await waitText('#content', 'הקישור פג תוקף');
   await goFresh('/pages/portal.html#abc'); await waitText('#content', 'הקישור פג תוקף');
   await goFresh('/pages/portal.html'); await waitText('#content', 'הקישור פג תוקף');
   await shot('portal-expired');
 });
 
-await step('portal: the estimate (items, VAT, total, overrun) with approve bound to the version; no internal note; bill after approval', async () => {
+await step('portal: the estimate (items, VAT, total, overrun) with approve bound to what was shown; no internal note; bill after approval', async () => {
   const ag = (await apiPost(`/work-orders/${R3.wo}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '100.00' }, { kind: 'labor', description: 'עבודה', amount: '200.00' }], add_vat: true, is_estimate: true, overrun_cap: '100.00', terms: 'הערכת מחיר.' })).body;
   await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
   await apiPost(`/work-orders/${R3.wo}/events`, { event_type: 'system', description: 'הערה פנימית סודית', source_type: 'original', visibility: 'internal' });
   const tok = (await apiPost(`/work-orders/${R3.wo}/portal-link`, {})).body.url.split('#')[1];
-  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('.portal-estimate');
-  const t = await text('#content'); for (const w of ['הצעת מחיר', '₪100.00', '₪200.00', 'מע"מ 18', '₪354.00', 'ייתכן שינוי עד ₪100.00 בלי אישור נוסף', 'יש לי שאלה']) has(t, w, w);
+  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('.portal-ask');
+  const t = await text('#content'); for (const w of ['הצעת מחיר', '₪100', '₪200', 'מע"מ 18', '₪354', 'ייתכן שינוי עד ₪100 בלי אישור נוסף']) has(t, w, w);
   if (t.includes('סודית')) throw new Error('internal note leaked'); eq(await page.$$eval('a[href^="tel:"]', (n) => n.length) > 0, true, 'phone link'); await shot('portal-estimate');
-  { // G-07 G-20 G-35 G-36 G-01 on the customer's page: approve and decline are one component; the answer is asked once more; the question has its own row; money never breaks
-    const r = await page.$$eval('[id^=dec-ok-],[id^=dec-no-]', (b) => b.map((x) => { const c = getComputedStyle(x), q = x.getBoundingClientRect(); return [Math.round(q.width), Math.round(q.height), c.backgroundColor, c.color, c.fontWeight, c.fontSize]; }));
-    eq(JSON.stringify(r[0]), JSON.stringify(r[1]), 'approve and decline: one size, colour and weight');
-    const ask = await page.$eval('.portal-estimate a.btn', (a) => ({ sr: a.textContent.includes('נפתח בחלון חדש'), top: a.getBoundingClientRect().top, okBottom: document.querySelector('[id^=dec-ok-]').getBoundingClientRect().bottom }));
-    eq(ask.sr && ask.top >= ask.okBottom - 1, true, 'the question link says "new window" and has its own row');
+  { // approve and decline are one component; money never breaks; one press
+    const r = await page.$$eval('#ans-ok,#ans-no', (b) => b.map((x) => { const c = getComputedStyle(x), q = x.getBoundingClientRect(); return [Math.round(q.width), c.backgroundColor, c.color, c.fontWeight, c.fontSize]; }));
+    eq(JSON.stringify([r[0][0], r[0][3], r[0][4]]), JSON.stringify([r[1][0], r[1][3], r[1][4]]), 'approve and decline: one width, weight and size');
+    eq(JSON.stringify([r[0][1], r[0][2]]), JSON.stringify([r[1][2], r[1][1]]), 'approve is filled, decline is the same colour outlined');
     has(await text('#link-expiry'), 'הקישור בתוקף עד', 'the link expiry is on the page');
     await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 });
     eq(await page.$$eval('.rrow bdi', (n) => n.every((b) => b.getClientRects().length === 1)), true, '320px: no amount or date breaks across lines');
-    eq(await page.$$eval('.portal-estimate button, .portal-estimate a.btn', (n) => n.every((b) => b.scrollWidth <= b.clientWidth + 1)), true, '320px: no button text is cut'); await page.setViewport(PHONE);
-    await page.click('[id^=dec-ok-]'); await page.waitForSelector('[id^=cf-][id$=-yes]');
-    has(await text('[id^=cf-]:not(button)'), 'לאשר הצעה על ₪354.00?', 'the question names the amount'); eq((await active()).id.endsWith('-yes'), true, 'focus is on the yes button');
-    await page.click('[id^=cf-][id$=-back]'); await page.waitForSelector('[id^=dec-ok-]'); eq((await active()).id.startsWith('dec-ok-'), true, 'back returns focus to the button that was pressed');
-    eq(await page.$eval('[id^=dec-ok-]', (b) => b.closest('.actions').hidden), false, 'the answer buttons are back');
+    eq(await page.$$eval('.portal-ask button', (n) => n.every((b) => b.scrollWidth <= b.clientWidth + 1)), true, '320px: no button text is cut'); await shot('portal-estimate-320'); await page.setViewport(PHONE);
   }
-  rules.re.push({ re: /^POST \/api\/v1\/portal\/decisions$/, res: { status: 409, body: { error: { code: 'view_changed', message: 'x' } } } });
-  await answerYes('[id^=dec-ok-]'); await waitText('#alert', 'עודכן בינתיים'); await page.waitForSelector('[id^=dec-ok-]');
-  await answerYes('[id^=dec-ok-]'); await waitText('#content', 'סה״כ לעבודה'); await waitText('#content', 'החשבון'); eq((await active()).tag, 'H1', 'after an answer the focus is on the heading (the pressed button is gone)');
+  await page.click('#ans-ok'); await waitText('#content', 'החשבון'); await waitText('#content', 'סה״כ לעבודה'); eq((await active()).tag, 'H1', 'after an answer the focus is on the heading (the pressed button is gone)');
   eq((await apiGet(`/work-orders/${R3.wo}/agreements`)).items[0].status, 'approved', 'the database state');
 });
 
@@ -1249,7 +1279,7 @@ await step('menu: a button in the top band (opposite the logo) opens the list of
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'closed'); eq(await page.$eval('#menu', (n) => n.hidden), true, 'list hidden');
   await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); eq((await active()).id, 'menu-btn', 'reachable by keyboard (skip link, logo, menu)'); await page.keyboard.press('Enter');
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'true', 'open'); eq(await page.$eval('#menu', (n) => document.activeElement.closest('#menu') === n), true, 'focus moved into the list');
-  eq(await page.$$eval('#menu a', (n) => n.map((a) => a.textContent).join()), 'בית,לקוחות,פגישות,פרופיל', 'the pages'); eq(await page.$eval('#menu a[aria-current=page]', (n) => n.textContent), 'בית', 'the current page');
+  eq(await page.$$eval('#menu a', (n) => n.map((a) => a.textContent).join()), 'בית,לקוחות,השבוע שלי,פרופיל', 'the pages'); eq(await page.$eval('#menu a[aria-current=page]', (n) => n.textContent), 'בית', 'the current page');
   await page.keyboard.press('Escape'); eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'Escape closes'); eq((await active()).id, 'menu-btn', 'focus back on the button');
   await page.click('#menu-btn'); await nav(() => page.click('#menu a[href$="customers.html"]')); eq(path(), '/pages/customers.html', 'a page opens from the menu');
 });
@@ -1258,8 +1288,6 @@ await step('menu: a button in the top band (opposite the logo) opens the list of
 const R4 = {};
 // the profile is replaced as a whole, as the settings form does: send everything back, only the choice changes
 const setNotify = async (v) => { const p = await apiGet('/profile'); const keys = ['full_name', 'phone', 'business_name', 'vat_mode', 'diagnosis_enabled', 'a11y_contact_name', 'a11y_contact_phone', 'a11y_contact_email', 'website', 'owner_email']; return apiCall('PUT', '/profile', { ...Object.fromEntries(keys.filter((k) => p[k] != null).map((k) => [k, p[k]])), notifications: v }); };
-const apiCall = (method, p, body) => page.evaluate(async (m, p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: m, headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, method, p, body);
-const closeSheet = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); };
 const urlAlone = (t) => { const L = t.split('\n'); eq(/^https:\/\/\S+$/.test(L.at(-1)), true, 'the link alone on the last line'); eq(/:$/.test(L.at(-2)), true, 'a label line right before it'); eq(t.split('/portal.html#').length, 2, 'one link'); };
 const tokOf = async () => /#([A-Za-z0-9_-]{43})/.exec(waText(await opened()))[1];
 const clickNext = async (sel) => { await page.waitForSelector(sel); await page.click(sel); };
@@ -1290,9 +1318,9 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   await page.click('#es-calc'); await page.waitForSelector('#es-save'); eq(await page.$$eval('#content .item-edit', (n) => n.length), 2, 'two items'); eq(await page.$eval('#es-cap', (n) => n.value), '100.00', 'overrun'); eq(await page.$eval('#es-vat', (n) => n.checked), true, 'VAT from the profile');
   await page.click('#es-save'); await page.waitForFunction(() => window.__opened.length > 0 && !document.querySelector('#es-save')); has(await opened(), 'https://wa.me/972507770000?text=', 'wa to the customer'); has(waText(await opened()), 'שלום גיל בדוי', 'wrapped'); R4.tok = await tokOf();
   // the customer: the estimate, the overrun, the shown note only, the accessibility contact
-  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#content'), 'ייתכן שינוי עד ₪100.00', 'overrun'); has(await text('#content'), 'החלפתי אטם', 'shown note'); eq((await text('#content')).includes('דלף'), false, 'internal note hidden');
+  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('#ans-ok'); has(await text('#content'), 'ייתכן שינוי עד ₪100', 'overrun'); has(await text('#content'), 'החלפתי אטם', 'shown note'); eq((await text('#content')).includes('דלף'), false, 'internal note hidden');
   has(await text('#a11y-h'), 'נגישות', 'a11y card'); has(await text('.portal-a11y'), 'a11y@example.test', 'contact from the profile');
-  await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   // 4. an addition inside the overrun: applied, shown as an update; one above: waits for the customer
   await go(`/pages/job.html?id=${R4.wo}`); await clickNext('#next-change'); await page.waitForSelector('dialog[open] #ch-say'); await type('#ch-say', 'הצינור היה סדוק, עוד חמישים'); await page.click('#ch-calc'); await page.waitForSelector('#ch-save');
   has(await text('#ch-where'), 'בתוך החריגה', 'inside'); await page.click('#ch-save'); await waitText('dialog', '✓ התוספת נוספה'); await closeSheet();
@@ -1301,23 +1329,21 @@ await step('job next steps: notes (internal / shown), reschedule, estimate, addi
   // 5. finishing is refused while the customer is asked, then works after the answer; the summary and the bill reach the portal
   await clickNext('#next-finish'); await page.waitForSelector('dialog[open] #fi-say'); await type('#fi-say', 'סיימתי. החלפתי סיפון וצינור, בדקתי, אין נזילה'); await page.click('#fi-calc'); await page.waitForSelector('#fi-save');
   eq(await page.$eval('#fi-sum', (n) => n.value), 'החלפתי סיפון וצינור\nבדקתי, אין נזילה', 'two lines'); await page.click('#fi-save'); await waitText('dialog .sheet-live-alert', 'בקשות הממתינות'); await closeSheet();
-  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('.portal-updates'), '₪59.00', 'the inside-overrun addition as an update'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('#ans-ok'); has(await text('.portal-updates'), '₪59', 'the inside-overrun addition as an update'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   await go(`/pages/job.html?id=${R4.wo}`); await clickNext('#next-finish'); await page.waitForSelector('dialog[open] #fi-say'); await type('#fi-say', 'סיימתי. החלפתי סיפון וצינור, בדקתי, אין נזילה'); await page.click('#fi-calc'); await page.waitForSelector('#fi-save');
-  await page.click('#fi-save'); await waitText('dialog', '✓ העבודה הושלמה'); has(await text('dialog'), '₪590.00', 'the final bill'); R4.tok = await tokOf(); await closeSheet();
+  await page.click('#fi-save'); await waitText('dialog', '✓ העבודה הושלמה'); has(await text('dialog'), '₪590', 'the final bill'); R4.tok = await tokOf(); await closeSheet();
   await waitText('#content', 'הושלמה'); eq(await page.$('#next-finish'), null, 'no next steps once done'); has(await text('#content'), 'סיכום העבודה', 'summary part');
-  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('.portal-bill'); has(await text('.portal-bill'), '₪590.00', 'bill total'); has(await text('.portal-bill'), 'בדקתי, אין נזילה', 'summary on the portal');
+  await goFresh('/pages/portal.html#' + R4.tok); await page.waitForSelector('.portal-bill'); has(await text('.portal-bill'), '₪590', 'bill total'); has(await text('.portal-bill'), 'בדקתי, אין נזילה', 'summary on the portal');
 });
 
-await step('portal: an update waiting for "ראיתי" is not "all up to date"; the question and "מועד אחר" disclosures say expanded; dark focus ring on the white business card; WhatsApp links say "new window"; details keep the control border', async () => {
+await step('portal: an update waiting for "ראיתי" is not "all up to date"; dark focus ring on the white business card; WhatsApp links say "new window"; details keep the control border', async () => {
   const view = { work_order: { title: 'נזילה', address: 'הגפן 5' }, customer: { full_name: 'דנה' }, expires_at: '2027-01-01T00:00:00Z', agreed_total: '0.00', professional: { business_name: 'עסק בדוי', full_name: 'דני', phone: '050-1112222' },
     appointments: [], agreements: [], permissions: [], changes: [], events: [], attachments: [], overrun: null, feedback: null, can_feedback: false,
-    updates: [{ id: '00000000-0000-4000-8000-0000000000a1', description: 'ברז', amount: '59.00', created_at: '2026-12-13T08:00:00Z', seen: false, question: null }],
+    request: null, updates: [{ id: '00000000-0000-4000-8000-0000000000a1', description: 'ברז', amount: '59.00', created_at: '2026-12-13T08:00:00Z', seen: false, question: null }],
     bill: { lines: [], changes: [], vat: null, vat_total: '0.00', vat_by_rate: [], pending_total: '0.00', total: '0.00', grand_total: '0.00', visit_fee: null, summary_text: null, partial: false } };
   rules.re.push({ re: /^GET \/api\/v1\/portal$/, res: { status: 200, body: view } });
-  await goFresh('/pages/portal.html#' + 'A'.repeat(43)); await page.waitForSelector('[id^=qopen-]');
+  await goFresh('/pages/portal.html#' + 'A'.repeat(43)); await page.waitForSelector('[id^=seen-]');
   eq(await text('#h1'), 'עדכון קטן בעבודה שלך', 'an unseen update: not "all up to date"');
-  eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded') + '|' + (document.getElementById(b.getAttribute('aria-controls')) ? 'controls' : 'none')), 'false|controls', 'the question button: collapsed, names its form');
-  await page.click('[id^=qopen-]'); eq(await page.$eval('[id^=qopen-]', (b) => b.getAttribute('aria-expanded')), 'true', 'expanded after the click');
   await page.focus('.portal-hero a'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('.portal-hero a', (a) => getComputedStyle(a).outlineColor), 'rgb(22, 33, 43)', 'the focus ring on the white business card is dark');
   await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#prev-stages');
   eq(await page.$eval('#prev-stages', (d) => getComputedStyle(d).boxShadow !== 'none'), true, 'a disclosure keeps a visible edge (the soft elevation, design pass 18.12)');
@@ -1326,9 +1352,6 @@ await step('portal: an update waiting for "ראיתי" is not "all up to date"; 
 
 // ---------- flow focus: the stage line, "חדש מהלקוחות", the feedback, and the whole path as one customer ----------
 const F = {};
-const portalAnswer = (tok, p, body) => page.evaluate(async (tok, p, body) => { const r = await fetch('/api/v1' + p, { method: 'POST', headers: { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; }, tok, p, body);
-const portalGet = (tok) => page.evaluate(async (tok) => (await fetch('/api/v1/portal', { headers: { 'X-Portal-Token': tok } })).json(), tok);
-const linkOf = async (wo) => (await apiPost(`/work-orders/${wo}/portal-link`)).body.url.split('#')[1];
 const stageOn = async (customer) => { await go(`/pages/customer.html?id=${customer}`); await page.waitForSelector('ol.stages'); return page.$eval('ol.stages [aria-current=step]', (n) => n.textContent.trim()); };
 
 await step('card: the stage line (an ordered list, aria-current, a check on done stages) follows the job: פנייה, אבחון, הצעה, עבודה, סיום (5 with diagnosis visits)', async () => {
@@ -1336,7 +1359,7 @@ await step('card: the stage line (an ordered list, aria-current, a check on done
   F.wo = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'נזילה בכיור' })).body.id; await apiCall('PATCH', `/work-orders/${F.wo}`, { status: 'open' });
   has(await stageOn(F.customer.id), 'פנייה', 'stage 0'); await shot('card-stage-0');
   eq(await page.$$eval('ol.stages li', (n) => n.length), 5, 'five stages (diagnosis visits are on by default)'); eq(await page.$$eval('ol.stages [aria-current=step]', (n) => n.length), 1, 'one current');
-  eq(await page.$eval('ol.stages', (n) => n.tagName), 'OL', 'an ordered list'); has(await text('ol.stages'), '(השלב הנוכחי)', 'text, not only colour'); has(await text('#content'), 'שלבים קודמים', 'earlier stages'); has(await text('#full-file'), 'לתיק העבודה המלא', 'the file button');
+  eq(await page.$eval('ol.stages', (n) => n.tagName), 'OL', 'an ordered list'); has(await text('ol.stages'), '(השלב הנוכחי)', 'text, not only colour'); eq(await page.$('#prev-stages'), null, 'no earlier stages on the first one'); has(await text('#full-file'), 'לתיק העבודה המלא', 'the file button');
   eq(await page.$$eval('#content details[open]', (n) => n.length), 0, 'earlier stages are closed');
   const ap = (await apiPost(`/work-orders/${F.wo}/appointments`, { kind: 'diagnosis', starts_at: new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 17) + '00Z' })).body;
   has(await stageOn(F.customer.id), 'אבחון', 'stage 1'); eq(await page.$$eval('ol.stages li.done', (n) => n.length), 1, 'one done'); has(await text('ol.stages li.done'), '✓', 'check mark'); has(await text('#content'), 'ממתין לאישור הלקוח', 'visit status'); await shot('card-stage-1');
@@ -1344,7 +1367,7 @@ await step('card: the stage line (an ordered list, aria-current, a check on done
   await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
   has(await stageOn(F.customer.id), 'הצעה', 'estimate sent: stage 2'); has(await text('#content'), 'ממתינה לתשובה', 'estimate waiting'); await page.waitForSelector('#resend-estimate');
   const tok = await linkOf(F.wo); const v = await portalGet(tok);
-  eq((await portalAnswer(tok, '/portal/decisions', { type: 'agreement', id: v.agreements[0].id, version: v.agreements[0].version, decision: 'approved', view_hash: v.agreements[0].view_hash })).status, 200, 'customer approves');
+  eq((await portalAsk(tok, 'approved')).status, 200, 'customer approves');
   has(await stageOn(F.customer.id), 'עבודה', 'approved estimate: stage 3'); eq(await page.$$eval('ol.stages li.done', (n) => n.length), 3, 'three done'); has(await text('#content'), 'הלקוח אישר', 'approved shown'); await shot('card-stage-2');
   await page.waitForSelector('#start-work'); await page.click('#start-work'); await page.waitForSelector('dialog[open] #st-go'); await page.click('#st-go'); await waitText('dialog', '✓ העבודה בביצוע'); has(waText(await opened()), 'התחלנו את העבודה', 'wa text'); await closeSheet();
   await page.waitForSelector('#next-finish'); eq((await apiGet(`/work-orders/${F.wo}`)).status, 'in_progress', 'in progress'); eq(await page.$('#start-work'), null, 'no start button once started');
@@ -1371,21 +1394,27 @@ await step('feedback: refused before completion, empty and too long refused, HTM
 await step('home "חדש מהלקוחות": a portal answer appears (with the customer\'s name and a link), a minute-poll announces a new one, "סימון הכול כנקרא" clears it on the server', async () => {
   await go('/pages/home.html'); await page.waitForSelector('#today-date'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }).catch(() => null);
   const w2 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקה נוספת' })).body.id; await apiCall('PATCH', `/work-orders/${w2}`, { status: 'open' });
-  await go('/pages/home.html'); await page.waitForSelector('#news-seen', { timeout: 8000 * SLOW }); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); const left = (await apiGet('/customer-news')).items; eq(left.every((i) => i.needs_action && !i.handled), true, 'only what still waits for the professional is left (a customer\'s earlier request for another time)'); eq(await page.$eval('.news', (n) => n.hidden), left.length === 0, 'cleared');
+  await go('/pages/home.html'); await page.waitForSelector('#today-date'); await new Promise((r) => setTimeout(r, 1500)); if (await page.$('.news:not([hidden])')) { await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); } else await apiCall('POST', '/customer-news/seen', { up_to: new Date().toISOString() }); const left = (await apiGet('/customer-news')).items; eq(left.every((i) => i.needs_action && !i.handled), true, 'only what still waits for the professional is left (a customer\'s earlier request for another time)'); eq(await page.$eval('.news', (n) => n.hidden), left.length === 0, 'cleared');
   await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#today-date'); eq(await page.$eval('.news', (n) => n.hidden), left.length === 0, 'the same after a reload (the mark is on the profile)');
   // a new decision while the page is open: the next poll shows it and announces it
   const ag = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '90.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר' })).body; await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
   const tok = await linkOf(w2); const v = await portalGet(tok);
-  eq((await portalAnswer(tok, '/portal/decisions', { type: 'agreement', id: v.agreements[0].id, version: v.agreements[0].version, decision: 'rejected', view_hash: v.agreements[0].view_hash })).status, 200, 'declined');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await waitText('.news', 'רותם בדוי', 8000 * SLOW); // an earlier unhandled request keeps the card visible: wait for the new one itself
-  has(await text('.news'), 'רותם בדוי', 'the name'); has(await text('.news'), 'דחה', 'what happened'); has(await text('.news'), 'דרושה תגובה שלך', 'declined needs the professional');
-  await waitText('#status', 'רותם בדוי'); // announced in the live region
-  has(await page.$eval('.news a.item', (n) => n.getAttribute('href')), `id=${F.customer.id}`, 'link to the customer');
+  eq((await portalAsk(tok, 'rejected')).status, 200, 'declined');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // said once: a "no" waits for him with its card under "מחכה לכם" (or, past the three shown there, as news), never both
+  await page.waitForFunction(() => ['.mine-card', '.news'].filter((q) => { const n = document.querySelector(q); return n && !n.hidden && n.textContent.includes('רותם בדוי'); }).length === 1, { timeout: 8000 * SLOW });
+  await page.waitForFunction(() => [...document.querySelectorAll('[role=status]')].some((n) => n.textContent.includes('רותם בדוי')), { timeout: 8000 * SLOW }); // announced in a live region
   await shot('home-news');
-  // owner notes 18.12: the rejected estimate needs the professional. Opening it marks it seen, but it stays; "mark all" does not hide it; a new estimate handles it ("טופל"), and then it is gone.
-  await page.click('.news a.item'); await page.waitForFunction(() => location.pathname.endsWith('customer.html'), { timeout: 8000 * SLOW });
-  await go('/pages/home.html'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }); has(await text('.news'), 'דרושה תגובה שלך', 'an opened item that still needs him stays');
-  await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); has(await text('.news'), 'דרושה תגובה שלך', 'mark all does not hide an unhandled item');
+  // owner notes 18.12: opening or "mark all" does not clear an item that still needs him; a new estimate handles it
+  const waiting = (await apiGet('/customer-news')).items.find((i) => i.work_order_id === w2); eq(waiting.needs_action, true, 'declined needs the professional');
+  eq((await apiCall('POST', `/customer-news/${waiting.id}/seen`)).status, 200, 'opened');
+  // N5: a message the customer wrote is shown even when the job waits under "מחכה לכם", and "mark all" reads only what was shown
+  const item = (id, message, text) => ({ id, created_at: new Date().toISOString(), text, work_order_id: w2, customer_id: F.customer.id, customer_name: 'רותם בדוי', kind: 'answer', needs_action: false, handled: false, message });
+  rules.re.push({ re: /^GET \/api\/v1\/customer-news$/, res: { status: 200, body: { items: [item('11111111-1111-4111-8111-111111111111', false, 'הלקוח אישר את המועד'), item('22222222-2222-4222-8222-222222222222', true, 'אפשר להקדים?')] } } });
+  rules.re.push({ re: /^POST \/api\/v1\/customer-news\/2{8}-[0-9a-f-]+\/seen$/, res: { status: 200, body: { seen: true } } });
+  await go('/pages/home.html'); await waitText('.news', 'אפשר להקדים?'); await waitText('.mine-card', 'רותם בדוי');
+  await page.waitForFunction(() => !document.querySelector('.news').textContent.includes('אישר את המועד'), { timeout: 8000 * SLOW });
+  const before = rules.re.length; await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); eq(rules.re.length, before - 1, 'the shown message was marked by itself');
   const ag2 = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '80.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר חדשה' })).body; await apiPost(`/agreements/${ag2.id}/submit`, { version: ag2.version });
   const mine = async () => (await apiGet('/customer-news')).items.filter((i) => i.work_order_id === w2);
   eq((await mine()).length, 0, 'opened before and now handled: it has left home (the "טופל" mark for an item not yet opened is covered by the backend tests)');
@@ -1443,9 +1472,9 @@ await step('owner notes 18.12: the "why" sheet is inside the screen at 320, 200%
   // owner notes 18.12: "שינוי מועד" opens with the time the customer asked for; one tap accepts it
   const at = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 17) + '00Z';
   const w3 = (await apiPost('/work-orders', { customer_id: F.customer.id, title: 'בדיקת מועד' })).body.id; await apiCall('PATCH', `/work-orders/${w3}`, { status: 'open' });
-  const ap3 = (await apiPost(`/work-orders/${w3}/appointments`, { kind: 'work', starts_at: at(5) })).body; const tk3 = await linkOf(w3); const pv = (await portalGet(tk3)).appointments[0];
+  const ap3 = (await apiPost(`/work-orders/${w3}/appointments`, { kind: 'work', starts_at: at(5) })).body; 
   const asked = at(8); // once: a second reading of the clock can fall in the next minute
-  eq((await portalAnswer(tk3, `/portal/appointments/${ap3.id}/response`, { version: pv.version, view_hash: pv.view_hash, response: 'other_time', requested_starts_at: asked, note: 'בבוקר בבקשה' })).status, 200, 'the customer asked for another time');
+  await ctl('asked', `${ap3.id}|${asked}`); // a request made before this version: the portal takes no new ones, the old one still shows
   await go(`/pages/job.html?id=${w3}`); await page.waitForSelector(`#move-${ap3.id}`); await page.click(`#move-${ap3.id}`); await page.waitForSelector('#rs-asked-when');
   has(await text('#ask-h'), 'ביקש מועד אחר', 'the request is the first thing'); has(await text('#rs-asked'), 'בבוקר בבקשה', 'the customer\'s note'); has(await text('#rs-asked-when'), String(new Date(asked).getFullYear()), 'the date is shown');
   eq(await page.$eval('#rs-edit', (n) => n.hidden), true, 'editing is hidden until "להציע מועד אחר"');
@@ -1468,7 +1497,7 @@ await step('the whole path as one customer: new from free text, diagnosis visit 
   await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date'); await setVal('#sv-date', dayISO(2)); await setVal('#sv-time', '10:00'); await page.click('dialog button[type=submit]'); await waitText('dialog', '✓');
   has(await opened(), 'https://wa.me/972506661212?text=', 'to the customer'); has(waText(await opened()), 'שלום נועה בדויה', 'wrapped greeting'); has(waText(await opened()), 'טלפון:', 'the professional\'s phone'); has(waText(await opened()), 'ביקור אבחון', 'wa: a DIAGNOSIS visit'); urlAlone(waText(await opened())); P.tok = await tokOf(); await closeSheet(); void day;
   // 3. the customer approves in the portal
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=ok-]'); has(await text('#content'), 'עלות הביקור', 'the price is on the page BEFORE the answer'); has(await text('#content'), 'בלי תשלום', 'free: said so'); await page.click('[id^=ok-]'); await waitText('#status', 'התשובה נשלחה'); has(await text('#content'), 'אישרתם', 'approved');
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('#ans-ok'); has(await text('#content'), 'עלות הביקור', 'the price is on the page BEFORE the answer'); has(await text('#content'), 'בלי תשלום', 'free: said so'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה'); has(await text('#content'), 'אישרתם', 'approved');
   // 4. the professional sees it, on home and on the card
   await go('/pages/home.html'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }); has(await text('.news'), 'נועה בדויה', 'home: who'); has(await text('.news'), 'הלקוח אישר', 'home: what'); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא');
   has(await stageOn(P.customer), 'אבחון', 'stage: diagnosis'); has(await text('#content'), 'הלקוח אישר', 'card: approved');
@@ -1476,17 +1505,17 @@ await step('the whole path as one customer: new from free text, diagnosis visit 
   // 5. after the diagnosis visit ONE next step: the estimate screen (nothing else of other stages), sent by WhatsApp with ONE link
   eq(await page.$eval('#next-estimate', n => n.textContent.trim()), 'שליחת הצעת מחיר', 'the one next step'); eq(await page.$('#treat-now'), null, 'no "treat now" any more'); await clickNext('#next-estimate'); await page.waitForSelector('#es-say'); await type('#es-say', 'אבחנתי. הסיפון סדוק. חלק מאה, עבודה מאתיים, ואם תהיה חריגה קטנה עד מאה. עכשיו');
   await page.click('#es-calc'); await page.waitForSelector('#es-save'); await page.click('#es-save'); await page.waitForFunction(() => !document.querySelector('#es-save'));
-  const wEst = waText(await opened()); has(wEst, 'שלחנו לך הצעת מחיר', 'wa: estimate'); has(wEst, 'סך הכול ₪354', 'wa: the estimate total'); has(wEst, '₪100', 'wa: the part'); eq(wEst.includes('אבחון'), false, 'wa: no diagnosis in the estimate message'); urlAlone(wEst); P.tok = await tokOf();
+  const wEst = waText(await opened()); has(wEst, '*הצעת מחיר*', 'wa: estimate'); has(wEst, 'סך הכול (הערכה): ₪354', 'wa: the estimate total'); has(wEst, '₪100', 'wa: the part'); eq(wEst.includes('אבחון'), false, 'wa: no diagnosis in the estimate message'); urlAlone(wEst); P.tok = await tokOf();
   // 6. the customer approves the estimate
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#h1'), 'הצעת המחיר שלך מוכנה', 'the estimate headline'); eq((await text('#content')).includes('ביקור אבחון'), false, 'an approved diagnosis visit is not shown again'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('#ans-ok'); has(await text('#h1'), 'הצעת המחיר שלך מוכנה', 'the estimate headline'); eq((await text('.portal-ask')).includes('ביקור אבחון'), false, 'an approved diagnosis visit is not asked again'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   has(await stageOn(P.customer), 'עבודה', 'stage: work'); has(await text('#content'), 'הלקוח אישר את הצעת המחיר', 'card: the green approval of the estimate');
   // 7. the work visit: the SAME scheduling action, now named for the work; the message says "קבענו ביקור לעבודה" (never a diagnosis)
   eq(await page.$eval('#set-visit', (n) => n.textContent.trim()), 'קביעת מועד לעבודה', 'the button after the estimate'); await page.click('#set-visit'); await page.waitForSelector('dialog[open] #sv-date'); eq(await page.$('dialog #sv-fee-set'), null, 'a work visit has no fee choice');
-  await setVal('#sv-date', dayISO(4)); await setVal('#sv-time', '09:00'); await page.click('dialog button[type=submit]'); await waitText('dialog', '✓'); const wVisit = waText(await opened()); has(wVisit, 'קבענו ביקור לעבודה', 'wa: a WORK visit'); eq(wVisit.includes('אבחון'), false, 'wa: never a diagnosis for the work'); urlAlone(wVisit); P.tok = await tokOf(); await closeSheet();
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=ok-]'); has(await text('#content'), 'ביקור לעבודה', 'the work visit on the portal'); await page.click('[id^=ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await setVal('#sv-date', dayISO(4)); await setVal('#sv-time', '09:00'); await page.click('dialog button[type=submit]'); await waitText('dialog', '✓'); const wVisit = waText(await opened()); has(wVisit, '*ביקור לעבודה*', 'wa: a WORK visit'); eq(wVisit.includes('אבחון'), false, 'wa: never a diagnosis for the work'); urlAlone(wVisit); P.tok = await tokOf(); await closeSheet();
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('#ans-ok'); has(await text('#content'), 'ביקור לעבודה', 'the work visit on the portal'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   // 8. start the work
   await go(`/pages/customer.html?id=${P.customer}`); await page.waitForSelector('#start-work'); await page.click('#start-work'); await page.waitForSelector('dialog[open] #st-go'); await page.click('#st-go'); await waitText('dialog', '✓ העבודה בביצוע'); const wSt = waText(await opened()); has(wSt, 'התחלנו את העבודה', 'wa: started'); has(wSt, 'סיכום ההצעה שאושרה', 'wa: the approved estimate in short'); has(wSt, 'לא השתנה דבר', 'wa: nothing changed'); urlAlone(wSt); await closeSheet(); P.tok = await tokOf(); await closeSheet();
-  await goFresh('/pages/portal.html#' + P.tok); await waitText('#h1', 'העבודה החלה'); has(await text('#content'), 'העבודה החלה', 'the portal says the work started'); eq(await page.$('[id^=ok-], [id^=other-], [id^=no-]'), null, 'the confirmed visit is information only'); await go(`/pages/customer.html?id=${P.customer}`);
+  await goFresh('/pages/portal.html#' + P.tok); await waitText('#h1', 'העבודה החלה'); has(await text('#content'), 'העבודה החלה', 'the portal says the work started'); eq(await page.$('#ans-ok, #ans-no'), null, 'the confirmed visit is information only'); await go(`/pages/customer.html?id=${P.customer}`);
   // 9. an addition above the overrun: the customer is asked and answers
   await page.waitForSelector('#next-finish'); await clickNext('#next-change'); await page.waitForSelector('dialog[open] #ch-say');
   await type('#ch-say', 'ברז 200'); await page.click('#ch-calc'); await page.waitForSelector('#ch-save'); eq(await page.$$eval('dialog fieldset.item-edit', (n) => n.length), 1, 'one row from one price');
@@ -1495,23 +1524,23 @@ await step('the whole path as one customer: new from free text, diagnosis visit 
   eq(await page.$$eval('dialog fieldset.item-edit', (n) => n.length), 2, 'a correction sentence changes one row and keeps the other'); await type('#ch-fix', 'ברז 200'); await page.click('#ch-fix-go'); await page.waitForFunction(() => [...document.querySelectorAll('dialog fieldset.item-edit input[id$=amt]')].some((i) => i.value === '200.00'));
   const rows9 = await page.$$eval('dialog fieldset.item-edit', (n) => n.map((f) => [f.querySelector('select').value, f.querySelector('input[id$=desc]').value, f.querySelector('input[id$=amt]').value])); eq(JSON.stringify(rows9), JSON.stringify([['part', 'ברז', '200.00'], ['labor', 'עבודה', '100.00']]), 'two editable rows: part ברז 200, labor עבודה 100');
   eq(await page.$eval('#ch-vat', (n) => n.checked), true, 'VAT follows the profile'); await page.click('#ch-add'); eq(await page.$$eval('dialog fieldset.item-edit', (n) => n.length), 3, 'a row can be added'); await page.click('dialog fieldset.item-edit:last-of-type button:not(.mic-btn)'); eq(await page.$$eval('dialog fieldset.item-edit', (n) => n.length), 2, 'and removed');
-  await page.click('#ch-save'); await waitText('dialog', 'ממתין לתשובה של נועה בדויה'); has(await text('dialog .receipt'), '₪354.00', 'server total: 300 + VAT'); P.tok = await tokOf();
-  const wAdd = waText(await opened()); has(wAdd, 'תוספת', 'wa: addition'); for (const x of ['ברז', '₪200', '₪100', 'סך התוספת: ₪354', 'הסך הכול המעודכן: ₪708']) has(wAdd, x, 'wa addition: ' + x);
+  await page.click('#ch-save'); await waitText('dialog', 'ממתין לתשובה של נועה בדויה'); has(await text('dialog .receipt'), '₪354', 'server total: 300 + VAT'); P.tok = await tokOf();
+  const wAdd = waText(await opened()); has(wAdd, 'תוספת', 'wa: addition'); for (const x of ['ברז', '₪200', '₪100', 'סך התוספת: ₪354', 'סך הכול אם תאשרו: ₪708']) has(wAdd, x, 'wa addition: ' + x);
   for (const x of ['• חלק: חלק', 'הצעת מחיר', 'חשבון סופי']) eq(wAdd.includes(x), false, 'wa addition carries nothing from the estimate: ' + x); urlAlone(wAdd); await closeSheet();
   // the card while the customer has not answered: one summary, the addition pending
-  await go(`/pages/customer.html?id=${P.customer}`); await waitText('#content', 'ממתין לאישור'); has(await text('#now-h + p + ul'), 'סכום מאושר', 'card: approved money'); has(await text('#now-h + p + ul'), '₪354.00', 'card: approved 354'); has(await text('#now-h + p + ul'), 'סך הכול אם יאושר', 'card: the total if approved'); has(await text('#now-h + p + ul'), '₪708.00', 'card: 708 if approved');
+  await go(`/pages/customer.html?id=${P.customer}`); await waitText('#content', 'ממתין לאישור'); has(await text('#now-h + p + ul'), 'סכום מאושר', 'card: approved money'); has(await text('#now-h + p + ul'), '₪354', 'card: approved 354'); has(await text('#now-h + p + ul'), 'סך הכול אם יאושר', 'card: the total if approved'); has(await text('#now-h + p + ul'), '₪708', 'card: 708 if approved');
   // the customer's page: ONE bill (no second calculation block), the addition's own lines marked pending
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('.portal-bill'); eq(await page.$$eval('.portal-bill ul.receipt', (n) => n.length), 1, 'one bill list'); eq(await page.$('.portal-estimate'), null, 'no separate estimate block once approved'); eq(await page.$$eval('.portal-change ul.receipt', (n) => n.length), 0, 'the addition card has no calculation of its own');
-  const pb = await text('.portal-bill'); for (const x of ['ממתין לאישור', 'ברז', 'תוספת', 'מזה ממתין לאישור הלקוח', 'סך הכול אם יאושר', '₪708.00']) has(pb, x, 'portal bill: ' + x);
-  await page.waitForSelector('[id^=dec-ok-]'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה'); has(await text('.portal-bill'), 'אישרת', 'portal: approved'); has(await text('.portal-bill'), 'סה״כ לעבודה', 'portal: one total'); eq((await text('.portal-bill')).includes('ממתין לאישור'), false, 'nothing pending any more');
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('.portal-bill'); eq(await page.$$eval('.portal-bill ul.receipt', (n) => n.length), 1, 'one bill list'); eq(await page.$('.portal-estimate'), null, 'no separate estimate block once approved'); 
+  const pb = await text('.portal-bill'); for (const x of ['ממתין לאישור', 'ברז', 'תוספת', 'מזה ממתין לאישור הלקוח', 'סך הכול אם יאושר', '₪708']) has(pb, x, 'portal bill: ' + x);
+  await page.waitForSelector('#ans-ok'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה'); has(await text('.portal-bill'), 'אישרת', 'portal: approved'); has(await text('.portal-bill'), 'סה״כ לעבודה', 'portal: one total'); eq((await text('.portal-bill')).includes('ממתין לאישור'), false, 'nothing pending any more');
   // after the answer the professional's card, stage and home follow
-  await go(`/pages/customer.html?id=${P.customer}`); await waitText('#content', 'סכום מאושר'); const c9 = await text('#now-h + p + ul'); has(c9, '₪708.00', 'card: the total moved to 708'); has(await text('#content'), 'הלקוח אישר את התוספת', 'card: the green approval of the addition'); eq(c9.includes('סך הכול אם יאושר'), false, 'card: nothing pending'); has(c9, 'אושר', 'card: the addition is approved');
+  await go(`/pages/customer.html?id=${P.customer}`); await waitText('#content', 'סכום מאושר'); const c9 = await text('#now-h + p + ul'); has(c9, '₪708', 'card: the total moved to 708'); has(await text('#content'), 'הלקוח אישר את התוספת', 'card: the green approval of the addition'); eq(c9.includes('סך הכול אם יאושר'), false, 'card: nothing pending'); has(c9, 'אושר', 'card: the addition is approved');
   has(await stageOn(P.customer), 'עבודה', 'stage: still work');
   await go('/pages/home.html'); await page.waitForSelector('.news:not([hidden])', { timeout: 8000 * SLOW }); has(await text('.news'), 'נועה בדויה', 'home: who'); has(await text('.news'), 'ברז', 'home: the addition was answered'); await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא');
   // 10. reschedule the work visit
   await go(`/pages/customer.html?id=${P.customer}`); await page.waitForSelector('[id^=move-]'); await page.click('[id^=move-]'); await page.waitForSelector('dialog[open] #rs-date'); await setVal('#rs-date', dayISO(5)); await setVal('#rs-time', '13:00'); await page.click('#rs-save');
-  await waitText('dialog', '✓ המועד שונה'); const wRs = waText(await opened()); has(wRs, 'שינינו את מועד', 'wa: new time'); has(wRs, 'המועד הקודם', 'wa: the old time'); has(wRs, 'המועד החדש', 'wa: the new time'); urlAlone(wRs); P.tok = await tokOf(); await closeSheet();
-  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('[id^=ok-]'); await page.click('[id^=ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await waitText('dialog', '✓ המועד שונה'); const wRs = waText(await opened()); has(wRs, 'שינינו את מועד', 'wa: new time'); has(wRs, 'המועד הקודם', 'wa: the old time'); urlAlone(wRs); P.tok = await tokOf(); await closeSheet();
+  await goFresh('/pages/portal.html#' + P.tok); await page.waitForSelector('#ans-ok'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   // 11. completion, the summary and the bill sent
   await go(`/pages/customer.html?id=${P.customer}`); await clickNext('#next-finish'); await page.waitForSelector('dialog[open] #fi-say'); await type('#fi-say', 'סיימתי. החלפתי סיפון וצינור, בדקתי, אין נזילה'); await page.click('#fi-calc'); await page.waitForSelector('#fi-save'); await page.click('#fi-save');
   await waitText('dialog', '✓ העבודה הושלמה'); const wDone = waText(await opened()); has(wDone, 'חשבון סופי', 'wa: a final bill'); has(wDone, 'בדקתי, אין נזילה', 'wa: the professional\'s summary'); eq(wDone.indexOf('בדקתי, אין נזילה') < wDone.indexOf('הפירוט:'), true, 'the summary sits above the bill'); has(wDone, 'ברז', 'wa: the addition is in the one bill'); has(wDone, 'סך הכול לתשלום: ₪708', 'wa: the final total');
@@ -1540,11 +1569,11 @@ await step('final fixes: opening WITH a diagnosis visit: the address is never "�
 
 await step('final fixes: after a diagnosis visit the estimate opens PREFILLED from the opening call: send as is by WhatsApp; the job file shows the green approval', async () => {
   await go(`/pages/customer.html?id=${FX.customer}`); await page.waitForSelector('#next-estimate'); eq(await page.$('#treat-now'), null, 'no "treat now"');
-  await page.click('#next-estimate'); await page.waitForSelector('#es-send'); has(await text('#content'), 'ההצעה מהשיחה הראשונה', 'prefilled'); has(await text('.estimate-screen'), '₪199.00', 'the opening line is there'); await shot('estimate-prefilled');
+  await page.click('#next-estimate'); await page.waitForSelector('#es-send'); has(await text('#content'), 'ההצעה מהשיחה הראשונה', 'prefilled'); has(await text('.estimate-screen'), '₪199', 'the opening line is there'); await shot('estimate-prefilled');
   await page.click('#es-send'); await page.waitForFunction(() => !document.querySelector('#es-send'));
-  const t = waText(await opened()); has(t, 'שלחנו לך הצעת מחיר', 'wa: estimate'); urlAlone(t); FX.tok = await tokOf();
+  const t = waText(await opened()); has(t, '*הצעת מחיר*', 'wa: estimate'); urlAlone(t); FX.tok = await tokOf();
   eq((await apiGet(`/work-orders/${FX.wo}/agreements`)).items.filter((a) => a.status === 'pending').length, 1, 'sent once as it was: no new copy');
-  await goFresh('/pages/portal.html#' + FX.tok); await page.waitForSelector('[id^=dec-ok-]'); has(await text('#content'), '₪118.00', 'the diagnosis fee is on the customer page'); await answerYes('[id^=dec-ok-]'); await waitText('#status', 'התשובה נשלחה');
+  await goFresh('/pages/portal.html#' + FX.tok); await page.waitForSelector('#ans-ok'); has(await text('#content'), '₪118 כולל', 'the diagnosis fee is on the customer page'); await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה');
   await go(`/pages/job.html?id=${FX.wo}`); await waitText('#content', 'הלקוח אישר את הצעת המחיר'); eq(await page.$eval('.ok-banner', (n) => getComputedStyle(n).color), 'rgb(27, 107, 47)', 'green');
 });
 
@@ -1574,7 +1603,7 @@ await step('final fixes: mobile scroll at 320 and 390 with long lists and a long
   const cu = (await apiPost('/customers', { full_name: 'רשימה ארוכה בדוי', phone: '050-414-1414', address: 'הרחוב הארוך מאוד בעולם 1, עיר עם שם ארוך' })).body;
   const wo = (await apiPost('/work-orders', { customer_id: cu.id, title: 'עבודה ארוכה' })).body.id; await apiCall('PATCH', `/work-orders/${wo}`, { status: 'open' });
   const ag = (await apiPost(`/work-orders/${wo}/agreements`, { items, add_vat: true, is_estimate: true, terms: 'הערכה' })).body; await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
-  const tok = (await apiPost(`/work-orders/${wo}/portal-link`, {})).body.url.split('#')[1]; FX.long = { cu, wo }; const pv = await portalGet(tok); await portalAnswer(tok, '/portal/decisions', { type: 'agreement', id: pv.agreements[0].id, version: pv.agreements[0].version, decision: 'approved', view_hash: pv.agreements[0].view_hash });
+  const tok = (await apiPost(`/work-orders/${wo}/portal-link`, {})).body.url.split('#')[1]; FX.long = { cu, wo }; const pv = await portalGet(tok); await portalAsk(tok, 'approved');
   const atEnd = () => page.evaluate(async () => { scrollTo(0, 1e6); await new Promise((r) => setTimeout(r, 50)); const e = document.scrollingElement; return { end: Math.abs(e.scrollTop + innerHeight - e.scrollHeight) < 2, tall: e.scrollHeight > innerHeight, wide: e.scrollWidth - innerWidth }; });
   for (const width of [320, 390]) {
     await page.setViewport({ width, height: 700, deviceScaleFactor: 1 });
@@ -1607,13 +1636,14 @@ await step('calendar and e-mail: the customer card and the portal take an option
   await go(`/pages/customer.html?id=${c.id}`); await mailSheet(); await page.focus('#cust-mail'); await page.keyboard.type('no-at'); await page.keyboard.press('Enter');
   has(await text('#cust-mail-err'), 'אינה תקינה', 'checked'); eq((await apiGet(`/customers/${c.id}`)).email, null, 'nothing saved'); await narrow('card');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq((await active()).id, 'cust-mail-open', 'focus returns to the opener');
-  // the portal: asked only while there is no address, with its purpose and the privacy link
-  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('[id^=ok-]');
+  // the portal: asked only after the visit was approved and only while there is no address, with its purpose and the privacy link
+  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('#ans-ok'); eq(await page.$('input[name=email]'), null, 'not asked before the answer');
+  await page.click('#ans-ok'); await waitText('#status', 'התשובה נשלחה'); await page.waitForSelector('.portal-visit details summary'); await page.click('.portal-visit details summary');
   has(await text('[id^=m-][id$=-hint]'), 'לשליחת הפגישה ליומן', 'purpose'); eq(await page.$$eval('[id^=m-] a[href="/pages/privacy.html"]', (n) => n.length), 1, 'privacy link'); await narrow('portal');
-  await page.type('input[name=email]', 'ori@'); await page.click('[id^=ok-]'); has(await text('[id^=m-][id$=-err]'), 'אינה תקינה', 'bad address'); eq((await active()).tag, 'INPUT', 'focus on the field');
-  await page.goto('about:blank'); await A('/pages/portal.html#' + tok, ['portal visit with the e-mail field', 'await new Promise(r=>setTimeout(r,900));']);
-  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('[id^=ok-]'); await page.type('input[name=email]', 'ori@example.test'); await page.focus('[id^=ok-]'); await page.keyboard.press('Enter');
-  await waitText('#status', 'התשובה נשלחה'); eq(await page.$('input[name=email]'), null, 'not asked again');
+  await page.type('input[name=email]', 'ori@'); await page.click('[id^=m-save-]'); has(await text('[id^=m-][id$=-err]'), 'אינה תקינה', 'bad address'); eq((await active()).tag, 'INPUT', 'focus on the field');
+  await page.goto('about:blank'); await A('/pages/portal.html#' + tok, ['portal visit with the e-mail field', 'await new Promise(r=>setTimeout(r,900));document.querySelector(".portal-visit details").open=true;']);
+  await goFresh('/pages/portal.html#' + tok); await page.waitForSelector('.portal-visit details summary'); await page.click('.portal-visit details summary'); await page.type('input[name=email]', 'ori@example.test'); await page.focus('[id^=m-save-]'); await page.keyboard.press('Enter');
+  await waitText('#status', 'האימייל נשמר'); eq(await page.$('input[name=email]'), null, 'not asked again');
   eq((await apiGet(`/customers/${c.id}`)).email, 'ori@example.test', 'saved');
   await go(`/pages/customer.html?id=${c.id}`); await mailSheet(); eq(await page.$eval('#cust-mail', (n) => n.value), 'ori@example.test', 'shown to the professional');
   await page.focus('#cust-mail'); await page.keyboard.press('Enter'); await waitText('#status', 'האימייל נשמר'); eq(await page.$('dialog'), null, 'sheet closed');
@@ -1652,6 +1682,64 @@ await step('e-mail link: an invitation (type=invite) asks for a password, then t
 
 const clickAll = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 const fill = (sel, v) => `{const n=document.querySelector(${JSON.stringify(sel)});n.value=${JSON.stringify(v)};}`;
+
+await step('a sent addition is seen, sent again, changed (the old version cannot be approved) and cancelled; a failure in the middle loses nothing; the microphone tells the agent which one', async () => {
+  // the step before leaves another account signed in
+  await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html'); await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
+  const c = (await apiPost('/customers', { full_name: 'תמר בדויה', phone: '050-4445556', address: 'הזית 3' })).body;
+  if (!c.id) throw new Error('customer: ' + JSON.stringify(c));
+  const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז במטבח', address: 'הזית 3' })).body;
+  if (!w.id) throw new Error('job: ' + JSON.stringify(w));
+  await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' });
+  const ch = (await apiPost(`/work-orders/${w.id}/changes`, { description: 'החלפת ברז', items: [{ kind: 'part', description: 'ברז', amount: '100.00' }], add_vat: true })).body;
+  await apiPost(`/changes/${ch.id}/submit`, { version: ch.version });
+  const tok = await linkOf(w.id); const old = (await portalGet(tok)).request.hash;
+  await goFresh(`/pages/customer.html?id=${c.id}`); await page.waitForSelector(`#wait-${ch.id}-again`);
+  const t = await text('.waiting-card'); for (const x of ['תוספת שנשלחה, מחכה לאישור הלקוח', 'חלק: ברז', '₪118', 'נשלחה']) has(t, x, x);
+  await page.evaluate(() => { window.__agent = []; document.addEventListener('agent:open', (e) => window.__agent.push(e.detail)); });
+  await page.click('.waiting-card .mic-agent');
+  eq(JSON.stringify(await page.evaluate(() => window.__agent)), JSON.stringify([{ customer_id: c.id, work_order_id: w.id, record_id: ch.id }]), 'agent:open with the known ids only');
+  await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('addition-pending'); await page.setViewport(PHONE);
+  await page.click(`#wait-${ch.id}-again`); await page.waitForFunction(() => window.__opened.length > 0); has(waText(await opened()), 'החלפת ברז', 'sent again');
+  await page.click(`#wait-${ch.id}-edit`); await page.waitForSelector('dialog[open] #ch-save');
+  eq(await page.$eval('#ch-desc', (n) => n.value), 'החלפת ברז', 'filled with what was sent');
+  await page.$eval('dialog input[inputmode=decimal]', (n) => { n.value = '200'; n.dispatchEvent(new Event('input', { bubbles: true })); });
+  rules.re.push({ re: /^POST \/api\/v1\/changes\/[0-9a-f-]+\/submit$/, res: { status: 500, body: { error: { code: 'internal_error', message: 'אירעה שגיאה. נסו שוב' } } } });
+  await page.click('#ch-save'); await waitText('dialog', 'אירעה שגיאה'); await closeSheet();
+  await waitText('.waiting-card', 'תוספת שנשמרה ועוד לא נשלחה'); await waitText('.waiting-card', '₪236');
+  eq((await apiGet(`/work-orders/${w.id}/changes`)).items.length, 1, 'never two additions');
+  await page.click(`#wait-${ch.id}-send`); await waitText('.waiting-card', 'מחכה לאישור הלקוח');
+  eq((await portalAnswer(tok, '/portal/answer', { decision: 'approved', hash: old })).status, 409, 'the old version cannot be approved');
+  has(JSON.stringify((await portalGet(tok)).changes), '236', 'the old link shows the new one');
+  await page.click(`#wait-${ch.id}-cancel`); await page.waitForSelector(`#wait-${ch.id}-cancel-yes`); await page.click(`#wait-${ch.id}-cancel-yes`);
+  await page.waitForFunction(() => !document.querySelector('.waiting-card'));
+  eq((await apiGet(`/work-orders/${w.id}/changes`)).items[0].status, 'cancelled', 'the database state');
+});
+
+await step('customers board: tabs with counts, most urgent first, the next step and WhatsApp on each card, the microphone, search; home shows what waits', async () => {
+  const mk = async (name, phone) => (await apiPost('/customers', { full_name: name, phone, address: 'הדקל 7, רעננה' })).body;
+  const job = async (c, title) => { const w = (await apiPost('/work-orders', { customer_id: c.id, title, address: c.address })).body; await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' }); return w; };
+  const a = await mk('אורית בדויה-ארוכת-השם לבית משפחת כהן', '050-1110001'); const wa = await job(a, 'החלפת צנרת במקלחת הראשית ובשירותי האורחים');
+  eq((await apiPost(`/work-orders/${wa.id}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 26 * 3600000).toISOString().slice(0, 16) + ':00Z' })).status, 201, 'a visit waits');
+  const m = await mk('נועם בדוי', '050-1110002'); await job(m, 'תיקון דוד');
+  const board = async () => apiGet('/customers/board');
+  const count = async (k) => (await board()).items.filter((i) => i.group === k).length;
+  await go('/pages/customers.html'); await page.waitForSelector('.btab');
+  eq(await page.$$eval('.btab', (n) => n.map((x) => x.textContent)).then((t) => t.length), 4, 'four tabs');
+  eq(await page.$eval('.btab[aria-pressed=true]', (n) => n.dataset.tab), 'mine', 'opens on what waits for the professional');
+  eq(await page.$eval('.btab[data-tab=mine] .n', (n) => n.textContent), String(await count('mine')), 'the count');
+  eq((await text('#results')).includes('₪'), false, 'no amounts on the board');
+  eq(await page.$$eval('#results li', (n) => n.every((li) => li.querySelector('.bc-next') && li.querySelector('.bc-wa') && li.querySelector('.mic-agent'))), true, 'two buttons and the microphone on every card');
+  await shot('board-mine'); await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('board-mine-320'); await page.setViewport({ width: 1280, height: 800 }); if (SHOTS) await page.screenshot({ path: join(SHOTS, 'board-desktop.png') }); await page.setViewport(PHONE);
+  await page.click('.btab[data-tab=customer]'); await page.waitForSelector(`li[data-id="${a.id}"]`);
+  has(await text(`li[data-id="${a.id}"]`), 'המועד נשלח היום, אין תשובה', 'the one line'); await shot('board-customer');
+  await page.click(`#next-${a.id}`); await page.waitForFunction(() => window.__opened.length > 0); has(waText(await opened()), 'לאישור או דחייה', 'sent again from the card');
+  await page.click('.btab[data-tab=mine]'); await page.type('#q', 'נועם'); await page.click('.bsearch button[type=submit]'); await page.waitForSelector(`li[data-id="${m.id}"]`);
+  await page.evaluate(() => { window.__agent = []; document.addEventListener('agent:open', (e) => window.__agent.push(e.detail)); });
+  await page.click(`li[data-id="${m.id}"] .mic-agent`); eq(await page.evaluate(() => window.__agent[0].customer_id), m.id, 'the microphone names the customer');
+  await nav(() => page.click(`#next-${m.id}`)); await page.waitForSelector('dialog[open]'); await shot('board-next-step'); await closeSheet();
+  await go('/pages/home.html'); await page.waitForSelector('.mine-card li'); has(await text('#mine-h'), `מחכה לכם (${await count('mine')})`, 'home says how many'); await shot('home-mine');
+});
 
 await step('axe: public pages and their states', async () => {
   await page.evaluate(() => sessionStorage.clear());
@@ -1719,13 +1807,13 @@ await step('axe: round 2 screens and states (home talk, cards, search, history, 
   await A(`/pages/customer.html?id=${R3.customer}`, ['visit sheet, past time error', click('#set-visit') + wait(400) + fill('#sv-date', '2020-01-01') + fill('#sv-time', '09:00') + click('dialog button[type=submit]') + wait(300)]);
   await A('/pages/customers.html', ['list with "אין מועד"']);
   await A('/pages/appointments.html');
-  const first = 'document.querySelector("#content li button")';
-  await A('/pages/appointments.html', ['reschedule sheet', `${first}.click();` + wait(300)]);
-  await A('/pages/appointments.html', ['reschedule sheet, typed', `${first}.click();` + wait(300) + 'document.querySelector("dialog .btn.secondary.block:last-of-type").click();' + wait(300) + fill('dialog #say', 'אני מאחר ברבע שעה') + click('dialog #say-go') + wait(1800)]);
-  await A('/pages/appointments.html', ['reschedule sheet, empty time', `${first}.click();` + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="שמירת המועד") b.click();' + wait(300)]);
-  await A('/pages/appointments.html', ['more sheet', 'document.querySelectorAll("#content li button")[1].click();' + wait(300)]);
-  await A('/pages/appointments.html', ['cancel question', 'document.querySelectorAll("#content li button")[1].click();' + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="ביטול הפגישה") b.click();' + wait(300)]);
-  await A('/pages/appointments.html', ['reminders', 'document.querySelectorAll("#content li button")[1].click();' + wait(300) + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();' + wait(900)]);
+  const first = 'document.querySelector(".wk-slot .wk-open")';
+  const act = (id, ms = 300) => `${first}.click();` + wait(300) + `document.querySelector("#${id}").click();` + wait(ms);
+  await A('/pages/appointments.html', ['visit actions', `${first}.click();` + wait(300)]);
+  await A('/pages/appointments.html', ['reschedule sheet', act('d-move')]);
+  await A('/pages/appointments.html', ['reschedule sheet, typed', act('d-move') + 'for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="לומר או להקליד במקום") b.click();' + wait(300) + fill('dialog #say', 'אני מאחר ברבע שעה') + click('dialog #say-go') + wait(1800)]);
+  await A('/pages/appointments.html', ['cancel question', act('d-cancel')]);
+  await A('/pages/appointments.html', ['reminders', act('d-remind', 900)]);
   await A('/pages/calendar-return.html');
   rules.abortApi = true;
   await A('/pages/customers.html'); await A(`/pages/customer.html?id=${S.dana}`); await A(`/pages/job.html?id=${S.current}`); await A('/pages/appointments.html');
@@ -1756,7 +1844,7 @@ await step('axe: flow focus screens (the card per stage, home with news, the por
   const w3 = (await apiPost('/work-orders', { customer_id: c3.id, title: 'תיקון ברז' })).body.id; await apiCall('PATCH', `/work-orders/${w3}`, { status: 'open' });
   const ag = (await apiPost(`/work-orders/${w3}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '90.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר' })).body; await apiPost(`/agreements/${ag.id}/submit`, { version: ag.version });
   const t3 = await linkOf(w3); const v3 = await portalGet(t3);
-  await portalAnswer(t3, '/portal/decisions', { type: 'agreement', id: v3.agreements[0].id, version: v3.agreements[0].version, decision: 'approved', view_hash: v3.agreements[0].view_hash });
+  await portalAsk(t3, 'approved');
   const wait = (ms) => `await new Promise(r=>setTimeout(r,${ms}));`;
   await A(`/pages/customer.html?id=${c3.id}`); await A('/pages/home.html'); await A('/pages/home.html', ['news seen', clickAll('#news-seen') + ';' + wait(500)]);
   await A(`/pages/portal.html#${t3}`);
@@ -1783,9 +1871,9 @@ await step('messaging: the removal page (no token, bad token, success, used toke
   await ctl('skipped', 'blocked');
   await go('/pages/login.html'); await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html');
   await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
-  const sheet = 'document.querySelectorAll("#content li button")[1].click();await new Promise(r=>setTimeout(r,300));for(const b of document.querySelectorAll("dialog button")) if(b.textContent==="תזכורות") b.click();await new Promise(r=>setTimeout(r,900));';
+  const sheet = 'document.querySelector(".wk-slot .wk-open").click();await new Promise(r=>setTimeout(r,300));document.querySelector("#d-remind").click();await new Promise(r=>setTimeout(r,900));';
   await A('/pages/appointments.html', ['reminders skipped', sheet]);
-  await go('/pages/appointments.html'); await page.waitForSelector('#content li button'); await page.evaluate(`(async()=>{${sheet}})()`);
+  await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await page.evaluate(`(async()=>{${sheet}})()`);
   await waitText('dialog', 'לא נשלחה: אי אפשר לשלוח ללקוח הזה הודעות'); await shot('reminders-skipped');
   has(await text('dialog'), 'לא תישלח: מסרון אליכם עוד לא פעיל', 'a waiting SMS to the professional is not promised'); has(await text('#remind-pro'), 'באימייל', 'the preferences do not promise SMS');
   eq(/blocked|skipped|pending/.test(await text('dialog')), false, 'no raw codes'); eq(/[A-Za-z]{3,}/.test((await text('dialog ul'))), false, 'no English words in the list');

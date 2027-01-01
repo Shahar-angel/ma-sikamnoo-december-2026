@@ -146,8 +146,22 @@ await step('home: one big agent button, recording and typing small under it; the
   eq(await live(() => window.__live.mics), 0, 'nothing asked of the microphone');
   await axe('home-idle');
   await page.goto(base + '/pages/customers.html', { waitUntil: 'networkidle0' });
-  await page.waitForSelector('#agent-start'); eq(await page.$$eval('#mic', (n) => n.length), 0, 'no second big mic');
+  await page.waitForSelector('#agent-start'); eq(await page.$$eval('button.mic', (n) => n.length), 0, 'no second big mic');
   eq(await live(() => { const b = document.querySelector('.agent-bar').getBoundingClientRect(); window.scrollTo(0, 1e6); const f = document.querySelector('.site-footer').getBoundingClientRect(); return f.bottom <= b.top + 1 || f.bottom <= innerHeight - b.height + 1; }), true, 'the bar covers nothing at the end of the page');
+});
+
+await step('the written line of the guide: one line and one button, no microphone asked, "לא עכשיו" keeps it quiet', async () => {
+  await home(); await page.waitForSelector('.agent-guide a.btn');
+  eq(await page.$$eval('.agent-guide', (n) => n.length), 1, 'one line');
+  eq(await live(() => window.__live.mics), 0, 'nothing asked of the microphone');
+  await axe('guide');
+  await page.setViewport({ width: 320, height: 700 });
+  eq(await live(() => document.documentElement.scrollWidth <= 320), true, 'fits 320px');
+  await page.setViewport({ width: 375, height: 700 });
+  const before = await text('.agent-guide');
+  await page.click('.agent-guide button'); eq(await page.$$eval('.agent-guide', (n) => n.length), 0, 'gone');
+  await home(); await new Promise((r) => setTimeout(r, 800));
+  eq(await live(() => document.querySelector('.agent-guide')?.textContent === undefined || document.querySelector('.agent-guide').textContent) !== before, true, 'that line stays quiet');
 });
 
 await step('first press: what is sent, then one more press; the greeting is the application\'s', async () => {
@@ -224,6 +238,19 @@ await step('one "נכון" saves one card, even when the voice hands it over twi
   await clickApp('.agent-card [data-drop]');
 });
 
+await step('words that arrive after the request get one more turn: a late "נכון" approves the card on screen, once', async () => {
+  await script([{ name: 'propose_create_customer', args: { full_name: 'הדר', phone: '052-7776665', address: 'הגפן 2' } }]);
+  await speak('לקוחה חדשה הדר, 052-7776665, הגפן 2'); await waitApp('.agent-card', 'הדר');
+  const before = await count('customers');
+  await script([{ text: 'כן?' }]);
+  await sleep(200); await live((id) => window.__live.ask(id), `d${++asked}`); // the request first
+  await sleep(900); eq(await count('customers'), before, 'nothing saved without the word');
+  await live(() => window.__live.say('you', 'נכון')); // its transcript only now
+  await page.waitForFunction(() => !document.querySelector('.agent-frame').contentDocument.querySelector('.agent-card'));
+  eq(await count('customers'), before + 1, 'saved');
+  await sleep(2500); eq(await count('customers'), before + 1, 'once');
+});
+
 await step('hand edit and drop: the card is corrected, then the subject is dropped', async () => {
   await script([{ name: 'propose_create_customer', args: { full_name: 'נועה', phone: '052-9998888', address: 'הדקל 1' } }]);
   await speak('לקוחה חדשה נועה, 052-9998888, הדקל 1');
@@ -277,7 +304,7 @@ await step('silence closes the conversation; a time limit warns first', async ()
   await openCall();
   await page.waitForFunction(() => !document.querySelector('.agent-frame'), { timeout: 20000 });
   await live(() => sessionStorage.removeItem('__fast'));
-  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('שקט'));
+  await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('שקט'));
   await provider('max:70'); await home(); await live(() => sessionStorage.setItem('__fast', '8'));
   await openCall();
   const talking = setInterval(() => live(() => window.__live.say('agent', '. ')).catch(() => {}), 500);
@@ -312,7 +339,7 @@ await step('network lost or the tab hidden: the microphone stops', async () => {
   await micOff('hidden');
   await home(); await openCall();
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), live(() => { window.dispatchEvent(new Event('offline')); })]);
-  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('נותק'));
+  await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('נותק'));
 });
 
 await step('first entry: no profile, the agent is there and leads; 320px and 200% zoom', async () => {
@@ -323,8 +350,10 @@ await step('first entry: no profile, the agent is there and leads; 320px and 200
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('#submit')]);
   await page.waitForFunction(() => location.pathname === '/pages/profile.html');
   await page.waitForSelector('#agent-start');
+  has(await text('#agent-profile'), 'למלא או לעדכן עם הסוכן', 'a clear way in at the top of the profile');
   await axe('first-entry');
-  await openCall('#agent-start'); await waitSent('איך קוראים לכם');
+  await openCall('#agent-profile'); await waitSent('איך קוראים לכם');
+  eq(await inApp((d) => !!d.querySelector('#agent-profile')), false, 'not offered again inside the conversation');
   await script([{ name: 'propose_set_profile', args: { full_name: 'אבי לוי' } }]);
   await speak('קוראים לי אבי לוי'); await waitApp('.agent-card', 'אבי לוי');
   await page.setViewport({ width: 320, height: 640 }); await sleep(200);
@@ -334,6 +363,32 @@ await step('first entry: no profile, the agent is there and leads; 320px and 200
   eq(await live(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth <= 0), true, 'zoom: sideways');
   await page.setViewport({ width: 390, height: 760 });
   await hangUp();
+});
+
+await step('profile: saved by voice shows on the form, and what was typed but not saved is kept', async () => {
+  await page.goto(base + '/pages/profile.html', { waitUntil: 'networkidle0' }); await page.waitForSelector('#form:not([hidden])');
+  await page.type('#business_name', 'טיוטה שלי');
+  await openCall('#agent-profile'); await waitSent('');
+  await script([{ name: 'propose_set_profile', args: { full_name: 'אבי לוי', phone: '0527654321', owner_email: 'avi@gmail.com', notifications: false } }]);
+  await speak('קוראים לי אבי לוי, טלפון אפס חמש שתיים שבע שש חמש ארבע שלוש שתיים אחת, המייל avi@gmail.com, בלי התראות'); await waitApp('.agent-card', 'אבי לוי');
+  await speak('נכון');
+  await page.waitForFunction(() => { const d = document.querySelector('.agent-frame')?.contentDocument; return d?.querySelector('#full_name')?.value === 'אבי לוי'; }, { timeout: 15000 });
+  eq(await inApp((d) => d.querySelector('#business_name').value), 'טיוטה שלי', 'unsaved typing kept');
+  await hangUp();
+});
+
+await step('three unrelated subjects in a row: back to the work each time, then the call ends by itself', async () => {
+  await page.goto(base + '/pages/profile.html', { waitUntil: 'networkidle0' }); await openCall('#agent-profile'); await waitSent('שלום');
+  await script();
+  await speak('ספר לי בדיחה'); await waitSent('העבודות');
+  await speak('מי ניצח אתמול בכדורגל'); await page.waitForFunction(() => window.__live.sent.some((e) => /ובחזרה|נחזור/.test(e.content || '')));
+  await live(() => sessionStorage.setItem('__fast', '20'));
+  const reloaded = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 20000 }); // the call is over: an ordinary page again
+  await speak('מה ההורוסקופ');
+  await reloaded;
+  await page.waitForFunction(() => document.body.textContent.includes('סגרתי את השיחה'));
+  await live(() => sessionStorage.removeItem('__fast'));
+  eq(await live(() => window.__live.mics), 0, 'a fresh page: no microphone');
 });
 
 await step('reduced motion: nothing moves', async () => {

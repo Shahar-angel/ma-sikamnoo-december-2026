@@ -3,11 +3,12 @@
 // The estimate is its own screen ("שליחת הצעת מחיר"): the current stage after a diagnosis visit, and reachable from the earlier stages as one history step (back returns).
 import { announce, el } from "./dom.js";
 import { approvals, det } from "./jobview.js";
-import { changeSheet, estimatePanel, finishSheet, lineRows, noteForm, resendButton, startSheet, summaryMsg } from "./jobactions.js";
+import { addressSheet, changeSheet, estimatePanel, finishSheet, fixSheet, lineRows, noteForm, rescheduleSheet, resendButton, startSheet, summaryMsg } from "./jobactions.js";
 import { base, step } from "./steps.js";
 import { STAGE_NAMES, VISIT_BUTTON, visitKindFor } from "./stage.js";
-import { sendForApproval, visitSheet, waLinkNode } from "./visit.js";
-import { APPT_KIND, fmtD, money, q, row, stateTag } from "./ui.js";
+import { sendForApproval, visitSheet, waLinkNode, waUrl } from "./visit.js";
+import { waitingCards } from "./waiting.js";
+import { APPT_KIND, fmtD, money, newWindow, q, row, stateTag, withMic } from "./ui.js";
 
 let cur = null, forced = false, mounted = false; // the freshest data; "the estimate screen was opened from an earlier stage"; the base history entry exists
 
@@ -23,8 +24,13 @@ export const resetStage = () => { mounted = false; forced = false; };
 function draw() {
   const c = cur;
   if (!c) return;
-  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), ...panel(c), previous(c)];
-  c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c)];
+  const parts = body.filter(Boolean);
+  if (!forced) parts.push(...[c.page === "job" ? gapLine(c, parts) : null, previous(c)].filter(Boolean));
+  c.host.replaceChildren(...c.top, ...parts, ...c.bottom);
+  // the agent's one-line hint (the slim row) fits the stage of the job on the screen
+  const eg = document.querySelector(".vc-eg");
+  if (eg) eg.textContent = `אפשר לומר: "${HINT[forced ? "estimate" : c.flow.key === "work" && c.w.status !== "in_progress" ? "ready" : c.flow.key]}"`;
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
 function leaveEstimate() {
@@ -38,6 +44,8 @@ function backLink() {
   b.addEventListener("click", () => history.back());
   return b;
 }
+
+const HINT = { inquiry: "ביקור אבחון מחר בעשר", diagnosis: "הצעה 500 שקל", estimate: "הצעה 500 שקל", ready: "מחר בעשר", work: "יש תוספת", done: "סיימתי" };
 
 // ---- the stage line ----
 export function stageLine(flow, at = flow.key) {
@@ -69,6 +77,50 @@ function resendVisit(c) {
 const schedule = (c, kind, cls = "primary") => btn("set-visit", VISIT_BUTTON[kind], cls, (b) => visitSheet({ woId: c.w.id, phone: c.cust.phone, name: c.cust.full_name, address: c.w.address || c.cust.address, opener: b, saved: c.again, kind }));
 const sheetBtn = (c, id, text, sheet, cls = "secondary") => btn(id, text, cls, (b) => sheet({ w: c.w, cust: c.cust, opener: b, saved: c.again }));
 const actions = (...nodes) => el("div", { class: "form stage-actions", role: "group", "aria-label": "מה הלאה" }, ...nodes.filter(Boolean));
+
+// ---- the customer said no, or did not answer in time: said once, above the stage, with the one next step and a WhatsApp to the customer ----
+function notice(c) {
+  if (c.w.status === "completed" || c.w.status === "closed") return null;
+  const replaced = (a) => c.appts.some((b) => b.id !== a.id && b.kind === a.kind && b.status !== "cancelled" && b.status !== "declined" && Date.parse(b.created_at) > Date.parse(a.created_at));
+  const declined = c.appts.filter((a) => a.status === "declined" && !replaced(a)).at(-1) || null;
+  const late = c.appts.find((a) => a.status === "proposed" && Date.parse(a.starts_at) <= Date.now()) || null;
+  if (!declined && !late) return null;
+  const est = declined && c.est?.status === "rejected" ? c.est : null;
+  const wa = waUrl(c.cust.phone, `שלום ${c.cust.full_name}, `);
+  const head = declined ? "הלקוח לא אישר" : "המועד עבר";
+  const say = declined ? (est ? "את המועד ואת ההצעה." : "את המועד.") : "הלקוח לא ענה לפני מועד הביקור. צריך לקבוע מועד חדש.";
+  const next = declined
+    ? btn("fix-send", "תיקון ושליחה שוב", "primary", (b) => fixSheet({ w: c.w, cust: c.cust, appt: declined, est, opener: b, saved: c.again }))
+    : btn("new-time", "קביעת מועד חדש", "primary", (b) => rescheduleSheet({ w: c.w, cust: c.cust, appt: late, address: c.w.address || c.cust.address, opener: b, saved: c.again }));
+  return el("div", { class: "card job-notice", role: "group", "aria-labelledby": "notice-h" }, el("h2", { id: "notice-h" }, head), el("p", {}, say),
+    actions(withMic(next, { customer_id: c.w.customer_id, work_order_id: c.w.id, appointment_id: (declined || late).id }, c.cust.full_name), wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
+}
+
+// ---- what is still missing, after the stage's own button and never in its way: at most two, each opens its place. The list is the server's (services/missing.py) ----
+function gapLine(c, shown) {
+  // what the card's own main button already does is not said again
+  const main = shown.map((n) => n.querySelector?.(".btn.primary")?.id).find(Boolean);
+  const done = new Set([{ "set-visit": "visit", "new-time": "visit", "next-estimate": "estimate", "es-send": "estimate", "es-calc": "estimate", "es-save": "estimate", "next-finish": "finish" }[main], c.flow.key === "estimate" ? "estimate" : null]);
+  const seen = new Set(), items = (c.w.missing || []).filter((i) => !done.has(i.where) && !seen.has(i.where) && seen.add(i.where)).slice(0, 2); // one button for one place
+  if (!items.length) return null;
+  const open = (i, b) => {
+    const args = { w: c.w, cust: c.cust, opener: b, saved: c.again };
+    if (i.where === "visit") visitSheet({ woId: c.w.id, phone: c.cust.phone, name: c.cust.full_name, address: c.w.address || c.cust.address, opener: b, saved: c.again, kind: i.key === "work_time" ? "work" : "diagnosis" });
+    else if (i.where === "finish") finishSheet(args);
+    else if (i.where === "job") addressSheet(args);
+    else if (i.where === "estimate" && c.flow.key !== "estimate") openEstimate();
+    else {
+      const node = c.host.querySelector(i.where === "note" ? "[id^=nh-]" : i.where === "estimate" ? "#est-h" : ".waiting-card h2, #next-change");
+      if (!node) return changeSheet(args);
+      for (let d = node.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+      const target = i.where === "note" ? node.parentElement.querySelector("textarea, input") : node;
+      if (!target.matches("button, input, textarea")) target.tabIndex = -1;
+      target.focus(); target.scrollIntoView({ block: "center" });
+    }
+  };
+  return el("div", { class: "gaps noprint", role: "group", "aria-labelledby": "gaps-h" }, el("h2", { id: "gaps-h" }, "חסר להמשך"),
+    ...items.map((i) => btn(`gap-${i.key}`, i.label, "secondary", (b) => open(i, b))));
+}
 
 // ---- the screen of the current stage ----
 function panel(c) {
@@ -133,6 +185,8 @@ const note = (c, appt) => (appt && Date.parse(appt.starts_at) < Date.now() && !c
 // ---- earlier stages: closed, each openable ----
 function previous(c) {
   const f = c.flow, before = f.keys.slice(0, f.index);
+  // the first stage has nothing before it: only what happened, if anything did
+  if (!before.length) return c.page === "job" && c.events.length ? c.parts.timeline : null;
   const inner = [];
   for (const k of before) {
     if (k === "inquiry") inner.push(c.parts.opening);

@@ -68,3 +68,10 @@ def raw_attachment(fake, w):
            "transcription_text": None, "created_at": "2026-01-01T00:00:00+00:00"}
     fake.tables["attachments"].append(row)
     return row
+
+
+def asked_other_time(fake, appt_id, when=None, note=None):
+    """A request for another time recorded before 1.1.2027 (the portal takes no new ones): written as the old portal wrote it."""
+    rows = [r for r in fake.tables["appointments"] if r["id"] == appt_id]
+    assert rows and when or note
+    fake.patch("appointments", "service", rows, {"status": "change_requested", "requested_starts_at": when, "response_note": note, "responded_by": "old-link"})

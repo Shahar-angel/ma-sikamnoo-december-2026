@@ -15,13 +15,15 @@
 <body data-page="profile">
 <a class="skip" href="#main">דלג לתוכן</a>
 <header class="site-header">
-<a class="brand" href="/pages/home.html" aria-label="מה סיכמנו – מסך הבית"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path class="lg-b" d="M6 5h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H16l-7 6v-6H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"/><path class="lg-c" d="M9 15.5l4.5 4.5L34 2"/></svg><span class="brand-word">מה סיכמנו<span class="brand-q" aria-hidden="true">?</span></span></a><button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>תפריט</button><nav id="menu" aria-label="ראשי" hidden><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/customers.html">לקוחות</a><a class="link" href="/pages/appointments.html">פגישות</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
+<a class="brand" href="/pages/home.html" aria-label="מה סיכמנו – מסך הבית"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path class="lg-b" d="M6 5h20a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H16l-7 6v-6H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z"/><path class="lg-c" d="M9 15.5l4.5 4.5L34 2"/></svg><span class="brand-word">מה סיכמנו<span class="brand-q" aria-hidden="true">?</span></span></a><button type="button" class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>תפריט</button><nav id="menu" aria-label="ראשי" hidden><a class="link" href="/pages/home.html">בית</a><a class="link" href="/pages/customers.html">לקוחות</a><a class="link" href="/pages/appointments.html">השבוע שלי</a><a class="link" href="/pages/profile.html">פרופיל</a><button type="button" class="link" id="signout">יציאה</button></nav>
 </header>
 <main id="main" tabindex="-1">
 <h1 id="h1">הפרופיל שלי</h1>
 <p id="alert" class="msg error" role="alert"></p>
 <p id="status" class="msg" role="status"></p>
+<div id="agent-entry"></div>
 <div id="content"></div>
+<div id="gaps"></div>
 <form method="post" class="form" id="form" novalidate hidden>
 <fieldset class="choices" id="grp-biz"><legend>פרטי בעל העסק</legend>
 <p class="hint" id="biz-hint">אפשר להקליט את כל הפרטים בבת אחת: שם, שם העסק וטלפון. אחר כך אפשר לתקן בהקלדה, או להקליט שוב, ולשמור.</p>
@@ -37,8 +39,8 @@
 <div class="opt"><input type="radio" id="vat_exempt" name="vat_mode" value="exempt"><label for="vat_exempt">עוסק פטור: בלי מע"מ</label></div>
 </fieldset>
 <fieldset class="choices"><legend>ביקורי אבחון</legend>
-<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on"><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
-<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off" checked><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
+<div class="opt"><input type="radio" id="diag_on" name="diagnosis_enabled" value="on" checked><label for="diag_on">פעילים: אפשר לקבוע ביקור אבחון לפני הצעת המחיר</label></div>
+<div class="opt"><input type="radio" id="diag_off" name="diagnosis_enabled" value="off"><label for="diag_off">כבויים: שולחים הצעת מחיר ישר אחרי הפנייה</label></div>
 </fieldset>
 <fieldset class="choices" id="grp-a11y"><legend>איש קשר לנגישות (יופיע בהצהרת הנגישות ללקוחות)</legend>
 <p class="hint" id="a11y-hint">כברירת מחדל אלה הפרטים שלכם מלמעלה, כי בעל העסק יכול להיות גם איש הקשר לנגישות. אפשר להקליד או להקליט פרטים אחרים. האימייל מוקלט בנפרד.</p>

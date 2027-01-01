@@ -2,7 +2,7 @@
 // Step 1: who is the customer (a match, another one, or new: never chosen automatically). Step 2: the visit (diagnosis: paid / free / none; work: set / none) and the final button.
 // The final button creates, in order and idempotently: customer, job, "what was said" event, visit, DRAFT estimate; when the visit is sent for approval the estimate is submitted with it.
 import { api } from "./api.js";
-import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, showErrors, stateBox, put } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
 import { APPT_KIND, boot, grp, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
@@ -81,7 +81,7 @@ function step1() {
   const mail = el("input", { id: "c-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: w0.mail ?? "" });
   const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: w0.addr ?? (p.address || "") });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
-  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הפגישות ליומן)")] : []));
+  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, draft.diagnosis || draft.work ? "כתובת" : "כתובת (לא חובה)"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הביקורים ליומן)")] : []));
   const search = el("input", { id: "c-search", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "c-search-hint" });
   const found = el("div", { id: "found" });
   const finder = el("div", { class: "field" }, el("label", { for: "c-search" }, "לקוח אחר שכבר קיים"), el("span", { class: "hint", id: "c-search-hint" }, "שם, טלפון או כתובת"), search,
@@ -139,7 +139,7 @@ function step1() {
     const errors = [];
     if (!name.value.trim()) errors.push({ input: name, message: "יש להזין שם" });
     if (!PHONE_RE.test(phone.value.trim())) errors.push({ input: phone, message: "יש להזין טלפון תקין, למשל 050-1234567" });
-    if (!addr.value.trim()) errors.push({ input: addr, message: "יש להזין כתובת" });
+    if (!addr.value.trim() && (draft.diagnosis || draft.work)) errors.push({ input: addr, message: "נקבע ביקור: יש להזין כתובת" });
     if (mail.value.trim() && !EMAIL_RE.test(mail.value.trim())) errors.push({ input: mail, message: "כתובת האימייל אינה תקינה. למשל: name@example.com" });
     showErrors([name, phone, addr, ...(mail.isConnected ? [mail] : [])], errors); // no e-mail field while CUSTOMER_EMAIL is off
     if (errors.length) return;
@@ -200,7 +200,7 @@ function step2(who) {
       if (sendOut && (made.appt || withEst) && !made.link) {
         try {
           if (withEst && made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
+          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, estimate: made.submitted ? made.estRow : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);
@@ -215,7 +215,7 @@ function done(made) {
   created = made.wo;
   base(() => toJob()); // the back button never returns to a form of a job that exists
   $("#h1").textContent = "העבודה נפתחה";
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
+  put(content, el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
     made.waError ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${made.waError}. אפשר לשלוח מכרטיס הלקוח.`) : null,
     made.appt ? null : el("p", { class: "warn" }, "לא נקבע מועד לביקור")),
     made.link ? waLinkNode(made.link) : null,

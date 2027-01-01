@@ -2,7 +2,7 @@
 // the approved lines and VAT, the estimate's subtotal, each addition as one "+₪" line with a small grey sub-label ("בתוך החריגה", "אישרת ב-2.12", "ממתין לאישור"),
 // ONE total, and the diagnosis visit on its own muted line. Every figure comes from the server's bill (bill.py); nothing is added here.
 import { el } from "./dom.js";
-import { ilDate, money, row } from "./ui.js";
+import { ilDate, money, rate, row } from "./ui.js";
 
 export const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
 const line = (l) => row(`${KIND[l.kind] || l.kind}: ${l.description}`, l.amount === null ? "עוד לא ידוע" : money(l.amount));
@@ -24,8 +24,8 @@ export function billRows(bill, { customer = false } = {}) {
     }
   }
   for (const c of bill.changes.filter((x) => x.basis === "rejected")) rows.push(row(`${c.description} (לא אושרה, לא נכללת)`, el("span", {}, "לא נכלל: ", money(c.amount))));
-  if (bill.vat_by_rate?.length) for (const v of bill.vat_by_rate) rows.push(row(`מע"מ ${v.rate}%`, money(v.amount))); // one line per rate: two rates are never shown as one
-  else if (Number(bill.vat_total)) rows.push(row(`מע"מ ${bill.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate}%`, money(bill.vat_total)));
+  if (bill.vat_by_rate?.length) for (const v of bill.vat_by_rate) rows.push(row(`מע"מ ${rate(v.rate)}%`, money(v.amount))); // one line per rate: two rates are never shown as one
+  else if (Number(bill.vat_total)) rows.push(row(`מע"מ ${rate(bill.vat?.rate || adds.find((c) => c.vat_rate)?.vat_rate)}%`, money(bill.vat_total)));
   if (Number(bill.pending_total)) rows.push(row("מזה ממתין לאישור הלקוח", money(bill.pending_total)), row("סך הכול אם יאושר", money(bill.grand_total), "total"));
   else rows.push(row("סה״כ לעבודה", money(bill.total), "total"));
   return rows;
@@ -33,7 +33,7 @@ export function billRows(bill, { customer = false } = {}) {
 
 // the diagnosis visit: its OWN small table (net, VAT, total), never added to the job's total
 const feeTable = (f) => el("div", { class: "fee-table" }, el("h3", {}, "ביקור אבחון (חשבון נפרד)"),
-  el("ul", { class: "receipt" }, row("עלות הביקור", money(f.net ?? f.amount)), f.vat_amount ? row(`מע"מ ${f.vat_rate}%`, money(f.vat_amount)) : null, row("סה״כ לביקור", money(f.amount), "total")));
+  el("ul", { class: "receipt" }, row("עלות הביקור", money(f.net ?? f.amount)), f.vat_amount ? row(`מע"מ ${rate(f.vat_rate)}%`, money(f.vat_amount)) : null, row("סה״כ לביקור", money(f.amount), "total")));
 
 // the receipt, the diagnosis visit table, what is still unknown; summary: the professional's own words under "פירוט נוסף מבעל המקצוע" (the customer's page)
 export function billBlock(bill, { customer = false, summary = false } = {}) {

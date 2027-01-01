@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -15,7 +16,7 @@ from app.api.news import is_handled, shekel_text
 from app.core.config import Settings
 from app.services import push
 from tests.conftest import A, B, hdr
-from tests.helpers import API, decide, link, mk, open_wo, post, ptok, submit, view
+from tests.helpers import asked_other_time, API, decide, link, mk, open_wo, post, ptok, submit, view
 from tests.test_appointments import at, item, mk_ap, resched, respond
 from tests.test_auth import err
 from tests.test_flow_focus import FB, finished, news
@@ -58,7 +59,7 @@ def test_reschedule_request_stays_until_the_professional_moves_the_visit(client,
     w = open_wo(client)
     t = link(client, w)
     ap = mk_ap(client, w)
-    respond(client, t, item(client, t, ap["id"]), "other_time", requested_starts_at=f"{at(8):%Y-%m-%dT%H:%MZ}", note="בבוקר")
+    asked_other_time(fake, ap["id"], f"{at(8):%Y-%m-%dT%H:%MZ}", "בבוקר")
     [n] = news(client)
     assert n["needs_action"] is True and n["handled"] is False and "ביקש מועד אחר" in n["text"]
     seen(client, n["id"])  # opened: an item that needs him stays
@@ -74,7 +75,7 @@ def test_handled_but_never_opened_shows_as_handled_then_leaves_when_opened(clien
     w = open_wo(client)
     t = link(client, w)
     ap = mk_ap(client, w)
-    respond(client, t, item(client, t, ap["id"]), "other_time", requested_starts_at=f"{at(8):%Y-%m-%dT%H:%MZ}")
+    asked_other_time(fake, ap["id"], f"{at(8):%Y-%m-%dT%H:%MZ}")
     cur = next(a for a in fake.tables["appointments"] if a["id"] == ap["id"])
     resched(client, {"id": ap["id"], "version": cur["version"]}, at(8))
     [n] = news(client)
@@ -140,13 +141,16 @@ def test_mark_all_hides_old_answers_but_not_waiting_ones(client, fake):
 
 
 # ---- 2. profile default ----
-def test_new_profile_defaults_to_no_diagnosis_visits(client, fake):
+def test_new_profile_starts_with_diagnosis_visits_and_switching_off_stays(client, fake):
     C = str(uuid.uuid4())
-    r = client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C))
-    assert r.status_code == 200 and r.json()["diagnosis_enabled"] is False
-    r = client.put(f"{API}/profile", json={"full_name": "חדש", "diagnosis_enabled": True}, headers=hdr(C))
-    assert r.json()["diagnosis_enabled"] is True
-    assert client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C)).json()["diagnosis_enabled"] is True  # a saved choice stays
+    r = client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C))  # a brand-new user saves only a name
+    assert r.status_code == 200 and r.json()["diagnosis_enabled"] is True
+    w = open_wo(client, C)
+    assert client.get(f"{API}/customers/board", headers=hdr(C)).json()["items"][0]["line"] == "אין מועד לאבחון"  # the first step is the diagnosis visit
+    assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "diagnosis", "starts_at": (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0).isoformat()}, C).status_code == 201
+    assert client.put(f"{API}/profile", json={"full_name": "חדש", "diagnosis_enabled": False}, headers=hdr(C)).json()["diagnosis_enabled"] is False
+    assert client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C)).json()["diagnosis_enabled"] is False  # a saved choice stays
+    assert client.get(f"{API}/profile", headers=hdr(C)).json()["diagnosis_enabled"] is False
 
 
 # ---- 6. Web Push ----
@@ -324,8 +328,8 @@ def test_portal_events_send_a_short_push_after_the_answer(pc, fake):
     assert payload["body"] == f"{first} אישר/ה את ההצעה"
     assert fake.tables["customers"][0]["phone"] not in json.dumps(payload) and fake.tables["customers"][0]["address"] not in json.dumps(payload)  # no personal details but the first name
     ap = mk_ap(pc, w)
-    respond(pc, t, item(pc, t, ap["id"]), "other_time", note="מאוחר יותר")
-    assert rec.sent[-1][1]["body"].endswith("ביקש/ה מועד אחר")
+    respond(pc, t, item(pc, t, ap["id"]), "decline")
+    assert rec.sent[-1][1]["body"].endswith("דחה/תה את הביקור")
     w2, t2 = finished(pc)
     subscribe(pc, sub_body(5), B)
     n = len(rec.sent)

@@ -48,7 +48,7 @@ async def propose(body: ProposeIn, request: Request, user: AuthUser = Depends(cu
                              lambda d: voice.enrich_propose(sb, d))
 
 
-_EMAIL_WORDS = (("שטרודל", "@"), ("סטרודל", "@"), ("נקודה", "."), ("קו תחתון", "_"), ("מקף", "-"), ("גימייל", "gmail"), ("ג'ימייל", "gmail"), ("ג׳ימייל", "gmail"), ("קום", "com"))
+_EMAIL_WORDS = (("שטרודל", "@"), ("סטרודל", "@"), ("נקודה", "."), ("קו תחתון", "_"), ("מקף", "-"), ("גימייל", "gmail"), ("ג'ימייל", "gmail"), ("ג׳ימייל", "gmail"), ("קום", "com"), ("וואלה", "walla"), ("ואלה", "walla"), ("הוטמייל", "hotmail"), ("יאהו", "yahoo"), ("אאוטלוק", "outlook"), ("קו", "co"), ("איי אל", "il"))
 
 
 def spoken_email(text: str) -> str:

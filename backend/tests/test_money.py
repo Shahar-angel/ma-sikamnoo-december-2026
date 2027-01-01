@@ -271,7 +271,8 @@ def test_rejected_agreement_creates_no_permission(client, fake):
     assert not fake.tables["permissions"] and view(client, tok)["overrun"] is None
 
 
-def test_e2e_story_354_413_590(client, fake):
+def test_e2e_story_354_413_590(client, fake, monkeypatch):
+    monkeypatch.setattr("app.services.portal._alone", lambda req: None)  # decides one part at a time (the guard: test_one_answer)
     w = open_wo(client)
     a = ok(agr(client, w, items=ITEMS, add_vat=True, overrun_cap="100", is_estimate=True))
     assert a["total_amount"] == "354.00"
@@ -305,7 +306,7 @@ def test_e2e_story_354_413_590(client, fake):
 def test_cumulative_usage_over_a_replacement_and_clamped_remaining(client, fake):
     w, a, p, c1, tok = story(client)
     a2 = submit(client, "agreements", ok(agr(client, w, items=ITEMS, add_vat=True, overrun_cap="150")))
-    approve(client, link(client, w), "agreement", a2)  # a new link revokes the old one
+    approve(client, link(client, w), "agreement", a2)
     got = perms(client, w)
     assert sorted(x["status"] for x in got) == ["approved", "revoked"]
     p2 = next(x for x in got if x["status"] == "approved")
@@ -345,39 +346,23 @@ def test_seen_race_loser_changes_nothing(client, fake):
     assert "update_seen" not in [e["action"] for e in fake.tables["audit_log"]]
 
 
-QUESTIONS = ["מה זה?", "<script>alert(1)</script> & \"x\"", "שורה\nשנייה\tטאב", "ש" * 1000, "א"]
+def old_question(fake, q):
+    """A question sent before 1.1.2027 (the portal takes no new ones): written as the old portal wrote it."""
+    fake.patch("customer_updates", "service", fake.tables["customer_updates"][:1], {"question": q})
 
 
-@pytest.mark.parametrize("q", QUESTIONS)
-def test_question_once_visible_as_an_event_and_no_status_change(client, fake, q):
+@pytest.mark.parametrize("body", [{"question": "כמה זמן?"}, {}, {"question": "x" * 1001}])
+def test_new_questions_are_refused_clearly_and_old_ones_stay(client, fake, body):
     w, a, p, c1, tok = story(client)
     uid = view(client, tok)["updates"][0]["id"]
-    r = client.post(f"{API}/portal/updates/{uid}/question", json={"question": q}, headers=ptok(tok))
-    assert r.status_code == 200 and r.json() == {"id": uid, "asked": True}
-    assert view(client, tok)["updates"][0]["question"] == q.strip()
-    assert [e["description"] for e in fake.tables["work_events"] if e["event_type"] == "customer_communication"] == ["שאלת לקוח על עדכון: " + q.strip()]
-    assert fake.tables["customer_updates"][0]["seen_at"] is None  # asking is not "seen"
-    err(client.post(f"{API}/portal/updates/{uid}/question", json={"question": "שוב"}, headers=ptok(tok)), 409, "already_asked")
-    assert view(client, tok)["updates"][0]["question"] == q.strip()
-    assert fake.tables["change_requests"][0]["status"] == "pre_approved" and not fake.tables["approvals"][1:]
-    assert "update_question" in [e["action"] for e in fake.tables["audit_log"]]
-
-
-@pytest.mark.parametrize("body", [{}, {"question": ""}, {"question": "   "}, {"question": "x" * 1001}, {"question": "a\x00b"}, {"question": 5}, {"question": None},
-                                  {"question": "x", "seen_at": "2020-01-01"}, {"question": "x", "id": "y"}])
-def test_bad_question_refused(client, fake, body):
-    w, a, p, c1, tok = story(client)
-    uid = view(client, tok)["updates"][0]["id"]
-    err(client.post(f"{API}/portal/updates/{uid}/question", json=body, headers=ptok(tok)), 422, "validation_error")
-    assert fake.tables["customer_updates"][0]["question"] is None
-
-
-def test_question_race_loser_is_409(client, fake):
-    w, a, p, c1, tok = story(client)
-    uid = view(client, tok)["updates"][0]["id"]
-    fake.before_patch = lambda t, params: fake.tables["customer_updates"][0].update(question="קודמת")
-    err(client.post(f"{API}/portal/updates/{uid}/question", json={"question": "אחרת"}, headers=ptok(tok)), 409, "already_asked")
-    assert fake.tables["customer_updates"][0]["question"] == "קודמת"
+    r = client.post(f"{API}/portal/updates/{uid}/question", json=body, headers=ptok(tok))
+    err(r, 410, "not_offered")
+    assert "להתקשר" in r.json()["error"]["message"] and fake.tables["customer_updates"][0]["question"] is None
+    assert not [e for e in fake.tables["work_events"] if e["event_type"] == "customer_communication"]
+    old_question(fake, "שאלה ישנה")
+    assert view(client, tok)["updates"][0]["question"] == "שאלה ישנה"
+    assert [e["author"] for e in view(client, tok)["events"] if e["event_type"] == "customer_communication"] == ["customer"]
+    assert client.get(f"{API}/work-orders/{w['id']}/updates", headers=hdr()).json()["items"][0]["question"] == "שאלה ישנה"
 
 
 def test_token_scoping_for_updates(client, fake):
@@ -422,7 +407,7 @@ def test_updates_stay_visible_after_completion_and_are_rate_limited(make_client,
 def test_professional_lists_updates_own_only_paged(client, fake):
     w, a, p, c1, tok = story(client)
     uid = view(client, tok)["updates"][0]["id"]
-    client.post(f"{API}/portal/updates/{uid}/question", json={"question": "שאלה"}, headers=ptok(tok))
+    old_question(fake, "שאלה")
     got = client.get(f"{API}/work-orders/{w['id']}/updates", headers=hdr()).json()
     assert got["limit"] == 50 and [(u["id"], u["question"]) for u in got["items"]] == [(uid, "שאלה")]
     assert set(got["items"][0]) == {"id", "change_request_id", "created_at", "seen_at", "question", "question_at"}
@@ -440,7 +425,7 @@ def test_a_question_event_is_authored_by_the_customer_not_the_professional(clien
     uid = view(client, tok)["updates"][0]["id"]
     ev = {"event_type": "customer_communication", "description": "התקשרתי ללקוח", "source_type": "professional_confirmed"}
     ok(post(client, f"/work-orders/{w['id']}/events", ev), 201)
-    client.post(f"{API}/portal/updates/{uid}/question", json={"question": "כמה זמן?"}, headers=ptok(tok))
+    old_question(fake, "כמה זמן?")
     shown = [(e["author"], e["description"]) for e in view(client, tok)["events"] if e["event_type"] == "customer_communication"]
     assert ("professional", "התקשרתי ללקוח") in shown and ("customer", "שאלת לקוח על עדכון: כמה זמן?") in shown
     assert all(e["author"] == "system" for e in view(client, tok)["events"] if e["event_type"] in ("approval", "change"))
