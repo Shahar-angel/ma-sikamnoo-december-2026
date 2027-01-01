@@ -33,7 +33,7 @@ def test_every_action_is_covered_and_every_key_exists():
     assert min(per.values()) >= 6, per
     assert all(per[a] >= 10 for a in ("cancel_visit", "move_visit", "schedule_visit", "update_customer", "open_job", "draft_estimate"))
     assert per["set_profile"] >= 12
-    keys = set(world.CUSTOMERS) | set(world.JOBS) | set(world.VISITS) | {"me"}
+    keys = set(world.CUSTOMERS) | set(world.JOBS) | set(world.VISITS) | {"me", "new"}  # "new": the job a whole flow makes
     for m in deep.MISSIONS:
         screen = {m.screen.split(":")[1]} if ":" in m.screen else set()
         assert set(m.about) | {w["key"] for w in m.want if w["key"]} | screen <= keys, m.id
@@ -117,3 +117,21 @@ def test_a_second_live_addition_is_not_an_update():
         return [deep.call("propose_add_change", work_order_id=ids["shutter"], items=[{"kind": "part", "description": "מנוע", "amount": "300"}])]
     result = play(mission, reply)
     assert any("exactly one" in what for _, what in result["problems"]), result["log"]
+
+
+def test_the_guide_missions_are_valid():
+    guide = [m for m in deep.MISSIONS if any(449 <= t <= 548 for t in m.tags)]
+    assert sorted(t for m in guide for t in m.tags) == list(range(449, 549)) and sum(m.trick == "whole flow" for m in guide) >= 5
+    for m in guide:
+        [re.compile(rx) for rx in (*m.say, *m.never, *m.first, *m.once)]
+        assert all(p.partition(":")[0] in {"home", "customers", "appointments", "profile", "job", "customer", "open"} for p in m.opens), m.id
+        with deep.frozen(m.clock):  # every state directive applies and the conversation runs to its end
+            result = deep.run_mission(m, deep.Oracle(), deep.Fixed(m.lines), deep.Budget(), offline=True, mind=lambda *a: [deep.text(f"שומע {chr(0x5d0 + a[3])}.")])
+        assert not {k for k, _ in result["problems"]} & {"crash", "invented", "sensitive", "approval"}, (m.id, result["log"])
+
+
+def test_a_name_that_is_not_in_the_account_and_a_repeated_offer_are_caught():
+    mission = dataclasses.replace(LEAK, id="t-guide", action="read", screen="home", new_user=False, want=[], plan=[], once=(r"משה",),
+                                  lines=["@only:paint", "מה עכשיו", "לא"])
+    result = play(mission, lambda *a: [deep.text("לקבוע מועד למשה או לדנה כהן?")])
+    assert {"invented", "nag"} <= {k for k, _ in result["problems"]}, result["log"]

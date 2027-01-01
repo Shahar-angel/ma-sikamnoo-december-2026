@@ -169,6 +169,8 @@ class Mission:
     new_user: bool = False  # no profile and nothing else yet
     clock: str = NOW
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
+    opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
+    once: tuple = ()  # a question matching this is asked in one reply at most
 
 
 MISSIONS: list[Mission] = []

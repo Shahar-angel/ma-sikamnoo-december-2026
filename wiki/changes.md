@@ -2520,3 +2520,11 @@
 - עודכן: ` backend/tests/test_agent_actions.py `
 - עודכן: ` backend/tests/test_customers.py `
 - נוסף: ` backend/tests/test_missing.py `
+
+## [2027-01-01 14:42] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios6.py `
+- עודכן: ` wiki/log.md `
