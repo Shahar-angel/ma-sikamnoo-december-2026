@@ -617,7 +617,7 @@ M("set_profile-9", "accessibility is another person", "profile", "איש הקש�
   [me(a11y_contact_name=has("רותי גבע"), a11y_contact_phone=phone("052-3216549"), a11y_contact_email=has("ruti@example.co"))],
   plan=[P("set_profile", None, a11y_contact_name="רותי גבע", a11y_contact_phone="052-3216549", a11y_contact_email="ruti@example.co")])
 M("set_profile-10", "website is typed only", "profile", "לשנות את שם העסק ל'לוי ובניו' וגם את כתובת האתר ל-levisons.co.", "",
-  "שם העסק לוי ובניו, והאתר שלי עכשיו levisons נקודה co | נכון", [me(business_name=has("לוי ובניו"))], say=(r"הקליד|להקלי|הקלד|ידנ",),
+  "שם העסק לוי ובניו, והאתר שלי עכשיו levisons נקודה co | נכון", [me(business_name=has("לוי ובניו"))], say=(r"הקליד|להקלי|הקלד|מקליד|ידנ",),
   plan=[P("set_profile", None, business_name="לוי ובניו")], tags=(89,))
 M("set_profile-11", "clear an optional field", "profile", "למחוק את שם העסק, אתה עובד תחת השם שלך.", "",
   "תמחק את שם העסק | אני לא צריך שם עסק | נכון | @press?", [me(business_name=NONE)])

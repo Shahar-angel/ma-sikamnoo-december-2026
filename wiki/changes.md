@@ -2006,3 +2006,15 @@
 - נוסף: ` tools/agent-exam/missions.py `
 - נוסף: ` tools/agent-exam/scenarios1.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:00] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- נוסף: ` frontend/tests/agent-screens.e2e.mjs `
+- עודכן: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- נוסף: ` tools/agent-exam/scenarios2.py `
+- נוסף: ` tools/agent-exam/scenarios3.py `
+- עודכן: ` wiki/log.md `
