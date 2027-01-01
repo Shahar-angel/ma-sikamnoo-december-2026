@@ -146,6 +146,7 @@ class Ctx:
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
         self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
+        self.email, self.prefilled = None, False  # the sign-in address, and whether a card just took it
         self.let_go = None  # a card a correction replaced: it is named
         self.led_back = False  # the last answer brought them back from another subject
         self.sure = None  # a customer the server itself worked out (services/agent/direct.py)
@@ -185,8 +186,10 @@ def card_of(row: dict) -> dict:
              for k, v in fields.items() if k in C.FIELDS and k != "force" and not (k == "hours_before" and not v)]  # "0 שעות" is never shown
     lines += [{"label": label, "value": value, "money": money} for label, value, money in r.get("extra", [])]
     missing = [{"key": k, "question": q, "label": C.FIELDS.get(k, ("", "", ""))[1], "type": C.FIELDS.get(k, ("text",))[0]} for k, q in r.get("missing", [])]
+    if r.get("needs_profile"):  # never ready before there is a profile to save it under
+        missing = [{"key": "profile", "question": FIRST_PROFILE, "label": "פרופיל", "type": "text"}]
     return {"id": row["id"], "rev": row["rev"], "action": r["action"], "title": r["title"], "lines": lines, "missing": missing,
-            "ready": row["status"] == "completed", "sensitive": r["sensitive"], "button": r["button"], "page": r.get("page"), **({"guessed": r["guessed"]} if r.get("guessed") else {})}
+            "ready": row["status"] == "completed" and not r.get("needs_profile"), "sensitive": r["sensitive"], "button": r["button"], "page": r.get("page"), **({"guessed": r["guessed"]} if r.get("guessed") else {})}
 
 
 def summary(row: dict) -> dict:
@@ -345,6 +348,19 @@ def _short(text: str, limit: int = 60) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:-")
 
 
+FIRST_PROFILE = "קודם משלימים את הפרופיל."
+
+
+async def unlock(c: Ctx, items: list[dict]) -> None:
+    """Cards that waited for a profile become ordinary cards once there is one."""
+    if not c.profile:
+        return
+    for n, row in enumerate(items):
+        if row["result"].get("needs_profile"):
+            result = {k: v for k, v in row["result"].items() if k != "needs_profile"}
+            items[n] = await store.change(c.sb, row, row["status"], result) or row
+
+
 async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dict, new: dict, asks: list, cid: str | None = None, which: dict | None = None) -> dict:
     """Merge the checked fields into the item, plan it, and store the card. `row` None = a new open item."""
     old = row["result"] if row else {}
@@ -360,6 +376,11 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
             del fields["description"]  # never the same words twice
     cid = cid or old.get("for_customer")
     persons = (old.get("persons") or await _persons(c)) if action.name == "record_note" else {}
+    if action.name == "set_profile" and not c.profile:  # a mixed-language address cannot be said: the card starts with the sign-in one
+        if c.email and fields.get("owner_email") and fields.get("a11y_contact_email") == c.email:
+            del fields["a11y_contact_email"]  # the address they gave is the contact's too, as in the form
+        elif c.email and not (fields.get("owner_email") or fields.get("a11y_contact_email")):
+            fields["a11y_contact_email"], c.prefilled = c.email, True
     fields = _mine(fields, persons, cid)
     if which:  # not clear which: the card keeps the question and nothing of a guess
         first = which["found"][0]
@@ -401,6 +422,8 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
         result["extra"] = [*result["extra"], ["לקחתי את הקרוב. האפשרות השנייה", f"{lead.short(other[0]['title'])}{when}. אמרו \"השני\" להחלפה", False]]
     if c.said.unwritten:
         result["extra"] = [*result["extra"], ["שימו לב", c.said.unwritten, False]]
+    if not c.profile and action.name != "set_profile":
+        result["needs_profile"] = True
     status = "needs_clarification" if missing else "completed"
     if row is None:
         return await store.create(c.sb, c.user_id, result, status)
@@ -841,6 +864,8 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
     if row["status"] != "completed" or row["rev"] != rev:
         raise AppError(409, "status_changed", "הכרטיס השתנה. בדקו אותו ואשרו שוב")
     action = C.ACTIONS[r["action"]]
+    if r.get("needs_profile") and not await c.api.maybe("/profile"):
+        raise AppError(409, "missing", FIRST_PROFILE)
     if via != "press" and (action.cls == "sensitive" or r["sensitive"]):
         raise AppError(409, "needs_press", TAP)
     # shortcut: a server stopped between the claim and the last step leaves the item "confirmed" and half done; the screens show what exists
@@ -891,6 +916,9 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
     elif r["action"] == "create_customer":
         page = C._u("customer", id=ids[0])
     await store.change(c.sb, claimed, "confirmed", {**r, "page": page, "after": plan.after})
+    if r["action"] == "set_profile":
+        c.profile = await c.api.maybe("/profile")
+        await unlock(c, await store.open_items(c.sb, c.user_id))
     return {"already": False, "title": r["title"], "page": page, "after": plan.after}
 
 
@@ -1082,6 +1110,7 @@ async def _call(c: Ctx, o: dict, items: list[dict], dropped: list, allowed: set)
 
 async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     items = await store.open_items(c.sb, c.user_id)
+    await unlock(c, items)
     c.known = {i["result"].get("customer_id") for i in items} - {None}
     for wid in {i["result"].get("work_order_id") for i in items} - {None}:
         wo = await c.api.maybe(f"/work-orders/{wid}")
@@ -1121,7 +1150,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     spoke = heard and c.turns[-1]["who"] == "user"
     first_one = re.fullmatch(r"[\s.,!]*(?:כן[\s,]+)?(?:את )?הראשון[\s.,!]*", heard)
     if heard and c.turns[-1]["who"] == "user" and (YES.match(heard) or first_one):  # decided here, not by the model
-        ready = [i for i in items if i["status"] == "completed" and any(s["id"] == i["id"] and s["rev"] == i["rev"] for s in shown)]
+        ready = [i for i in items if i["status"] == "completed" and not i["result"].get("needs_profile") and any(s["id"] == i["id"] and s["rev"] == i["rev"] for s in shown)]
         if first_one:
             ready = [i for i in ready if i["result"].get("guessed")]
         elif len(ready) == 1 and ready[0]["result"].get("guessed") and not ready[0]["result"]["sensitive"]:
@@ -1138,7 +1167,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
                 return finish(e.message)
             items[:] = [i for i in items if i["id"] != row["id"]]
             if row["result"]["action"] == "set_profile":
-                c.profile = await c.api.maybe("/profile")
+                items[:] = await store.open_items(c.sb, c.user_id)  # the waiting ones were just unlocked
             out["navigate"], out["after"], out["done"] = done["page"], done["after"], row["id"]
             if items:
                 out["cards"] = [card_of(items[0])]
@@ -1360,6 +1389,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             say, c.ask = f"{say} עוד לא רשמתי: {left}.", None  # one subject, one question: the rest is only named
         if _website(heard):
             say = f"{WEBSITE} {say}"
+        if c.prefilled:
+            say = f"{say} האימייל שאיתו נכנסתם כבר בכרטיס, אפשר לאשר או לשנות."
         if c.let_go:
             say = f"ירד מהמסך: {c.let_go}. {say}"
         if len(touched) > 1:

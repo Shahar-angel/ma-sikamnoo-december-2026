@@ -72,7 +72,9 @@ class CardIn(RevIn):
 
 async def _ctx(request: Request, user: AuthUser, sb: Supabase, turns=(), screen="home", ids=None) -> brain.Ctx:
     api = Api(request)
-    return brain.Ctx(api, sb, str(user.id), datetime.now(timezone.utc), await api.maybe("/profile"), screen, ids or {}, list(turns))
+    c = brain.Ctx(api, sb, str(user.id), datetime.now(timezone.utc), await api.maybe("/profile"), screen, ids or {}, list(turns))
+    c.email = user.email if user.email and catalogue.EMAIL.fullmatch(user.email) else None
+    return c
 
 
 UNRELATED_MAX = 3  # in a row, in one live conversation: then it ends, so it stops costing
@@ -169,8 +171,10 @@ async def guide_line(request: Request, screen: str = Query("home", pattern=r"^[a
 
 
 @router.get("/items")
-async def items(user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+async def items(request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
     rows = await store.open_items(sb, str(user.id))
+    if any(i["result"].get("needs_profile") for i in rows):
+        await brain.unlock(await _ctx(request, user, sb), rows)
     return {"items": [brain.summary(i) for i in rows], "cards": [brain.card_of(i) for i in rows]}
 
 

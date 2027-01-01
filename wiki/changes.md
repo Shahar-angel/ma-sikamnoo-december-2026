@@ -2903,3 +2903,15 @@
 
 ## [2027-01-01 19:37] feature/agent-understanding
 - עודכן: ` backend/tests/test_agent_real_run7.py `
+
+## [2027-01-01 20:26] feature/agent-understanding
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_real_run7.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
