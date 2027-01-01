@@ -13,6 +13,12 @@ from tests.helpers import API, decide, link, mk, open_wo, post, ptok, submit, vi
 from tests.test_auth import err
 from tests.test_portal import scenario
 
+
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """These tests answer one part at a time; the guard that forbids it while more waits has its own tests (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)
+
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
@@ -42,7 +48,7 @@ def test_edit_between_load_and_insert_is_409_and_records_nothing(client, fake, m
         return v
     monkeypatch.setattr(portal, "_load", load_then_edit)
     err(decide(client, tok, "agreement", item), 409, "conflict")
-    monkeypatch.undo()
+    monkeypatch.setattr(portal, "_load", real)
     assert not fake.tables["approvals"] and fake.tables["work_agreements"][0]["status"] == "pending"
     assert not [e for e in fake.tables["work_events"] if e["event_type"] == "approval"]
     assert decide(client, tok, "agreement", view(client, tok)["agreements"][0]).status_code == 200  # a fresh view works

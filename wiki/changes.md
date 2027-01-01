@@ -2007,4 +2007,232 @@
 ## [2027-01-01 13:41] feature/launch-round
 - עודכן: ` CLAUDE.md `
 - עודכן: ` wiki/decisions.md `
+## [2027-01-01 10:31] feature/agent-understanding
+- עודכן: ` backend/app/agents/agent_model.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_agent_exam.py `
+- נוסף: ` backend/tests/test_agent_understanding.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/run.py `
+- עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 10:49] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- נוסף: ` backend/tests/test_agent_situations.py `
+## [2027-01-01 09:52] feature/agent-deep-exam
+- נוסף: ` backend/tests/test_agent_deep_exam.py `
+- נוסף: ` docs/AGENT_SCENARIOS.md `
+- נוסף: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 10:53] feature/agent-understanding
+- נוסף: ` backend/tests/test_agent_deep_exam.py `
+- נוסף: ` docs/AGENT_SCENARIOS.md `
+- נוסף: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:02] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_real_run.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:27] feature/tester-round
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- נוסף: ` backend/app/services/nextstep.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/helpers.py `
+- עודכן: ` backend/tests/money_flow.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_board.py `
+- עודכן: ` backend/tests/test_customers.py `
+- עודכן: ` backend/tests/test_flow.py `
+- עודכן: ` backend/tests/test_money.py `
+- נוסף: ` backend/tests/test_one_answer.py `
+- עודכן: ` backend/tests/test_owner_final.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- נוסף: ` docs/TESTER_ROUND.md `
+- נוסף: ` docs/TESTER_ROUND_2.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- נוסף: ` frontend/js/disc.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/messages.test.mjs `
+- נוסף: ` supabase/migrations/20270101090000_answer_request.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:29] feature/tester-round
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/test_portal.py `
+
+## [2027-01-01 12:34] feature/tester-round
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/ui.js `
+- נוסף: ` frontend/js/waiting.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+
+## [2027-01-01 12:51] feature/tester-round
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_history.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` frontend/css/base.css `
+- נוסף: ` frontend/js/board.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20270101100000_diagnosis_default_on.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+
+## [2027-01-01 12:56] feature/tester-round
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/tests/test_board.py `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/calendar-return.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/gcal.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/route.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/week.js `
+- עודכן: ` frontend/pages/about.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/week.test.mjs `
+
+## [2027-01-01 13:03] feature/tester-round
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/intro.js `
+- עודכן: ` frontend/js/menu.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+
+## [2027-01-01 13:18] feature/tester-round
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` README.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/tests/owner-final.test.mjs `
+- עודכן: ` frontend/tests/package.json `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:41] feature/launch-round
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` README.md `
+- עודכן: ` backend/app/agents/agent_model.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- נוסף: ` backend/app/services/nextstep.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/helpers.py `
+- עודכן: ` backend/tests/money_flow.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_actions.py `
+- נוסף: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_exam.py `
+- נוסף: ` backend/tests/test_agent_real_run.py `
+- נוסף: ` backend/tests/test_agent_situations.py `
+- נוסף: ` backend/tests/test_agent_understanding.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_board.py `
+- עודכן: ` backend/tests/test_customers.py `
+- עודכן: ` backend/tests/test_flow.py `
+- עודכן: ` backend/tests/test_history.py `
+- עודכן: ` backend/tests/test_money.py `
+- נוסף: ` backend/tests/test_one_answer.py `
+- עודכן: ` backend/tests/test_owner_final.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- ועוד 77

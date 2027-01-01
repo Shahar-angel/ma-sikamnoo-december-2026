@@ -1,13 +1,13 @@
 // The ONE routing table of the voice/typing box: text -> where it goes. Pure (no DOM, no network), tested by tests/route.test.mjs.
 // Kinds: nav (go to a page, nothing is saved, no "נכון"), propose (open a job), lookup (a customer's card / history / sum / last job),
 // profile (profile by voice), visit ("קבע אבחון לאלדד ביום שלישי בעשר"), reschedule, ask (not understood: ONE question that lists what can be said).
-export const CAN_DO = "לא הבנתי. אפשר לומר: פתח עבודה, תראה לי את הלקוחות, חפש את משה, מה הפגישות שלי, מה המצב אצל דנה, הפרופיל שלי.";
-export const PAGES = { customers: ["/pages/customers.html", "הלקוחות"], appointments: ["/pages/appointments.html", "הפגישות"], profile: ["/pages/profile.html", "הפרופיל"], home: ["/pages/home.html", "הבית"] };
+export const CAN_DO = "לא הבנתי. אפשר לומר: פתח עבודה, תראה לי את הלקוחות, חפש את משה, מה השבוע שלי, מה המצב אצל דנה, הפרופיל שלי.";
+export const PAGES = { customers: ["/pages/customers.html", "הלקוחות"], appointments: ["/pages/appointments.html", "השבוע שלי"], profile: ["/pages/profile.html", "הפרופיל"], home: ["/pages/home.html", "הבית"] };
 const dest = (key, extra = "") => ({ kind: "nav", url: PAGES[key][0] + extra, label: PAGES[key][1] });
 const GO = "(?:תראה לי|תראי לי|הראה לי|הראי לי|הצג|הצג לי|תפתח|תפתחי|פתח|פתחי|עבור ל|לך ל|קח אותי ל|תעבור ל)";
 const DEST = [
   ["customers", new RegExp(`^(?:${GO}\\s+)?(?:את\\s+)?(?:ה)?(?:רשימת\\s+)?(?:ה)?לקוחות(?:\\s+שלי)?$`)],
-  ["appointments", new RegExp(`^(?:${GO}\\s+)?(?:את\\s+)?(?:מה\\s+)?(?:ה)?(?:פגישות|יומן)(?:\\s+שלי)?(?:\\s+(?:היום|מחר|הקרובות))?$|^מה יש לי(?:\\s+(?:היום|מחר))?$|^מה התוכנית(?:\\s+(?:להיום|למחר))?$`)],
+  ["appointments", new RegExp(`^(?:${GO}\\s+)?(?:את\\s+)?(?:מה\\s+)?(?:ה)?(?:פגישות|יומן|שבוע|לוח\\s+(?:ה)?זמנים)(?:\\s+שלי)?(?:\\s+(?:היום|מחר|הקרובות))?$|^מה יש לי(?:\\s+(?:היום|מחר))?$|^מה התוכנית(?:\\s+(?:להיום|למחר))?$`)],
   ["profile", new RegExp(`^(?:${GO}\\s+)?(?:את\\s+)?(?:ה)?(?:פרופיל(?:\\s+שלי)?|פרטים\\s+שלי|פרטים\\s+אישיים)$|^הפרופיל שלי$|^הפרטים שלי$`)],
   ["home", /^(?:ה)?בית$|^דף הבית$|^חזרה הביתה$|^חזור הביתה$|^למסך הראשי$|^למסך הבית$/],
 ];

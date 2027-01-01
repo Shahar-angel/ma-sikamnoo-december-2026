@@ -135,7 +135,8 @@ def test_card_current_is_the_newest_not_closed_and_previous_have_no_amounts(clie
     assert card(client, c)["current_work"] is None and card(client, c)["previous_count"] == 3
 
 
-def test_card_pending_codes_next_appointment_and_total(client):
+def test_card_pending_codes_next_appointment_and_total(client, monkeypatch):
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)  # this test answers one part at a time (test_one_answer covers the whole request)
     c = mk_customer(client)
     w = open_wo_for(client, c)
     assert card(client, c)["current_work"]["pending"] == []

@@ -2,6 +2,7 @@
 // Every amount comes from the server (agreement / bill routes); this file never adds. Each part is a closed disclosure (details/summary: keyboard and screen-reader friendly).
 import { api, download } from "./api.js";
 import { announce, el } from "./dom.js";
+import { det } from "./disc.js";
 import { rescheduleSheet } from "./jobactions.js";
 import { billList, hasBill } from "./billview.js";
 import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag } from "./ui.js";
@@ -19,7 +20,7 @@ export function approvals(bill, agreements = []) {
   return out;
 }
 
-export const det = (title, kids, open = false) => el("details", { class: "disc", ...(open ? { open: true } : {}) }, el("summary", {}, title), el("div", { class: "disc-body" }, ...kids));
+export { det };
 
 // the database writes "סכום 1392.40 ILS" into approval events: shown as ₪1,392.40
 const shekel = (t) => t.replace(/(\d+(?:\.\d+)?) ILS\b/g, (_, n) => new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" }).format(+n));
@@ -99,7 +100,7 @@ function moveBtn(w, a, cust, again) {
 // cust + again: the customer and a reload callback; with them each upcoming visit gets "שינוי מועד"
 export async function jobParts(w, { open = false, cust = null, again = null } = {}) {
   const id = w.id, enc = (p) => api(`/work-orders/${id}${p}`);
-  const [bill, sum, ev, ag, ap, up] = await Promise.all([enc("/bill"), enc("/summary"), enc("/events?limit=100"), enc("/agreements?limit=5"), enc("/appointments?limit=50"), enc("/updates?limit=50")]);
+  const [bill, sum, ev, ag, ap, up, ch, pm] = await Promise.all([enc("/bill"), enc("/summary"), enc("/events?limit=100"), enc("/agreements?limit=5"), enc("/appointments?limit=50"), enc("/updates?limit=50"), enc("/changes?limit=50"), enc("/permissions?limit=50")]);
   const vb = visitBlocks(w, ap.items, ev.items, { cust, again });
   const parts = { opening: openingPart(w, ev.items, ag.items, ap.items, open), bill: billPart(bill, sum, open), diag: vb.diag, work: vb.work, diagAppt: vb.diagAppt, workAppt: vb.workAppt };
   parts.updates = (up.items.length ? det("עדכונים ללקוח", [el("ul", { class: "list" }, ...up.items.map((u) => el("li", {}, el("div", { class: "item" }, el("span", { class: "name" }, `נשלח ${fmtDT(u.created_at)}`),
@@ -107,7 +108,7 @@ export async function jobParts(w, { open = false, cust = null, again = null } = 
   parts.summary = bill.summary_text ? det("סיכום העבודה", [el("p", {}, bill.summary_text)], open) : null;
   parts.timeline = (det("מה קרה, לפי הסדר", [ev.items.length ? el("ol", { class: "timeline" }, ...ev.items.map((e) => el("li", {}, el("span", { class: "when" }, fmtDT(e.created_at)), el("p", {}, eventLine(e)))))
     : el("p", { class: "mut" }, "עוד לא קרה כלום.")]));
-  return { parts, agreements: ag.items, bill, sum, events: ev.items, appts: ap.items, sig: JSON.stringify([bill, sum, ev.items.length, ag.items, ap.items, up.items]) };
+  return { parts, agreements: ag.items, changes: ch.items, permissions: pm.items, bill, sum, events: ev.items, appts: ap.items, sig: JSON.stringify([bill, sum, ev.items.length, ag.items, ap.items, up.items, ch.items, pm.items]) };
 }
 
 // disclosures are opened for printing (a closed one does not print), then restored

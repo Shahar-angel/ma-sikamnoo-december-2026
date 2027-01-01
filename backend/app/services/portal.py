@@ -12,7 +12,6 @@ from app.core.errors import NOT_FOUND, UNAVAILABLE, AppError
 from app.core.ratelimit import client_ip
 from app.models.records import AppointmentStatus as AS, EventType, Kind, SourceType, Status, Visibility
 from app.models.work_order import WorkOrderStatus
-from app.schemas.appointments import check_future
 from app.services import audit, ics, push
 from app.services.bill import build as build_bill, money as _money, opt as _opt
 from app.services.summary import summarize
@@ -22,6 +21,7 @@ log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
 SIGN_SECONDS = 120
 AFTER_DONE_DAYS = 14  # a link stops this long after the job is finished (it still opens the final bill until then)
+MAX_LIVE_LINKS = 5  # per job: an earlier message still opens, but a forwarded or forgotten one does not stay alive for ever
 USED_EVERY = timedelta(minutes=1)  # last_used_at is written at most this often per link
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
@@ -46,8 +46,7 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
     if not settings.portal_base_url:
         raise UNAVAILABLE
     sv = factory.service()
-    await _revoke(sv, owner_id, wo_id)
-    token = secrets.token_urlsafe(32)
+    token = secrets.token_urlsafe(32)  # earlier links stay: an old message opens the page as it is now (a changed request cannot be approved from a stale view)
     days = settings.portal_token_days
     wo = await sv.select("work_orders", {"id": eq(wo_id), "owner_id": eq(owner_id)})
     if wo and wo[0]["status"] in (WorkOrderStatus.completed, WorkOrderStatus.closed):
@@ -55,6 +54,9 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
     expires = datetime.now(timezone.utc) + timedelta(days=days)
     await sv.insert("portal_tokens", {"owner_id": str(owner_id), "work_order_id": str(wo_id),
                                       "token_hash": hash_token(token), "expires_at": expires.isoformat()})
+    live = await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "revoked_at": IS_NULL, "order": "created_at.desc,id.desc"})
+    for old in live[MAX_LIVE_LINKS:]:
+        await sv.update("portal_tokens", {"id": eq(UUID(old["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_created")
     return {"url": f"{settings.portal_base_url}/portal.html#{token}", "expires_at": expires}
 
@@ -218,8 +220,11 @@ def _updates(v: dict) -> list[dict]:
 
 # ---- appointments: the customer answers the version and the figures that were shown ----
 OPEN_WO = {WorkOrderStatus.open, WorkOrderStatus.awaiting_customer_approval, WorkOrderStatus.awaiting_action, WorkOrderStatus.in_progress}
-ACTIONS = {AS.proposed: ("confirm", "decline", "other_time")}  # one answer per version: once confirmed, declined or moved the visit is information only (a new proposal is a new version)
-RESULT = {"confirm": AS.confirmed, "decline": AS.declined, "other_time": AS.change_requested}
+ACTIONS = {AS.proposed: ("confirm", "decline")}  # approve or decline only; one answer per version: then the visit is information only (a new proposal is a new version)
+# 410, not 409: a page opened before this version shows the server's words for it
+NO_OTHER_TIME = AppError(410, "not_offered", "אפשר רק לאשר או לא לאשר את המועד. רעננו את הדף")
+NO_QUESTIONS = AppError(410, "not_offered", "אי אפשר לשלוח שאלה מהדף. אפשר להתקשר לבעל המקצוע")
+RESULT = {"confirm": AS.confirmed, "decline": AS.declined}
 
 
 def _t(v) -> str:
@@ -266,10 +271,84 @@ def _appointments(rows: list[dict], wo: dict, customer: dict) -> list[dict]:
     return out
 
 
+# ---- the one request: everything that waits for the customer on this job is answered together, once ----
+PART = {"agreement": ("agreements", Kind.agreement), "permission": ("permissions", Kind.permission), "change_request": ("changes", Kind.change_request)}
+
+
+def _waiting(v: dict, appts: list[dict]) -> list[tuple[str, dict]]:
+    """What waits right now, in the order it is shown: visits, the (newest) estimate, permissions, additions. answer_request() in the database
+    works out the same set and refuses anything else."""
+    now = datetime.now(timezone.utc)
+    pending = lambda key: [r for r in v[key] if r["status"] == Status.pending]
+    visits = [a for a in appts if a["status"] == AS.proposed] if v["wo"]["status"] in OPEN_WO else []
+    agreement = sorted(pending("agreements"), key=lambda r: r["version"])[-1:]
+    permissions = [p for p in pending("permissions") if not p["valid_until"] or ics.ts(p["valid_until"]) >= now]
+    return ([("appointment", a) for a in visits] + [("agreement", a) for a in agreement] +
+            [("permission", p) for p in permissions] + [("change_request", c) for c in pending("changes")])
+
+
+def _request(v: dict, appts: list[dict]) -> dict | None:
+    """One hash over the exact parts: ids, versions and everything shown of each. A visit whose time passed cannot be answered."""
+    waiting = _waiting(v, appts)
+    if not waiting:
+        return None
+    seen = [[kind, appt_hash(r, v["wo"], v["customer"]) if kind == "appointment" else view_hash(PART[kind][1], r, v)] for kind, r in waiting]
+    return {"parts": [{"type": k, "id": r["id"], "version": r["version"]} for k, r in waiting],
+            "hash": hashlib.sha256(json.dumps(seen, separators=(",", ":")).encode()).hexdigest(),
+            "expired": any(k == "appointment" and ics.ts(r["starts_at"]) <= datetime.now(timezone.utc) for k, r in waiting),
+            # a diagnosis visit without an estimate yet is the usual case: said in one line, never shown as something missing
+            "estimate_after_diagnosis": any(k == "appointment" and r["kind"] == "diagnosis" for k, r in waiting)
+                                        and not any(a["status"] in (Status.pending, Status.approved) for a in v["agreements"])}
+
+
+async def _appt_rows(sb: Supabase, t: dict) -> list[dict]:
+    return await sb.select_all("appointments", {**_scope(t), "order": "starts_at.asc,id.asc"})
+
+
+async def request_for_owner(sb: Supabase, owner_id: UUID, wo_id: UUID) -> dict:
+    """The same request for the professional's side (user's JWT, RLS): the WhatsApp message is built from it, so it says what the page says."""
+    v = await _load(sb, {"owner_id": str(owner_id), "work_order_id": str(wo_id)})
+    appts = await _appt_rows(sb, {"owner_id": str(owner_id), "work_order_id": str(wo_id)})
+    req = _request(v, appts)
+    parts = []
+    revised = {a["id"]: a["revised"] for a in _revised(_items(Kind.agreement, v["agreements"], v))}
+    for kind, r in _waiting(v, appts):
+        content = _appt_content(r) if kind == "appointment" else _content(PART[kind][1], r)
+        parts.append({"type": kind, "id": r["id"], **content, **({"revised": revised.get(r["id"], False)} if kind == "agreement" else {})})
+    return {"parts": parts, "expired": bool(req and req["expired"]), "estimate_after_diagnosis": bool(req and req["estimate_after_diagnosis"]),
+            "agreed_total": _agreed(v)}
+
+
+async def answer(request, body) -> dict:
+    sv, t = await resolve(request)
+    v = await _load(sv, t)
+    req = _request(v, await _appt_rows(sv, t))
+    if req is None:
+        raise AppError(409, "already_decided", "כבר התקבלה תשובה. רעננו את הדף")
+    if req["hash"] != body.hash:
+        raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
+    if req["expired"]:
+        raise AppError(409, "time_passed", "המועד כבר עבר. בעל המקצוע ישלח מועד חדש")
+    # one database transaction: every part or none; a lost race is P0001, mapped to 409
+    await sv.rpc("answer_request", {"p_owner": t["owner_id"], "p_work_order": t["work_order_id"], "p_token": t["id"],
+                                    "p_decision": body.decision.value, "p_snapshot": shown(v), "p_parts": req["parts"]})
+    push.queue(request, t["owner_id"], t["work_order_id"], body.decision.value)
+    if not await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "decision",
+                              {"decision": body.decision.value, "parts": req["parts"]}):
+        log.error("decision recorded without audit entry")  # the decision stands; needs follow-up
+    return {"decision": body.decision.value, "recorded": True}
+
+
+def _alone(req: dict | None) -> None:
+    """The one-part routes (pages opened before this version) still answer a request of one part, never a piece of a bigger one."""
+    if req and len(req["parts"]) > 1:
+        raise AppError(409, "whole_request", "יש יותר מדבר אחד שמחכה לאישור. רעננו את הדף")
+
+
 async def portal_view(request) -> dict:
     sv, t = await resolve(request)
     v = await _load(sv, t)
-    appts = await sv.select_all("appointments", {**_scope(t), "order": "starts_at.asc,id.asc"})
+    appts = await _appt_rows(sv, t)
     prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
     sh = shown(v)
     sh["customer"] = {k: sh["customer"][k] for k in ("full_name", "address")}  # the phone is in the hash (shown()), never sent: a link holder does not need it
@@ -277,6 +356,7 @@ async def portal_view(request) -> dict:
     return {**sh, "has_email": bool(v["customer"].get("email")),  # whether, never which (outside "customer": that is what was hashed)
             "expires_at": t["expires_at"],  # the page says how long the link lasts
             "professional": {k: prof.get(k) for k in ("business_name", "full_name", "phone", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")},
+            "request": _request(v, appts),
             "appointments": _appointments(appts, v["wo"], v["customer"]), "overrun": _overrun(v), "updates": _updates(v),
             "bill": build_bill(v["agreements"], v["changes"], appts, v["events"]),
             "agreements": _revised(_items(Kind.agreement, v["agreements"], v)),
@@ -298,6 +378,7 @@ async def decide(request, body) -> dict:
         raise AppError(409, "stale_version", "הבקשה עודכנה. רעננו את הדף")
     if view_hash(body.type, r, v) != body.view_hash:
         raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
+    _alone(_request(v, await _appt_rows(sv, t)))
     # the database trigger is the authority: a lost race or stale version is P0001, mapped to 409
     await sv.insert("approvals", {
         "owner_id": t["owner_id"], "work_order_id": t["work_order_id"], FK[body.type]: str(body.id),
@@ -370,17 +451,24 @@ async def update_seen(request, update_id: UUID) -> dict:
     return {"id": str(update_id), "seen": True}
 
 
-async def update_question(request, update_id: UUID, question: str) -> dict:
-    sv, t, u = await _own_update(request, update_id)
-    asked = AppError(409, "already_asked", "כבר נשלחה שאלה על עדכון זה")
-    if u["question"] is not None:
-        raise asked
-    now = datetime.now(timezone.utc).isoformat()
-    if not await sv.update("customer_updates", {"id": eq(update_id), **_scope(t), "question": IS_NULL}, {"question": question, "question_at": now}):
-        raise asked
-    push.queue(request, t["owner_id"], t["work_order_id"], "question")
-    await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "update_question", {"id": str(update_id)})
-    return {"id": str(update_id), "asked": True}
+async def update_question(request, update_id: UUID) -> None:
+    """Customers no longer send questions (an old open page gets a clear answer); old questions stay on both sides."""
+    await _own_update(request, update_id)
+    raise NO_QUESTIONS
+
+
+async def add_email(request, email: str) -> dict:
+    """The optional address, asked after a visit was approved. Only fills an empty field: a link holder can never replace an address.
+    shortcut: the calendar invite queued at the approval is skipped if the sender ran before the address arrived; later reminders do reach it."""
+    sv, t = await resolve(request)
+    wo, customer, _ = await _appt_context(sv, t)
+    approved = await sv.select("appointments", {**_scope(t), "status": eq(AS.confirmed), "limit": "1"})
+    if not request.app.state.settings.customer_email or not approved:
+        raise NOT_FOUND
+    added = bool(await sv.update("customers", {"id": eq(UUID(customer["id"])), "owner_id": eq(UUID(t["owner_id"])), "email": IS_NULL}, {"email": email}))
+    if added:
+        await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "email_added", {})
+    return {"saved": added}
 
 
 async def _own_appointment(sv: Supabase, t: dict, id: UUID) -> dict:
@@ -396,23 +484,23 @@ async def appointment_response(request, id: UUID, body) -> dict:
     wo, customer, _ = await _appt_context(sv, t)
     if r["version"] != body.version:  # every state change bumps the version, so a page showing an old state can never act
         raise AppError(409, "stale_version", "הפגישה עודכנה. רעננו את הדף")
+    if body.response.value == "other_time":
+        raise NO_OTHER_TIME
     if body.response.value not in _actions(r, wo):
         raise AppError(409, "invalid_state", "אי אפשר להגיב לפגישה במצבה הנוכחי")
     if appt_hash(r, wo, customer) != body.view_hash:
         raise AppError(409, "view_changed", "התוכן השתנה מאז שהוצג. רעננו את הדף")
-    if body.requested_starts_at is not None:
-        check_future(body.requested_starts_at)
+    _alone(_request(await _load(sv, t), await _appt_rows(sv, t)))
     # saved before the approval, so the queued e-mail finds it. Only fills an empty field: a link holder can never replace an address.
     email_added = request.app.state.settings.customer_email and bool(body.email) and bool(await sv.update("customers", {"id": eq(UUID(customer["id"])), "owner_id": eq(UUID(t["owner_id"])), "email": IS_NULL},
                                                             {"email": body.email}))
     # all three response fields are always sent, so a new response never inherits an old note or requested time
-    patch = {"status": RESULT[body.response.value].value, "responded_by": t["id"], "response_note": body.note,
-             "requested_starts_at": None if body.requested_starts_at is None else body.requested_starts_at.astimezone(timezone.utc).isoformat()}
+    patch = {"status": RESULT[body.response.value].value, "responded_by": t["id"], "response_note": body.note, "requested_starts_at": None}
     # the database trigger is the authority; the filters make a concurrent change match nothing
     rows = await sv.update("appointments", {"id": eq(id), **_scope(t), "version": eq(r["version"]), "status": eq(AS(r["status"]))}, patch)
     if not rows:
         raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו את הדף")
-    push.queue(request, t["owner_id"], t["work_order_id"], {"confirm": "confirm", "decline": "decline"}.get(body.response.value, "other_time"))
+    push.queue(request, t["owner_id"], t["work_order_id"], body.response.value)
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "appointment_response",
                        {"id": str(id), "response": body.response.value, "from_version": r["version"], "version": rows[0]["version"],
                         **({"email_added": True} if email_added else {})})

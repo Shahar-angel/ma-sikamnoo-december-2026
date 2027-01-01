@@ -3,12 +3,12 @@ class "internal": may be approved by saying "נכון". class "sensitive" (sendi
 only by a press on the card. The model can only PROPOSE: it never runs a step. A test (tests/test_agent.py) fails when a route that changes data
 has no action here and no reason in NOT_HERE."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
 from app.agents import hebrew as H
-from app.services.agent.spoken import Said, phone_ok
+from app.services.agent.spoken import Said, _weekdays, day_he, phone_ok
 
 KIND_HE = {"diagnosis": "ביקור אבחון", "work": "ביקור עבודה"}
 ITEM_HE = {"part": "חלק", "labor": "עבודה", "other": "אחר"}
@@ -31,7 +31,7 @@ FIELDS = {
     "title": ("text", "העבודה", "מה צריך לעשות?"),
     "description": ("text", "פירוט", "מה לכתוב בפירוט?"),
     "visit_kind": ("choice:diagnosis,work", "סוג הביקור", "זה ביקור אבחון או ביקור עבודה?"),
-    "starts_at": ("when", "מועד", "מתי? יום ושעה."),
+    "starts_at": ("when", "מועד", "מתי? תאריך ושעה."),
     "delay_minutes": ("int", "איחור בדקות", "בכמה זמן להזיז?"),
     "duration_minutes": ("int", "משך בדקות", "כמה זמן?"),
     "note": ("text", "הערה", "מה ההערה?"),
@@ -47,7 +47,11 @@ FIELDS = {
     "day_before": ("bool", "תזכורת יום לפני", "להזכיר יום לפני?"),
     "hours_before": ("int", "תזכורת שעות לפני", "כמה שעות לפני להזכיר? אפס מבטל."),
     "force": ("bool", "לקוח נוסף עם אותו טלפון", "לפתוח לקוח חדש בכל זאת?"),
+    "clear": ("clear", "למחוק", "מה למחוק?"),
 }
+# optional profile fields that can be emptied, and the word that names each
+CLEARABLE = {"business_name": "עסק", "phone": "טלפון", "owner_email": "מייל", "website": "אתר"}
+REMOVE = re.compile(r"תמחק|מחק|למחוק|תוריד|להוריד|תסיר|להסיר|הסר|בלי|אין לי|תרוקן")
 MONEY_FIELDS = ("fee", "overrun_cap", "maximum_amount", "items")
 
 
@@ -78,7 +82,8 @@ def action(name, cls, description, targets=(), fields=(), required=()):
 
 
 def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]]:
-    """The model's fields -> only what was really said or was already there, and the questions about what was refused."""
+    """The model's fields -> only what was really said or was already there, and the questions about what was refused (or only partly kept).
+    A "when" value is the pair {"date", "time"}."""
     out, asks = {}, []
     for k, v in new.items():
         if k not in FIELDS or v is None or v == "" or v == []:
@@ -86,7 +91,10 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
         kind, _, ask = FIELDS[k]
         if v == old.get(k):
             continue
-        if kind == "name":
+        given = v
+        if k.startswith("a11y_contact_") and v in said.own:  # "אני": the professional's own saved details
+            pass
+        elif kind == "name":
             v = said.name(str(v)[:120].strip())
         elif kind == "phone":
             v = said.phone(str(v))
@@ -95,18 +103,29 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
         elif kind == "money":
             v = said.amount(v)
         elif kind == "int":
-            v = said.number(v)
+            v = said.number(v, hours=k == "hours_before")
         elif kind == "bool":
             v = v if isinstance(v, bool) else None
+        elif kind == "clear":  # only what the latest words ask to remove, by name
+            heard = said.turns[-1] if said.turns else ""
+            v = [x for x in v if x in CLEARABLE and CLEARABLE[x] in heard and REMOVE.search(heard)] or None
         elif kind.startswith("choice:"):
             v = v if v in kind[7:].split(",") else None
         elif kind == "when":
-            v, q = said.when(str(v))
+            given = v.get("date")
+            v, q = said.when(v.get("date"), v.get("time"))
             if q:
                 asks.append((k, q))
+            elif v == old.get(k):
+                continue
         elif kind == "address":
-            v = str(v).strip()[:300]
-            v = v if all(d in " ".join(said.turns) for d in re.findall(r"[0-9]+", v)) else None
+            given = str(v).strip()[:300]
+            v, cut = said.address(given)
+            if cut and said.tried.get(k) == given:
+                v = given
+            elif cut:
+                said.refused[k] = given
+                asks.append((k, "מה מספר הבית?"))
         elif kind == "items":
             rows = []
             for i in v[:50] if isinstance(v, list) else []:
@@ -120,7 +139,12 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
             v = rows or None
         else:
             v = str(v).strip()[:2000]
+        limit = {"name": 120, "address": 300}.get(kind)
+        if v is None and limit and said.tried.get(k) == str(given).strip()[:limit]:
+            v = str(given).strip()[:limit]  # the same again after one refusal: it goes on the card, which is approved anyway
         if v is None:
+            if given:
+                said.refused[k] = str(given).strip()[:300]
             if not any(f == k for f, _ in asks):
                 asks.append((k, ask))
         else:
@@ -136,8 +160,11 @@ def card_value(k: str, v) -> str:
         return 'עוסק מורשה (מוסיפים מע"מ)' if v == "add" else "עוסק פטור"
     if k == "visit_kind":
         return KIND_HE[v]
+    if k == "clear":
+        return ", ".join(FIELDS[x][1] if x in FIELDS else "אתר האינטרנט" for x in v)
     if kind == "when":
-        return H.to_local(datetime.fromisoformat(v)).strftime("%d.%m.%Y ב-%H:%M")
+        at = H.to_local(datetime.fromisoformat(v))
+        return f"{day_he(at.date())} ב-{at:%H:%M}"
     if kind == "money":
         return f"₪{v.removesuffix('.00')}"
     if kind == "items":
@@ -197,18 +224,21 @@ async def records(c, wo_id: str, table: str) -> list[dict]:
 PROFILE_KEYS = ("full_name", "business_name", "phone", "owner_email", "vat_mode", "diagnosis_enabled", "notifications", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email")
 
 
-@action("set_profile", "internal", "Fill or change the professional's own profile and settings, including the one choice about phone notifications.", fields=PROFILE_KEYS)
+@action("set_profile", "internal", "Fill or change the professional's own profile and settings, including the one choice about phone notifications.", fields=(*PROFILE_KEYS, "clear"))
 async def _profile(c, f):
     p = c.profile or {}
     body = {**{k: p.get(k) for k in (*PROFILE_KEYS, "website") if p.get(k) is not None}, **{k: f[k] for k in PROFILE_KEYS if k in f}}
     for a11y, own in (("a11y_contact_name", "full_name"), ("a11y_contact_phone", "phone"), ("a11y_contact_email", "owner_email")):
-        if not body.get(a11y) and body.get(own):  # as the form does: the owner is the contact unless another is named
+        if not p and not body.get(a11y) and body.get(own):  # only on the first fill: a change of one field never touches another  # as the form does: the owner is the contact unless another is named
             body[a11y] = body[own]
+    for k in f.get("clear", ()):
+        body[k] = None  # a sent null empties it
     missing = _need(body, ("full_name",) if p else ("full_name", "phone", "a11y_contact_email", "notifications"))
     missing += _bad_phone(f, ("phone", "a11y_contact_phone"))
     if p and not f:
         missing.append(("full_name", "מה לשנות בפרופיל?"))
-    return Plan("הפרופיל שלכם" if not p else "שינוי בפרופיל", [("PUT", "/profile", body)], missing, _u("profile"))
+    return Plan("הפרופיל שלכם" if not p else "שינוי בפרופיל", [("PUT", "/profile", body)], missing, _u("profile"), sensitive=bool(f.get("clear")),
+                button="אישור המחיקה" if f.get("clear") else "נכון")
 
 
 # ---- customers ----
@@ -299,6 +329,33 @@ async def _finish_job(c, f):
 
 
 # ---- visits ----
+async def warnings(c, at: str | None, skip: str | None = None, job: str | None = None) -> list[tuple]:
+    """What the professional should notice before approving a visit time. Nothing is blocked."""
+    if not at:
+        return []
+    when = datetime.fromisoformat(at)
+    local = H.to_local(when)
+    out = []
+    if local.weekday() == 5 or local.weekday() == 4 and local.hour >= 15:
+        out.append("המועד בשבת או בכניסתה")
+    if not 7 <= local.hour < 21:
+        out.append(f"השעה {local:%H:%M} היא מחוץ לשעות הרגילות")
+    if job and not skip:  # a new visit on a job that has one coming: shown, so that a move is not booked twice
+        coming = [x for x in await records(c, job, "appointments") if x["status"] not in ("cancelled", "declined") and datetime.fromisoformat(x["starts_at"]) > c.now]
+        if coming:
+            out.append(f"בעבודה הזו כבר יש ביקור ב{card_value('starts_at', coming[0]['starts_at'])}. אם התכוונתם להזיז אותו, אמרו \"להזיז\"")
+    said = _weekdays(c.said.tokens[-1] if c.said.tokens else [], set())[0]
+    if said and local.weekday() not in said:
+        out.append(f"נאמר יום אחר בשבוע: התאריך הוא {day_he(local.date())}")
+    lo, hi = (quote((when + timedelta(hours=n)).isoformat()) for n in (-1, 1))
+    for x in (await c.api.get(f"/appointments?from={lo}&to={hi}&limit=10"))["items"]:
+        other = datetime.fromisoformat(x["starts_at"])
+        if x["id"] != skip and x["status"] not in ("cancelled", "declined") and abs(other - when) < timedelta(hours=1):
+            out.append(f"בשעה הזו כבר יש ביקור אצל {x['customer_name']} ב-{H.to_local(other):%H:%M}")
+            break
+    return [("שימו לב", w, False) for w in out]
+
+
 @action("schedule_visit", "internal", "Set a diagnosis visit or a work visit for a job.", targets=("work_order_id",),
         fields=("visit_kind", "starts_at", "duration_minutes", "note", "fee", "add_vat"), required=("starts_at",))
 async def _schedule(c, f):
@@ -309,7 +366,7 @@ async def _schedule(c, f):
     body = {"kind": kind, "starts_at": f.get("starts_at"), **{k: f[k] for k in ("duration_minutes", "note") if f.get(k)},
             **({"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {})}
     return Plan(f"{KIND_HE[kind]} אצל {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/appointments", body)], _need(f, ("starts_at",)),
-                _u("job", id=wo["id"]), sensitive="net_amount" in body)
+                _u("job", id=wo["id"]), sensitive="net_amount" in body, extra=await warnings(c, f.get("starts_at"), job=wo["id"]))
 
 
 @action("move_visit", "sensitive", "Move an existing visit to another time, or by some minutes when running late. The customer is told.",
@@ -320,10 +377,11 @@ async def _move_visit(c, f):
         return _none_there("שינוי מועד ביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     at = f.get("starts_at")
     if not at and f.get("delay_minutes"):
-        from datetime import timedelta
         at = (datetime.fromisoformat(a["starts_at"]) + timedelta(minutes=f["delay_minutes"])).isoformat()
     body = {"version": a["version"], "starts_at": at}
     extra = [("מועד חדש", card_value("starts_at", at), False)] if at and not f.get("starts_at") else []
+    if at:
+        extra += [("המועד עד עכשיו", card_value("starts_at", a["starts_at"]), False), *await warnings(c, at, a["id"])]
     return Plan(f"שינוי מועד אצל {cust['full_name']}", [("POST", f"/appointments/{a['id']}/reschedule", body)], [] if at else _need(f, ("starts_at",)),
                 _u("job", id=wo["id"]), {"message": "reschedule", "work_order_id": wo["id"], "old": a["starts_at"]}, True, "שינוי המועד", extra)
 
@@ -389,8 +447,8 @@ async def _draft(c, f):
     return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, False), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
 
 
-async def _latest(c, wo_id, table, statuses):
-    rows = [r for r in await records(c, wo_id, table) if r["status"] in statuses]
+async def _latest(c, wo_id, table, statuses, record_id=None):
+    rows = [r for r in await records(c, wo_id, table) if r["status"] in statuses and record_id in (None, r["id"])]
     return max(rows, key=lambda r: r["created_at"]) if rows else None
 
 
@@ -434,10 +492,10 @@ async def _add_change(c, f):
     return Plan(f"תוספת לעבודה של {cust['full_name']}", steps, _priced(f, True), _u("job", id=wo["id"]), {"message": "change", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
 
 
-@action("cancel_change", "sensitive", "Cancel an addition that the customer has not answered.", targets=("work_order_id",))
+@action("cancel_change", "sensitive", "Cancel an addition that the customer has not answered.", targets=("work_order_id", "record_id"))
 async def _cancel_change(c, f):
     wo, cust = await job(c, f)
-    ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"))
+    ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"), f.get("record_id"))
     if not ch:
         return _none_there("ביטול תוספת", wo, "אין תוספת פתוחה.")
     return Plan(f"ביטול התוספת של {cust['full_name']}: {ch['description']}", [("POST", f"/changes/{ch['id']}/cancel", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול התוספת",
@@ -455,20 +513,20 @@ async def _permission(c, f):
     return Plan(f"בקשת רשות מ{cust['full_name']}", steps, _need(f, ("maximum_amount", "scope")), _u("job", id=wo["id"]), {"message": "link", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
 
 
-@action("revoke_permission", "sensitive", "Cancel a permission that was asked or given.", targets=("work_order_id",))
+@action("revoke_permission", "sensitive", "Cancel a permission that was asked or given.", targets=("work_order_id", "record_id"))
 async def _revoke(c, f):
     wo, cust = await job(c, f)
-    p = wo and await _latest(c, wo["id"], "permissions", ("draft", "pending", "approved"))
+    p = wo and await _latest(c, wo["id"], "permissions", ("draft", "pending", "approved"), f.get("record_id"))
     if not p:
         return _none_there("ביטול רשות", wo, "אין רשות פעילה.")
     return Plan(f"ביטול הרשות של {cust['full_name']}", [("POST", f"/permissions/{p['id']}/revoke", None)], page=_u("job", id=wo["id"]), sensitive=True, button="ביטול הרשות",
                 extra=[("עד", f"₪{p['maximum_amount']}", True), ("על מה", p["permitted_scope"], False)])
 
 
-@action("apply_permission", "sensitive", "Charge an addition under a permission the customer already gave.", targets=("work_order_id",))
+@action("apply_permission", "sensitive", "Charge an addition under a permission the customer already gave.", targets=("work_order_id", "record_id"))
 async def _apply(c, f):
     wo, cust = await job(c, f)
-    ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"))
+    ch = wo and await _latest(c, wo["id"], "changes", ("draft", "pending"), f.get("record_id"))
     p = wo and await _latest(c, wo["id"], "permissions", ("approved",))
     if not ch or not p:
         return _none_there("הוספת תוספת לפי רשות", wo, "אין תוספת ורשות שמתאימות.")

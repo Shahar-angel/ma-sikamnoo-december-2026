@@ -250,7 +250,7 @@ export function homeFlow(extra = {}) {
       if (r.kind === "ask") return { status: "needs_clarification", result: { question: r.question, keep: r.keep !== false && !!r.keep ? true : false } };
       if (r.kind === "reschedule") {
         const next = (await api(`/appointments?${q({ from: new Date().toISOString() })}`)).items[0];
-        if (!next) throw new Error("אין פגישה קרובה להזיז. אפשר לשנות מועד ב\"הפגישות שלי\".");
+        if (!next) throw new Error("אין ביקור קרוב להזיז. אפשר לשנות מועד ב\"השבוע שלי\".");
         cur = rescheduleFlow(next, extra);
       } else cur = { lookup: lookupFlow, propose: proposeFlow, profile: profileFlow, visit: visitFlow }[r.kind](extra);
       return cur.ask(r.text || t);
@@ -287,11 +287,11 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {},
 }
 
 export const EXAMPLES = {
-  home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\"", "\"מה המצב אצל דנה?\""],
-  customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה הפגישות שלי?\""],
+  home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\"", "\"מה המצב אצל דנה?\""],
+  customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה השבוע שלי?\""],
   customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע ביקור לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
   appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
-  job: ["\"תראה לי את הלקוחות\"", "\"מה הפגישות שלי?\""],
+  job: ["\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\""],
 };
 
 // The compact voice box above a page's content (customers, a customer card, appointments, a job file).

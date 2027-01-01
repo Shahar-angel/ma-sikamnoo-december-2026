@@ -160,11 +160,16 @@ def _hour_run(toks: list[str], i: int, first: str) -> tuple[int | None, int]:
     return number(words), j
 
 
+def day_half(toks: list[str]) -> tuple[bool, bool]:
+    """(said morning, said afternoon or evening)."""
+    pm = any(t in ("בערב", 'אחה"צ') for t in toks) or "הצהריים" in toks and ("אחר" in toks or "אחרי" in toks)
+    return "בבוקר" in toks, pm
+
+
 def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int, int] | str | None:
     """None: no time in the text. A question string: there is one but it is not clear. Else (hour, minute) on a 24h clock.
     `skip`: token indexes that are a date ("ב-20 בדצמבר", "בעשרים לחודש"): the day number is never an hour."""
-    pm = any(t in ("בערב", 'אחה"צ') for t in toks) or ("אחר" in toks and "הצהריים" in toks)
-    am = "בבוקר" in toks
+    am, pm = day_half(toks)
     for i, t in enumerate(toks):
         h = m = None
         j = i + 1
@@ -175,6 +180,12 @@ def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int
             clock = True
         else:
             clock = False
+            if t in ("רבע", "ברבע") and i + 1 < len(toks) and toks[i + 1].startswith("ל") and toks[i + 1][1:] in W:  # "רבע לעשר"
+                h, j = _hour_run(toks, i + 1, toks[i + 1][1:])
+                if h is None:
+                    return HOUR_QUESTION
+                h = (h - 1) or 12
+                return (h + 12 if h < 12 and (pm or not am and h <= 6) else h), 45
             if t.startswith("ב") and t[1:] in W:
                 h, j = _hour_run(toks, i, t[1:])
             elif t in ("בשעה", "שעה") and i + 1 < len(toks) and (norm(toks[i + 1]) in W or toks[i + 1].isdigit()):
@@ -217,7 +228,7 @@ def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int
         if pm and h < 12 or (not am and not pm and h <= 6):
             h += 12
         return h, m
-    return None
+    return (12, 0) if {"בצהריים", "בצהרים"} & set(toks) else None  # "ביום ראשון בצהריים"
 
 
 MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8, "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
@@ -246,15 +257,134 @@ def _day_number(toks: list[str], i: int) -> tuple[int, int] | None:
     return (number(words), j) if words else None
 
 
+ORDINALS = {w: v for v, w in enumerate("ראשון שני שלישי רביעי חמישי שישי שביעי שמיני תשיעי עשירי".split(), 1)}
+
+
+def _ordinal(t: str) -> tuple[str, int] | None:
+    """("ה", 10) for "העשירי"; the prefix is "" when there is none."""
+    for p in ("", "וה", "ה", "ב", "ל", "ו"):
+        if t.startswith(p) and t[len(p):] in ORDINALS:
+            return p, ORDINALS[t[len(p):]]
+    return None
+
+
+def _month_said(toks: list[str], k: int) -> tuple[int | None, int]:
+    """The month named at toks[k] -> (1..12, next index) or (None, k): "בינואר", "לראשון", "לאחד עשר", "ל-1", and "לחודש ינואר" / "בחודש 1"."""
+    if k >= len(toks):
+        return None, k
+    t = toks[k]
+    if t in ("לחודש", "בחודש"):
+        k += 1
+        if k >= len(toks):
+            return None, k - 1
+        n = toks[k]
+        if _month(n) or MONTHS.get(n):
+            return _month(n), k + 1
+        v = ORDINALS.get(n.removeprefix("ה")) or (int(n) if n.isdigit() and 1 <= int(n) <= 12 else None)
+        return (v, k + 1) if v else (None, k - 1)
+    if _month(t):
+        return _month(t), k + 1
+    if t == "ל" and k + 2 < len(toks) and toks[k + 1] == "-" and toks[k + 2].isdigit() and 1 <= int(toks[k + 2]) <= 12:
+        return int(toks[k + 2]), k + 3
+    if t.startswith("ל"):
+        if toks[k + 1:k + 2] == ["עשר"] and t[1:] in ("אחד", "שנים", "שניים"):  # "לאחת עשרה" (feminine) is an hour, not November
+            return 11 if t[1:] == "אחד" else 12, k + 2
+        if t[1:] in ORDINALS:
+            return ORDINALS[t[1:]], k + 1
+    return None, k
+
+
+def _year_said(toks: list[str], k: int) -> tuple[int | None, int]:
+    """The year at toks[k], in digits or words ("אלפיים עשרים ושבע") -> (year, next index) or (None, k)."""
+    if k < len(toks) and toks[k] == "בשנת":
+        k += 1
+    if k < len(toks) and re.fullmatch(r"20[0-9]{2}", toks[k]):
+        return int(toks[k]), k + 1
+    if k < len(toks) and toks[k] == "אלפיים":
+        j = k + 1
+        while j < len(toks) and norm(toks[j]) in W and number([norm(x) for x in toks[k:j + 1]]) is not None:
+            j += 1
+        y = number([norm(x) for x in toks[k:j]])
+        if y and 2000 <= y <= 2099:
+            return y, j
+    return None, k
+
+
+def explicit_dates(toks: list[str]) -> list[tuple[int, int | None, int | None, set[int], bool]]:
+    """Every day of the month said in the tokens: (day, month or None, year or None, the token indexes, firm). Months are said by name or as
+    ordinals ("העשירי לראשון" = 10.1). `firm` = certainly a date; a soft one ("ה-10", "עשירי") only confirms a date someone else read."""
+    out, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        prev = toks[i - 1] if i else ""
+        joined, width = t, 1
+        if t.isdigit() and i + 2 < len(toks) and toks[i + 1] in ("/", "-") and toks[i + 2].isdigit():  # "20/12" arrives as three tokens
+            sep, full = toks[i + 1], toks[i + 3:i + 4] == [toks[i + 1]] and i + 4 < len(toks) and toks[i + 4].isdigit()
+            if full:
+                joined, width = f"{t}.{toks[i + 2]}.{toks[i + 4]}", 5
+            elif sep == "/" or len(toks[i + 2]) == 2 and toks[i + 2][0] == "0":  # "10-12 אנשים" is not a date
+                joined, width = f"{t}.{toks[i + 2]}", 3
+        m = re.fullmatch(r"([0-9]{1,2})[./]([0-9]{1,2})(?:[./]([0-9]{2,4}))?", joined)
+        if m and 1 <= int(m[1]) <= 31 and 1 <= int(m[2]) <= 12:
+            y = int(m[3]) + (2000 if len(m[3]) <= 2 else 0) if m[3] else None
+            out.append((int(m[1]), int(m[2]), y, set(range(i, i + width)), True))
+            i += width
+            continue
+        o = _ordinal(t)
+        weekday = prev in ("יום", "ביום", "ליום")
+        if o and not weekday:
+            d, j, marked, word = o[1], i + 1, o[0] in ("ה", "וה", "ב", "ל"), "ordinal"
+        else:
+            r = None if weekday or prev in ("-",) and i > 1 and toks[i - 2] in ("ב", "ה", "ל") or prev in ("ה",) else _day_number(toks, i)
+            if not r:
+                i += 1
+                continue
+            d, j = r
+            head = toks[i + (2 if toks[i + 1:i + 2] == ["-"] else 1)] if t in ("ב", "ה", "ל") and i + 1 < len(toks) else t
+            marked, word = t == "ה" or head.startswith("ה") and head not in W, head
+        mo, k = _month_said(toks, j)
+        if mo and word in ("אחד", "אחת"):  # "אחד לשני" is "each other"
+            mo, k = None, j
+        monthly = mo is None and j < len(toks) and toks[j] in ("לחודש", "בחודש")
+        if monthly:
+            k = j + 1
+        after_day = prev in ("בתאריך", "תאריך") or i > 1 and toks[i - 2] in ("יום", "ביום", "ליום") and prev in WEEKDAYS and marked
+        firm = bool(mo) or monthly or after_day or word == "ordinal" and d >= 7 and marked
+        if firm or marked or word == "ordinal" and d >= 7:
+            y, end = _year_said(toks, k) if mo else (None, k)
+            end = end if y else k
+            out.append((d, mo, y, set(range(i, end)), firm))
+            i = end
+            continue
+        i += 1
+    return out
+
+
+def _coming_day(d: int, today: date) -> date | None:
+    """The coming d-th of a month: this month if still ahead, else the next month that has such a day."""
+    for add in (0, 1, 2):
+        yy, mm = divmod(today.year * 12 + today.month - 1 + add, 12)
+        try:
+            c = date(yy, mm + 1, d)
+        except ValueError:
+            continue
+        if c >= today:
+            return c
+    return None
+
+
 def find_date(toks: list[str], local_now: datetime) -> tuple[date | None, set[int]]:
     """The calendar day said in the text and the token indexes it uses. Understood: מחר / מחרתיים / היום, "עוד יומיים" / "בעוד 3 ימים" / "בעוד שבוע",
     "ביום שלישי" / "יום ג'" / "בשלישי" (the next such day, never today), "20.12" / "20/12", "20 בדצמבר" / "בעשרים בדצמבר" / "ה-20 לדצמבר" and
     "ב-20 לחודש" (the coming 20th). A date that does not exist (31 בנובמבר) is not a date. Nothing is guessed: (None, set())."""
     today = local_now.date()
+    for d, mo, y, used, firm in explicit_dates(toks):  # a day number beats a weekday or "היום" said with it
+        if firm:
+            return (_calendar(d, mo, y, today) if mo else _coming_day(d, today)), used
     for i, t in enumerate(toks):
         if t in ("מחרתיים", "מחר", "היום"):
             return today + timedelta(days=2 if t == "מחרתיים" else 1 if t == "מחר" else 0), {i}
-        if t in ("יום", "ביום") and i + 1 < len(toks):
+        if t in ("יום", "ביום", "ליום") and i + 1 < len(toks):
             n = toks[i + 1]
             letter = n in LETTER_DAY
             wd = WEEKDAYS.get(n) if n in WEEKDAYS else LETTER_DAY[n] if letter else None
@@ -269,31 +399,6 @@ def find_date(toks: list[str], local_now: datetime) -> tuple[date | None, set[in
             r = _day_number(toks, i + 1) if toks[i + 1] not in ("ב", "ה", "ל") else None
             if r and r[1] < len(toks) and toks[r[1]] == "ימים":
                 return today + timedelta(days=r[0]), set(range(i, r[1] + 1))
-        joined, width = t, 1
-        if t.isdigit() and toks[i + 1:i + 3] and toks[i + 1] == "/" and toks[i + 2].isdigit():  # "20/12" arrives as three tokens
-            joined, width = f"{t}.{toks[i + 2]}", 3
-            if toks[i + 3:i + 5] and toks[i + 3] == "/" and toks[i + 4].isdigit():
-                joined, width = f"{joined}.{toks[i + 4]}", 5
-        m = re.fullmatch(r"([0-9]{1,2})[./]([0-9]{1,2})(?:[./]([0-9]{2,4}))?", joined)
-        if m and 1 <= int(m[1]) <= 31 and 1 <= int(m[2]) <= 12:
-            y = int(m[3]) + (2000 if len(m[3]) <= 2 else 0) if m[3] else None
-            return _calendar(int(m[1]), int(m[2]), y, today), set(range(i, i + width))
-        r = _day_number(toks, i) if i == 0 or toks[i - 1] not in ("ב", "ה", "ל", "-") else None
-        if r and r[1] < len(toks):
-            d, k = r
-            mo = _month(toks[k])
-            if mo:
-                y = int(toks[k + 1]) if k + 1 < len(toks) and re.fullmatch(r"20[0-9]{2}", toks[k + 1]) else None
-                return _calendar(d, mo, y, today), set(range(i, k + 1 + (y is not None)))
-            if toks[k] in ("לחודש", "בחודש"):
-                for add in (0, 1, 2):  # this month if the day is still ahead, else the next month that has such a day
-                    yy, mm = divmod(today.year * 12 + today.month - 1 + add, 12)
-                    try:
-                        c = date(yy, mm + 1, d)
-                    except ValueError:
-                        continue
-                    if c >= today:
-                        return c, set(range(i, k + 1))
     return None, set()
 
 

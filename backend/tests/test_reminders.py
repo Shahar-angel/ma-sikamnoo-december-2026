@@ -23,6 +23,12 @@ from tests.test_appointments import item, mk_ap, respond
 from tests.test_auth import err
 from tests.test_api import CUST
 
+
+@pytest.fixture(autouse=True)
+def one_part_routes(monkeypatch):
+    """These tests answer one part at a time; the guard that forbids it while more waits has its own tests (test_one_answer)."""
+    monkeypatch.setattr("app.services.portal._alone", lambda *a: None)
+
 API = "/api/v1"
 
 

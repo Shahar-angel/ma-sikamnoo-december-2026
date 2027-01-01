@@ -41,13 +41,24 @@ async function card(silent = false) {
   const full = await api(`/work-orders/${w.id}`);
   const again = () => guard(content, card);
   const cust = { phone: c.phone, full_name: c.full_name, address: c.address };
-  const { parts, events, appts, bill, agreements, sig } = await jobParts(full, { open: false, cust, again });
+  const { parts, events, appts, bill, agreements, changes, permissions, sig } = await jobParts(full, { open: false, cust, again });
   const sg = JSON.stringify([s, full.status, sig]);
   if (silent && sg === lastSig) return;
   lastSig = sg;
   const flow = flowOf({ status: full.status, appts, agreements, diag: diagOn() });
   const bottom = [...(mail ? [mail] : []), el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
-  mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, parts, again, top: [head], bottom, page: "card" });
+  mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, changes, permissions, parts, again, top: [head], bottom, page: "card" });
+  takeStep();
+}
+
+// "?do=visit" (the next-step button of a card): press that step's button once. Nothing here sends anything by itself: the sheet or screen opens.
+const STEP = { visit: "#new-time, #set-visit", estimate: "#next-estimate", fix: "#fix-send", start: "#start-work", finish: "#next-finish" };
+function takeStep() {
+  const key = params.get("do");
+  if (!key) return;
+  params.delete("do");
+  window.history.replaceState(window.history.state, "", `?${params}`); // "history" alone is this page's own view
+  content.querySelector(STEP[key] || null)?.click();
 }
 
 // the customer's e-mail (optional): where their appointments are sent, to add to their own calendar. A link to a sheet, so the card stays focused.
@@ -62,7 +73,7 @@ function emailSheet(c, opener) {
   const input = el("input", { id: "cust-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: c.email || "", "aria-describedby": "cust-mail-hint cust-mail-err" });
   const save = el("button", { type: "submit", class: "btn secondary block", id: "cust-mail-save" }, "שמירת האימייל");
   const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "אימייל הלקוח (לא חובה)"),
-    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הפגישות ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
+    el("span", { class: "hint", id: "cust-mail-hint" }, window.MS_CONFIG.customerEmail ? "לשליחת הביקורים ליומן ולתזכורות" : "שליחה באימייל ללקוחות עוד לא פעילה"), input, el("span", { class: "error", id: "cust-mail-err" })), save);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault(); clearAnnounce();
     const v = input.value.trim();

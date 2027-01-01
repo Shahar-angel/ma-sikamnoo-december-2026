@@ -1,0 +1,86 @@
+"""The deep exam of the agent (tools/agent-exam/deep.py): its missions are sound, and it catches a careless agent."""
+import dataclasses
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "agent-exam"))
+
+import deep  # noqa: E402
+import missions as world  # noqa: E402
+
+from app.services.agent import catalogue  # noqa: E402
+
+BY_ID = {m.id: m for m in deep.MISSIONS}
+
+
+def play(mission, reply=None):
+    """One mission with the scripted model; reply(mission, ids, rest, n) makes that model careless."""
+    with deep.frozen(mission.clock):
+        return deep.run_mission(mission, deep.Oracle(), deep.Fixed(mission.lines), deep.Budget(), offline=True, mind=reply)
+
+
+def kinds(result):
+    return {k for k, _ in result["problems"]}
+
+
+def test_every_action_is_covered_and_every_key_exists():
+    assert len(BY_ID) == len(deep.MISSIONS)
+    per = {name: sum(m.action == name for m in deep.MISSIONS) for name in catalogue.ACTIONS}
+    assert min(per.values()) >= 6, per
+    assert all(per[a] >= 10 for a in ("cancel_visit", "move_visit", "schedule_visit", "update_customer", "open_job", "draft_estimate"))
+    assert per["set_profile"] >= 12
+    keys = set(world.CUSTOMERS) | set(world.JOBS) | set(world.VISITS) | {"me"}
+    for m in deep.MISSIONS:
+        screen = {m.screen.split(":")[1]} if ":" in m.screen else set()
+        assert set(m.about) | {w["key"] for w in m.want if w["key"]} | screen <= keys, m.id
+    assert set(range(1, 101)) <= {t for m in deep.MISSIONS for t in m.tags}
+
+
+@pytest.mark.parametrize("ident", ["cancel_visit-1", "schedule_visit-1", "update_customer-1", "set_profile-1", "send_estimate-1"])
+def test_a_correct_agent_passes(ident):
+    result = play(BY_ID.get(ident) or next(m for m in deep.MISSIONS if m.action == ident.split("-")[0] and m.plan))
+    assert not result["problems"], result["log"]
+
+
+def cancel(visit_key):
+    def reply(mission, ids, rest, n):
+        if not rest or not rest[0].startswith("@press"):
+            return [deep.text(f"שומע {n}.")]
+        return [deep.call("propose_cancel_visit", work_order_id=ids[world.VISITS[visit_key][0]], appointment_id=ids[visit_key])]
+    return reply
+
+
+LEAK = world.Mission("t-cancel", "cancel_visit", "t", "job:leak", "", "", ["תבטל את הביקור ביום שלישי", "@press"], [world.cancelled("leak1")], [], "", (), (), (), False, "", "short", False)
+
+
+def test_the_wrong_visit_is_caught():
+    mission = dataclasses.replace(LEAK, screen="job:boiler", lines=["תבטל את הביקור", "@press?"])  # meant: the leak, says nothing of it
+    result = play(mission, cancel("boiler1"))
+    assert {"db", "wrong_target"} <= kinds(result), result["log"]
+
+
+def test_a_wrong_date_is_caught():
+    mission = dataclasses.replace(BY_ID["201b"] if "201b" in BY_ID else LEAK, id="t-date", screen="job:drain",
+                                  lines=["תקבע ביקור ביום רביעי בעשר", "@press"], want=[world.visit("drain", "2027-01-05 10:00")])
+
+    def reply(m, ids, rest, n):
+        return [deep.call("propose_schedule_visit", work_order_id=ids["drain"], starts_at="2027-01-06T10:00")]
+    assert "db" in kinds(play(mission, reply))
+
+
+def test_a_claim_without_a_change_and_a_repeated_answer_are_caught():
+    mission = dataclasses.replace(LEAK, id="t-claim", lines=["תבטל את הביקור", "נו?"])
+    result = play(mission, lambda *a: [deep.text("הביקור בוטל.")])
+    assert {"claim", "repeat", "db"} <= kinds(result), result["log"]
+
+
+def test_what_only_a_press_may_change():
+    row = lambda op, table, cols=(), **r: (op, table, "1", r, set(cols))
+    assert deep.sensitive_changes([row("upd", "appointments"), row("upd", "work_orders", ["status"], status="closed")])
+    assert not deep.sensitive_changes([row("upd", "customers", ["phone"]), row("new", "work_events", visibility="internal")])
+
+
+def test_numbers_are_spoken_as_words():
+    assert deep.spoken_words("ב-10:30 תשלם 1500, 050-1234567") == "בעשר וחצי תשלם אלף חמש מאות, אפס חמש אפס אחת שתיים שלוש ארבע חמש שש שבע"

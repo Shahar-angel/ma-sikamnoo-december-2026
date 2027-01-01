@@ -42,6 +42,11 @@ def tomorrow(hour=10):
     return (to_local(datetime.now(timezone.utc)) + timedelta(days=1)).strftime(f"%Y-%m-%dT{hour:02d}:00")
 
 
+def when(local: str) -> dict:
+    """"YYYY-MM-DDTHH:MM" as the model now passes it."""
+    return dict(zip(("date", "time"), local.split("T")))
+
+
 def test_stage_logic_equals_the_screens():
     """The same cases frontend/tests/stage.test.mjs runs against js/stage.js."""
     now = datetime.fromisoformat(FIXTURE["now"])
@@ -127,9 +132,9 @@ def test_values_that_were_not_said_are_refused(app, fake):
     script(app).add([call("propose_draft_estimate", work_order_id=w["id"], items=[{"kind": "labor", "description": "החלפת ברז", "amount": "950"}])])
     r = t.send("תכין הצעה על החלפת ברז")
     assert "950" not in json.dumps(r, ensure_ascii=False)
-    script(app).add([call("propose_schedule_visit", work_order_id=w["id"], visit_kind="work", starts_at=tomorrow(16))])
+    script(app).add([call("propose_schedule_visit", work_order_id=w["id"], visit_kind="work", **when(tomorrow(16)))])
     r = t.send("תקבע ביקור עבודה")
-    assert not r["cards"][0]["ready"] and "יום" in r["say"]
+    assert not r["cards"][0]["ready"] and "לאיזה תאריך?" in r["say"]
 
 
 def test_two_customers_with_the_same_first_name_are_never_guessed(app, fake):
@@ -211,7 +216,7 @@ def test_several_subjects_in_one_breath_become_items_and_can_be_dropped(app, fak
 def test_open_job_for_a_new_customer_with_a_visit(app, fake):
     t = Talk(app)
     at = tomorrow(10)
-    script(app).add([call("propose_open_job", customer_name="אורית שלום", customer_phone="052-1112222", address="הדקל 4", title="תקלה בדוד", visit_kind="work", starts_at=at)])
+    script(app).add([call("propose_open_job", customer_name="אורית שלום", customer_phone="052-1112222", address="הדקל 4", title="תקלה בדוד", visit_kind="work", **when(at))])
     r = t.send("אורית שלום, אפס חמש שתיים אחת אחת אחת שתיים שתיים שתיים שתיים, הדקל 4, תקלה בדוד, ביקור מחר בעשר בבוקר")
     assert r["cards"][0]["ready"] and not r["cards"][0]["sensitive"], r["say"]
     r = t.send("נכון")
@@ -303,7 +308,7 @@ def test_whole_job_from_estimate_to_final_bill(app, fake):
     ready("send_estimate", "תשלח")
     ready("withdraw_estimate", "תבטל את ההצעה")
     ready("draft_estimate", "החלפת ברז 300", items=[{"kind": "labor", "description": "החלפת ברז", "amount": "300"}])
-    ready("schedule_visit", "מחר בעשר בבוקר ביקור עבודה", visit_kind="work", starts_at=tomorrow(10))
+    ready("schedule_visit", "מחר בעשר בבוקר ביקור עבודה", visit_kind="work", **when(tomorrow(10)))
     ready("set_reminders", "בלי תזכורת יום לפני", day_before=False)
     ready("move_visit", "אני מאחר ב 30 דקות", delay_minutes=30)
     ready("cancel_visit", "תבטל את הביקור")
@@ -365,7 +370,7 @@ def test_numbers_and_days_as_people_say_them(app):
     now = datetime.now(timezone.utc)
     s = Said(["בועז מהשיטה 11, 052-6262626"], now)
     assert s.phone("052-6262626") == "052-6262626"
-    at, question = Said(["למחר בחמש אחרי הצהריים"], now).when(tomorrow(17))
+    at, question = Said(["למחר בחמש אחרי הצהריים"], now).when(*tomorrow(17).split("T"))
     assert question is None and to_local(datetime.fromisoformat(at)).hour == 17
 
 
@@ -394,21 +399,13 @@ def test_the_day_of_an_open_item_reaches_the_model(app):
     assert f'"day": "{tomorrow()[:10]}"' in context
 
 
-def test_a_named_customer_without_a_target_is_sent_back_to_be_looked_up(app, fake):
-    w = job(app, customer(app))
-    seen = []
-
-    def retry(items):
-        seen.append(items[-1]["output"])
-        return [call("propose_record_note", work_order_id=w["id"], text="להביא אטם")]
-
-    script(app).add([call("propose_record_note", text="להביא אטם")], retry)
-    card = Talk(app).send("אצל דנה כהן תרשום להביא אטם")["cards"][0]
-    assert "find_customer" in seen[0] and card["ready"] and len(fake.tables["ai_tasks"]) == 1
-    fake.tables["ai_tasks"].clear()
-    script(app).add([call("propose_record_note", text="להביא אטם")], [call("propose_record_note", text="להביא אטם")])
-    card = Talk(app).send("אצל דנה תרשום להביא אטם")["cards"][0]  # a model that insists: the words are still kept, once
-    assert len(fake.tables["ai_tasks"]) == 1 and card["missing"][0]["question"] == "אצל איזה לקוח?"
+def test_a_named_customer_without_a_target_is_resolved_by_the_server(app, fake):
+    job(app, customer(app))
+    for said in ("אצל דנה כהן תרשום להביא אטם", "אצל דנה תרשום להביא אטם"):
+        script(app).add([call("propose_record_note", text="להביא אטם")])
+        card = Talk(app).send(said)["cards"][0]
+        assert card["ready"] and "דנה כהן" in card["title"] and len(fake.tables["ai_tasks"]) == 1, card
+        fake.tables["ai_tasks"].clear()
 
 
 def test_with_no_name_the_item_is_kept_and_asks_whose(app, fake):
@@ -424,7 +421,7 @@ def test_a_missing_thing_is_said_plainly(app):
     for action, title in (("cancel_visit", "ביטול ביקור"), ("withdraw_estimate", "ביטול הצעת מחיר")):
         script(app).add([call(f"propose_{action}", work_order_id=w["id"])])
         say = Talk(app, ids={"work_order_id": w["id"]}).send("תבטל")["say"]
-        assert say.startswith(title + ". אין ") and say.endswith("אצל איזה לקוח התכוונתם?"), say
+        assert say.startswith("אין ") and "אצל דנה כהן. " in say, say
 
 
 def test_fields_that_look_alike_are_described_to_the_model():
@@ -454,12 +451,12 @@ def said_now(*turns):
 @pytest.mark.parametrize("words,hour", [("מחר בעשר, לא, באחת עשרה בבוקר", "11:00"), ("מחר בעשר לא באחת עשרה בבוקר", "11:00"), ("מחר בתשע, סליחה, בעשר", "10:00"),
                                         ("מחר בשמונה בערב, בעצם בתשע", "21:00"), ("היום, רגע, מחר ב-12:00", "12:00")])
 def test_a_correction_inside_one_utterance_wins(words, hour):
-    got, ask = said_now(words).when("2026-12-31T10:00")
+    got, ask = said_now(words).when("2026-12-31", "10:00")
     assert not ask and to_local(datetime.fromisoformat(got)).strftime("%d %H:%M") == f"31 {hour}"
 
 
 def test_a_refused_hour_is_asked_again():
-    got, ask = said_now("מחר לא בעשר").when("2026-12-31T10:00")
+    got, ask = said_now("מחר לא בעשר").when("2026-12-31", "10:00")
     assert not got and "שעה" in ask
 
 

@@ -22,7 +22,7 @@ class ProfileOut(Stamped):
     phone: str | None
     business_name: str | None
     vat_mode: str = "add"
-    diagnosis_enabled: bool = False
+    diagnosis_enabled: bool = True
     notifications: bool | None = None  # None = not asked yet
     a11y_contact_name: str | None = None
     a11y_contact_phone: str | None = None

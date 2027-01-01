@@ -224,6 +224,19 @@ await step('one "נכון" saves one card, even when the voice hands it over twi
   await clickApp('.agent-card [data-drop]');
 });
 
+await step('words that arrive after the request get one more turn: a late "נכון" approves the card on screen, once', async () => {
+  await script([{ name: 'propose_create_customer', args: { full_name: 'הדר', phone: '052-7776665', address: 'הגפן 2' } }]);
+  await speak('לקוחה חדשה הדר, 052-7776665, הגפן 2'); await waitApp('.agent-card', 'הדר');
+  const before = await count('customers');
+  await script([{ text: 'כן?' }]);
+  await sleep(200); await live((id) => window.__live.ask(id), `d${++asked}`); // the request first
+  await sleep(900); eq(await count('customers'), before, 'nothing saved without the word');
+  await live(() => window.__live.say('you', 'נכון')); // its transcript only now
+  await page.waitForFunction(() => !document.querySelector('.agent-frame').contentDocument.querySelector('.agent-card'));
+  eq(await count('customers'), before + 1, 'saved');
+  await sleep(2500); eq(await count('customers'), before + 1, 'once');
+});
+
 await step('hand edit and drop: the card is corrected, then the subject is dropped', async () => {
   await script([{ name: 'propose_create_customer', args: { full_name: 'נועה', phone: '052-9998888', address: 'הדקל 1' } }]);
   await speak('לקוחה חדשה נועה, 052-9998888, הדקל 1');
@@ -323,8 +336,10 @@ await step('first entry: no profile, the agent is there and leads; 320px and 200
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.click('#submit')]);
   await page.waitForFunction(() => location.pathname === '/pages/profile.html');
   await page.waitForSelector('#agent-start');
+  has(await text('#agent-profile'), 'למלא או לעדכן עם הסוכן', 'a clear way in at the top of the profile');
   await axe('first-entry');
-  await openCall('#agent-start'); await waitSent('איך קוראים לכם');
+  await openCall('#agent-profile'); await waitSent('איך קוראים לכם');
+  eq(await inApp((d) => !!d.querySelector('#agent-profile')), false, 'not offered again inside the conversation');
   await script([{ name: 'propose_set_profile', args: { full_name: 'אבי לוי' } }]);
   await speak('קוראים לי אבי לוי'); await waitApp('.agent-card', 'אבי לוי');
   await page.setViewport({ width: 320, height: 640 }); await sleep(200);
@@ -333,6 +348,18 @@ await step('first entry: no profile, the agent is there and leads; 320px and 200
   await page.setViewport({ width: 640, height: 400, deviceScaleFactor: 2 }); await sleep(200); // 1280 at 200%
   eq(await live(() => document.scrollingElement.scrollWidth - document.documentElement.clientWidth <= 0), true, 'zoom: sideways');
   await page.setViewport({ width: 390, height: 760 });
+  await hangUp();
+});
+
+await step('profile: saved by voice shows on the form, and what was typed but not saved is kept', async () => {
+  await page.goto(base + '/pages/profile.html', { waitUntil: 'networkidle0' }); await page.waitForSelector('#form:not([hidden])');
+  await page.type('#business_name', 'טיוטה שלי');
+  await openCall('#agent-profile'); await waitSent('');
+  await script([{ name: 'propose_set_profile', args: { full_name: 'אבי לוי', phone: '0527654321', owner_email: 'avi@gmail.com', notifications: false } }]);
+  await speak('קוראים לי אבי לוי, טלפון אפס חמש שתיים שבע שש חמש ארבע שלוש שתיים אחת, המייל avi@gmail.com, בלי התראות'); await waitApp('.agent-card', 'אבי לוי');
+  await speak('נכון');
+  await page.waitForFunction(() => { const d = document.querySelector('.agent-frame')?.contentDocument; return d?.querySelector('#full_name')?.value === 'אבי לוי'; }, { timeout: 15000 });
+  eq(await inApp((d) => d.querySelector('#business_name').value), 'טיוטה שלי', 'unsaved typing kept');
   await hangUp();
 });
 

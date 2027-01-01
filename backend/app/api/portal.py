@@ -9,7 +9,7 @@ from app.core.auth import AuthUser, current_user
 from app.core.errors import AppError
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import ResponseIn
-from app.schemas.portal import DecisionIn, FeedbackIn, QuestionIn
+from app.schemas.portal import AnswerIn, DecisionIn, EmailIn, FeedbackIn
 from app.services import portal
 from app.services.supabase import Supabase
 
@@ -40,6 +40,17 @@ async def view(request: Request):
     return await portal.portal_view(request)
 
 
+@router.get("/work-orders/{work_order_id}/request")
+async def waiting_request(work_order_id: UUID, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    await get_work_order(sb, work_order_id)
+    return await portal.request_for_owner(sb, user.id, work_order_id)
+
+
+@router.post("/portal/answer")
+async def answer(body: AnswerIn, request: Request):
+    return await portal.answer(request, body)
+
+
 @router.post("/portal/decisions")
 async def decide(body: DecisionIn, request: Request):
     return await portal.decide(request, body)
@@ -56,8 +67,13 @@ async def update_seen(update_id: UUID, request: Request):
 
 
 @router.post("/portal/updates/{update_id}/question")
-async def update_question(update_id: UUID, body: QuestionIn, request: Request):
-    return await portal.update_question(request, update_id, body.question)
+async def update_question(update_id: UUID, request: Request):
+    return await portal.update_question(request, update_id)
+
+
+@router.post("/portal/email")
+async def add_email(body: EmailIn, request: Request):
+    return await portal.add_email(request, body.email)
 
 
 @router.get("/portal/attachments/{attachment_id}/url")

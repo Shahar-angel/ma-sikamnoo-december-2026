@@ -403,8 +403,8 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
-test('profile diagnosis_enabled: default false (since 18.12), boolean, the owner can switch it', async () => {
-  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
+test('profile diagnosis_enabled: default true (since 1.1.2027), boolean, the owner can switch it', async () => {
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
   await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
   await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
   assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
@@ -457,7 +457,7 @@ const ins = async (table, obj) => {
   return (await pro(A, `insert into ${table} (${ks.join(',')}) values (${ks.map((_, i) => `$${i + 1}`).join(',')}) returning *`, ks.map(k => obj[k])))[0]
 }
 const J = JSON.stringify
-const SERVICE_FNS = ['anonymise_customer', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
+const SERVICE_FNS = ['anonymise_customer', 'answer_request', 'apply_preapproved_change', 'claim_calendar_jobs', 'claim_reminders', 'consume_calendar_state', 'create_calendar_state', 'disconnect_calendar',
   'finish_calendar_job', 'finish_reminder', 'get_calendar_connection', 'message_gate', 'message_housekeeping', 'message_key_check', 'reminder_calendar', 'response_pushed', 'save_calendar_connection', 'set_calendar_state', 'unsubscribe', 'usage_hit', 'voice_seconds'] // voice agent: voice_seconds (monthly voice cap); Grok batch 2: anonymise_customer, usage_hit; round 3: two reminder functions; round 4: eight calendar functions
 const CLIENT_FNS = ['accept_terms', 'search_customers'] // Grok batch 2: accept_terms (the caller's own acceptance); round 4b: SECURITY INVOKER, executable by authenticated only
 const line = (amount, kind = 'part', description = 'פריט') => ({ kind, description, amount })
@@ -1104,7 +1104,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change'), 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -2253,18 +2253,18 @@ test('owner notes: push_subscriptions are the owner\'s, https only, one per devi
   await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
 })
 
-test('owner notes: a new profile has diagnosis visits off, an explicit choice stays', async () => {
+test('tester round: a new profile has diagnosis visits on, an explicit choice stays', async () => {
   const C = '00000000-0000-4000-8000-00000000000c', D = '00000000-0000-4000-8000-00000000000d'
   await db.exec(`insert into auth.users values ('${C}','c@example.test', now()), ('${D}','d@example.test', now())`)
   await pro(C, `insert into profiles (id, full_name) values ($1,'ג')`, [C])
-  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
-  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
-  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
+  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', false)`, [D])
+  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, true)
+  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, false)
 })
 
 test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {
   const wo = await newWO('open')
-  const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
   const pushed = (owner, w) => svc('select response_pushed($1,$2) ok', [owner, w]).then(r => r[0].ok)
   assert.equal(await pushed(B, wo), false) // another owner's work order
   assert.equal(await pushed(A, wo), true)
@@ -2311,7 +2311,7 @@ const byDay = async (fn) => {
 const claimedSms = async (name) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,'0501112222','x') returning id`, [A, name]))[0].id
   const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
-  const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
   await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
   await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer' and kind = 'day_before'`, [a])
   const [r] = (await byDay(() => claim(100))).filter(x => x.audience === 'customer' && x.channel === 'sms')
@@ -2341,7 +2341,7 @@ test('review B3: a deferred message goes back for 07:00 tomorrow without using a
 
 test('review B4: the gate reads again what may have changed since the claim', async () => {
   const version = await claimedSms('ג3')
-  await move(version.a, await loc(`${Y + 1}-06-16 10:00`))
+  await move(version.a, await loc(`${Y}-06-16 10:00`))
   assert.equal(await gateOf(version.id, 'v'), 'stale')
   const cancelled = await claimedSms('ג4')
   await cancelAp(cancelled.a)
@@ -2376,7 +2376,7 @@ const calendarOf = id => svc('select * from reminder_calendar($1)', [id])
 const mailVisit = async (email) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'לקוח יומן','0501112222',$2,'x') returning id`, [A, email]))[0].id
   const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
-  const a = await mkAp(wo, { starts_at: await loc(`${Y + 1}-07-15 10:00`) })
+  const a = await mkAp(wo, { starts_at: await loc(`${Y}-07-15 10:00`) })
   return { c, wo, a: a.id }
 }
 const claimInvite = async (a) => {
@@ -2389,7 +2389,7 @@ test('appointment e-mail: one invite per confirmation, to the customer by e-mail
   assert.deepEqual(await invites(v.a), [])
   await respond(v.a, 'confirmed')
   assert.deepEqual((await invites(v.a)).map(r => [r.audience, r.channel, r.v, r.status]), [['customer', 'email', 2, 'pending']])
-  await move(v.a, plus(await loc(`${Y + 1}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
+  await move(v.a, plus(await loc(`${Y}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
   assert.equal((await apRow(v.a)).status, 'confirmed')
   assert.deepEqual((await invites(v.a)).map(r => r.status), ['cancelled'])
 })
@@ -2483,4 +2483,54 @@ test('voice agent: one notification choice, open items in ai_tasks (own rows, ve
   assert.deepEqual([rows[byId].result, rows[byId].status, rows[byPhone].result], [null, 'dismissed', null])
   assert.equal(rows[other].status, 'pending')
   assert.equal(rows[byJob].result, null)
+})
+
+// ---- tester round: one answer for everything that waits ----
+const answer = async (wo, decision, parts, snap) => (await svc('select answer_request($1,$2,$3,$4,$5::jsonb,$6::jsonb) ok',
+  [A, wo, randomUUID(), decision, J(snap ?? await shown(wo)), J(parts)]))[0].ok
+const partsOf = (...xs) => xs.map(([type, r]) => ({ type, id: r.id, version: r.version }))
+const mkVisit = async (wo, days = 3, kind = 'work') => (await pro(A, `insert into appointments (owner_id, work_order_id, kind, starts_at)
+  values ($1,$2,$3, date_trunc('minute', now()) + $4 * interval '1 day') returning *`, [A, wo, kind, days]))[0]
+const statusOf = async (table, id) => (await svc(`select status from ${table} where id=$1`, [id]))[0].status
+
+test('answer_request: everything that waits is approved together, with evidence per part', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo, 3, 'diagnosis')
+  const agr = await mkAgr(wo, { total_amount: '100.00', overrun_cap: '50.00' })
+  const ch = await mkCh(wo, { additional_amount: '10.00' })
+  assert.equal(await answer(wo, 'approved', partsOf(['appointment', visit], ['agreement', agr], ['change_request', ch])), true)
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id), await statusOf('change_requests', ch.id)],
+    ['confirmed', 'approved', 'approved'])
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 2)
+  assert.equal((await svc('select count(*)::int n from appointment_events where appointment_id=$1', [visit.id]))[0].n, 2)
+  assert.equal((await permOf(agr.id)).status, 'approved')
+})
+
+test('answer_request: declined declines all; a second answer, a part left out and a changed version record nothing', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo)
+  const agr = await mkAgr(wo, { total_amount: '100.00' })
+  const both = partsOf(['appointment', visit], ['agreement', agr])
+  await assert.rejects(answer(wo, 'approved', partsOf(['agreement', agr])), code('P0001')) // a partial answer
+  await assert.rejects(answer(wo, 'approved', partsOf(['appointment', { ...visit, version: 2 }], ['agreement', agr])), code('P0001'))
+  await assert.rejects(answer(wo, 'approved', both, { ...(await shown(wo)), agreed_total: '1.00' }), code('P0001'))
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id)], ['proposed', 'pending'])
+  assert.equal(await answer(wo, 'rejected', both), true)
+  assert.deepEqual([await statusOf('appointments', visit.id), await statusOf('work_agreements', agr.id)], ['declined', 'rejected'])
+  await assert.rejects(answer(wo, 'rejected', both), code('P0001'))
+  await assert.rejects(answer(wo, 'approved', []), code('P0001'))
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 1)
+})
+
+test('answer_request: a failure at a later part rolls back the earlier ones; only the backend role may call it', async () => {
+  const wo = await newWO('open')
+  const visit = await mkVisit(wo)
+  const agr = await mkAgr(wo, { total_amount: '100.00' })
+  const both = partsOf(['appointment', visit], ['agreement', agr])
+  await db.exec(`create function public.boom() returns trigger language plpgsql as $$ begin raise exception 'boom' using errcode = 'P0001'; end $$;
+    create trigger zz_boom before update on public.appointments for each row execute function public.boom()`)
+  try { await assert.rejects(answer(wo, 'approved', both), code('P0001')) } finally { await db.exec('drop trigger zz_boom on public.appointments; drop function public.boom()') }
+  assert.deepEqual([await statusOf('work_agreements', agr.id), await statusOf('appointments', visit.id)], ['pending', 'proposed'])
+  assert.equal((await svc('select count(*)::int n from approvals where work_order_id=$1', [wo]))[0].n, 0)
+  await denied(pro(A, 'select answer_request($1,$2,$3,$4,$5::jsonb,$6::jsonb)', [A, wo, randomUUID(), 'approved', '{}', '[]']), /permission denied/)
 })

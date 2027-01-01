@@ -86,12 +86,14 @@
 - `GET /settings/vat` ← `{vat_rate}`. אין נתיב כתיבה.
 - `GET /work-orders/{id}/updates`: עדכוני החריגה, צפייה ושאלה.
 - `GET /portal`: גם `overrun {maximum, used, remaining}` או `null`, ו-`updates[]`. `view_hash` מכסה כל שורה, מע"מ ותקרה.
-- `POST /portal/updates/{id}/seen` (חוזר בלי שינוי), `POST /portal/updates/{id}/question` `{question}`, פעם אחת (409 `already_asked`). אינם אישור.
+- `POST /portal/updates/{id}/seen` (חוזר בלי שינוי), אינו אישור. (`.../question` הוסר: 410.)
 
 ## פגישות (P4b סבב 2)
 
 - `POST /work-orders/{id}/appointments` `{kind: diagnosis|work, starts_at, duration_minutes=60, note?, net_amount?, add_vat?}`; עלות רק לאבחון. `GET` מחזיר רשימה.
-- `GET /appointments?from=&to=&include_cancelled=` ("הפגישות שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח.
+- `GET /appointments?from=&to=&include_cancelled=` (מסך "השבוע שלי"): `from` חובה עם אזור זמן, עד 92 יום, עם שם עבודה ולקוח, ו-`estimate` (`approved`/`pending`/`rejected`/`after_diagnosis`/`null`).
+- `GET /customers/board`: `{groups, items}`: לכל לקוח קבוצה, שורת מצב, צעד הבא (`action`) ומזהים. ההחלטה ב-`services/nextstep.py`.
+- `POST /portal/answer` `{decision: approve|decline, hash}`: תשובה אחת לכל מה שמחכה (אטומי, `answer_request`). `GET /work-orders/{id}/request`: מה מחכה. `POST /portal/email`. שאלה ומועד אחר מהלקוח: 410.
 - `POST /appointments/{id}/reschedule` `{version, starts_at}`, `/cancel` `{version}`. התשובה כוללת `needs_customer_approval`. שגיאות: 409 `stale_version`, `status_changed`, `invalid_state`, `no_change`; 422 `invalid_time`.
 - `GET /appointments/{id}/calendar.ics`, `GET /portal/appointments/{id}/calendar.ics`: UID קבוע, SEQUENCE לפי גרסה, תזכורות יום ו-3 שעות לפני, בלי סכומים.
 - `POST /work-orders/{id}/appointments`: 422 `diagnosis_disabled` כשביקורי אבחון כבויים בפרופיל (השרת אוכף, לא רק המסך). `GET /appointments`: `from`/`to` בשנים 2000 עד 2100 בלבד (422 אחרת).
@@ -176,7 +178,7 @@
 - `POST /ai/field-text`: `kind: email` מקבל אנגלית בלבד ("shahar at gmail dot com" ← `shahar@gmail.com`), וכל דבר אחר ← `value: ""` (השדה לא מתמלא). `kind: profile` (שם, שם עסק, טלפון) ו-`kind: person` (שם וטלפון) מחזירים `fields` עם החלקים שנאמרו בלבד. שתי הקבוצות נקראות בעזרת המודל (נספר במכסה היומית של ה-AI) ובכשל או במכסה גמורה בכללים; ללא שמירה. שאר ה-`kind` ללא מודל.
 - `POST /ai/transcribe-audio?lang=en`: תמלול באנגלית לשדה האימייל (ברירת מחדל `he`).
 - `kind: datetime` ב-`/ai/field-text` (ובפתיחה): התאריך מזוהה גם כ"ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים"; מספר היום בתאריך אינו נקרא יותר כשעה.
-- `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`, `other_time`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור, דחייה או מועד אחר) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
+- `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור או דחייה) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
 
 ## הסוכן הקולי (30.12.2026, ניסיוני)
 

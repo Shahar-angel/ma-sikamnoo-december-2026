@@ -336,6 +336,8 @@ class FakeSupabase:
             if not any(r["owner_id"] == sub and r["version"] == body["p_version"] for r in self.tables["terms_acceptances"]):
                 self.tables["terms_acceptances"].append({"owner_id": sub, "version": body["p_version"], "accepted_at": now()})
             return self.ok(200, True)
+        if role == "service" and fn == "answer_request":
+            return self.ok(200, self.answer_request(body))
         if role == "service" and fn == "usage_hit":
             self.usage[body["p_scope"]] = self.usage.get(body["p_scope"], 0) + 1
             return self.ok(200, self.usage[body["p_scope"]] <= body["p_limit"])
@@ -388,6 +390,54 @@ class FakeSupabase:
                                                 "change_request_id": c["id"], "created_at": now(), "seen_at": None, "question": None,
                                                 "question_at": None})
         return self.ok(200, True)
+
+    def answer_request(self, b):
+        """20270101090000_answer_request.sql: exactly what waits, all of it or nothing."""
+        wo = self.by_id("work_orders", b["p_work_order"])
+        cust = wo and self.by_id("customers", wo["customer_id"])
+        shown = b["p_snapshot"]
+        if not wo or wo["owner_id"] != b["p_owner"] or shown.get("work_order") != {k: wo[k] for k in ("title", "description", "address")} \
+                or shown.get("customer") != {k: cust[k] for k in ("full_name", "phone", "address")}:
+            raise Err(400, "P0001")
+        job = lambda t: [r for r in self.tables[t] if r["work_order_id"] == wo["id"]]
+        pending = lambda t: [r for r in job(t) if r["status"] == "pending"]
+        visits = [a for a in job("appointments") if a["status"] == "proposed"] if wo["status"] in OPEN_WO else []
+        if any(_dt(a["starts_at"]) <= datetime.now(timezone.utc) for a in visits):
+            raise Err(400, "P0001")
+        waiting = {("appointment", a["id"], a["version"]) for a in visits}
+        waiting |= {("agreement", a["id"], a["version"]) for a in sorted(pending("work_agreements"), key=lambda r: r["version"])[-1:]}
+        waiting |= {("permission", p["id"], p["version"]) for p in pending("permissions")
+                    if not p["valid_until"] or _dt(p["valid_until"]) >= datetime.now(timezone.utc)}
+        waiting |= {("change_request", c["id"], c["version"]) for c in pending("change_requests")}
+        if not waiting or waiting != {(p["type"], p["id"], p["version"]) for p in b["p_parts"]}:
+            raise Err(400, "P0001")
+        before = {t: [dict(r) for r in rows] for t, rows in self.tables.items()}
+        order = ["agreement", "permission", "change_request", "appointment"]
+        events, stamp = len(self.tables["work_events"]), now()  # one transaction: its events carry one time
+        try:
+            for i, p in enumerate(sorted(b["p_parts"], key=lambda p: (order.index(p["type"]), p["id"]))):
+                agr = next((a for a in job("work_agreements") if a["status"] == "approved"), None)
+                agreed = (agr["total_amount"] if agr else Decimal(0)) + sum(
+                    (c["additional_amount"] for c in job("change_requests") if c["status"] in ("approved", "pre_approved")), Decimal(0))
+                agreed = str(agreed.quantize(CENT))
+                if i == 0 and shown.get("agreed_total") != agreed:
+                    raise Err(400, "P0001")
+                if p["type"] == "appointment":
+                    rows = [a for a in visits if a["id"] == p["id"]]
+                    self.patch("appointments", "service", rows, {"status": "confirmed" if b["p_decision"] == "approved" else "declined",
+                                                                 "responded_by": b["p_token"], "response_note": None, "requested_starts_at": None})
+                else:
+                    col = {"agreement": "agreement_id", "permission": "permission_id", "change_request": "change_request_id"}[p["type"]]
+                    self.post("approvals", "service", None, {"owner_id": b["p_owner"], "work_order_id": wo["id"], col: p["id"], "approval_type": p["type"],
+                              "decision": b["p_decision"], "customer_identity_reference": b["p_token"], "request_version": p["version"],
+                              "snapshot": {**shown, "agreed_total": agreed}})
+        except Err:
+            for t, rows in before.items():
+                self.tables[t][:] = rows
+            raise
+        for e in self.tables["work_events"][events:]:
+            e["created_at"] = stamp
+        return True
 
     # ---- rest ----
     def by_id(self, table, id):
@@ -477,7 +527,7 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": True, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
         if row["vat_mode"] not in ("add", "exempt"):
             raise Err(400, "23514")
 

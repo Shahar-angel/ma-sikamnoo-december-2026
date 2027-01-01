@@ -7,6 +7,9 @@ import { announce, clearAnnounce, el, openSheet, put } from "./dom.js";
 import { cardNode, messageBox } from "./agentcard.js";
 
 const SILENCE_MS = 30000, CONNECT_MS = 15000, WARN_S = 60;
+// The transcript may trail the request to understand it, and no event says it is complete: a turn waits until it was quiet for QUIET_MS (at most
+// QUIET_CAP_MS). Words that still arrive within LATE_MS of sending, with no new request after them, get one more turn.
+const QUIET_MS = 400, QUIET_CAP_MS = 1500, LATE_MS = 4000, FOLLOW_MS = 1500;
 const NOTICED = "ms.agentNotice", MSG = "ms.agentMsg";
 const AUDIO = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
 const DENIED = "אין הרשאה למיקרופון. לחצו על סמל המנעול ליד כתובת האתר ואפשרו מיקרופון, או הקליטו והקלידו.";
@@ -167,7 +170,11 @@ function go(url, reload = false) {
 }
 
 // ---- understanding ----
-async function turn(c, delegation, start = false) {
+const userText = () => turns.filter((t) => t.who === "user").map((t) => t.text).join("\n");
+const onScreen = () => (lastCard && doc()?.querySelector(".agent-card") ? { id: lastCard.id, rev: lastCard.rev } : null);
+
+async function turn(c, delegation, start = false, follow = false) {
+  if (!start) c.sent = follow ? null : { at: performance.now(), text: userText(), delegation }; // one more turn at most
   const words = turns.findLast((t) => t.who === "user"); // an approval in these words is for the card that was there when they began
   const body = { request_id: crypto.randomUUID(), transcript: turns.filter((t) => t.text.trim()).slice(-24).map((t) => ({ who: t.who, text: t.text.slice(-1500) })),
     ...context(), cards: words?.card && !words.used ? [words.card] : [], start };
@@ -185,6 +192,7 @@ async function turn(c, delegation, start = false) {
 }
 
 function apply(c, out, delegation) {
+  const was = onScreen();
   problem.hidden = true;
   showSaid(out.say);
   items = out.items || items;
@@ -199,20 +207,36 @@ function apply(c, out, delegation) {
   } else if (out.navigate) go(out.navigate, !!out.done);
   else if (out.done) go(here(), true);
   if (out.after) doc()?.querySelector("main")?.prepend(messageBox(out.after));
+  // words that arrive late were said before the agent's answer: an approval in them is for the card that was there then, never the new one
+  const now = onScreen();
+  if (out.done || out.cards.length) c.reply = was?.id === now?.id && was?.rev === now?.rev ? null : { card: was, from: null };
 }
 
 function trouble(message) { problem.textContent = message; problem.hidden = false; say(message); }
 
+async function quietWords(c) {
+  const from = performance.now();
+  while (performance.now() - Math.max(from, c.heardAt || 0) < QUIET_MS && performance.now() - from < QUIET_CAP_MS) await new Promise((r) => setTimeout(r, 50));
+}
+
+function followUp(c) {
+  const sent = c.sent;
+  if (call !== c || !sent || userText() === sent.text) return;
+  c.sent = null;
+  delegate(c, sent.delegation, true);
+}
+
 // one turn at a time; words that arrive meanwhile are answered after it, with everything said by then
-function delegate(c, delegation) {
-  waiting = { c, delegation };
+function delegate(c, delegation, follow = false) {
+  clearTimeout(c.late);
+  waiting = { c, delegation, follow };
   if (busy) return;
   busy = (async () => {
     while (waiting) {
       const w = waiting; waiting = null;
       if (call === w.c && !w.c.muted) show("thinking");
-      await new Promise((r) => setTimeout(r, 500)); // the last words of the transcript may still be on the way
-      await turn(w.c, w.delegation);
+      await quietWords(w.c);
+      await turn(w.c, w.delegation, false, w.follow);
       if (call === w.c && !waiting && !w.c.muted) show("listening");
     }
     busy = null;
@@ -224,15 +248,22 @@ function tell(c, content, delegation) {
 }
 
 // ---- the transcript (text only, never HTML) ----
-function heard(who, ev) {
+function heard(c, who, ev) {
   const delta = String(ev.delta ?? ""), at = Number(ev.start_ms) || 0;
   let b = turns.at(-1);
   if (!b || b.who !== who || at - b.end > 1500) {
-    b = { who, text: "", end: at, card: who === "user" && lastCard && doc()?.querySelector(".agent-card") ? { id: lastCard.id, rev: lastCard.rev } : null };
+    const before = c.reply && (c.reply.from === null || at < c.reply.from);
+    b = { who, text: "", end: at, card: who !== "user" ? null : before ? c.reply.card : onScreen() };
     turns.push(b);
   }
   b.text += delta; b.end = Number(ev.end_ms) || at;
-  if (who === "agent") showSaid(b.text);
+  if (who === "agent") {
+    if (c.reply && c.reply.from === null) c.reply.from = at;
+    showSaid(b.text);
+  } else {
+    c.heardAt = performance.now();
+    if (c.sent && c.heardAt - c.sent.at < LATE_MS) { clearTimeout(c.late); c.late = setTimeout(() => followUp(c), FOLLOW_MS); }
+  }
   drawLog();
 }
 function drawLog() {
@@ -261,9 +292,9 @@ function onEvent(c, data) {
     c.limit = setTimeout(() => finish("limit"), c.max * 1000);
     turn(c, null, true); // the greeting is the application's
   } else if (ev.type === "session.input_transcript.delta") {
-    heard("user", ev); quiet(c); if (!c.muted) show(busy ? "thinking" : "listening");
+    heard(c, "user", ev); quiet(c); if (!c.muted) show(busy ? "thinking" : "listening");
   } else if (ev.type === "session.output_transcript.delta") {
-    heard("agent", ev); quiet(c); if (!c.muted) show("speaking");
+    heard(c, "agent", ev); quiet(c); if (!c.muted) show("speaking");
     clearTimeout(c.speaking);
     c.speaking = setTimeout(() => { if (call === c && !c.muted) show(busy ? "thinking" : "listening"); }, 1500);
   } else if (ev.type === "session.delegation.created" && ev.delegation?.id) {
@@ -330,7 +361,7 @@ function finish(why) {
   const c = call;
   if (!c || c.over) return;
   c.over = true; call = null;
-  for (const t of ["connect", "silence", "warn", "limit", "speaking", "drop"]) clearTimeout(c[t]);
+  for (const t of ["connect", "silence", "warn", "limit", "speaking", "drop", "late"]) clearTimeout(c[t]);
   release(c); // the microphone first: whatever else fails, it is off
   try { if (c.dc?.readyState === "open") c.dc.send(JSON.stringify({ type: "session.close" })); c.dc?.close(); c.pc?.close(); } catch { /* already closed */ }
   audio.srcObject = null;

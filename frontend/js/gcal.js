@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { announce, el } from "./dom.js";
 
-export const EXPIRED = "החיבור ליומן Google פג או בוטל. הפגישות נשמרות כאן כרגיל, ואחרי חיבור מחדש הן ייכתבו ביומן.";
+export const EXPIRED = "החיבור ליומן Google פג או בוטל. הביקורים נשמרים כאן כרגיל, ואחרי חיבור מחדש הם ייכתבו ביומן.";
 
 export function connectButton(label = "חיבור ליומן Google", id) {
   const b = el("button", { type: "button", class: "btn secondary block", id }, label);

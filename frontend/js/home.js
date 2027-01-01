@@ -4,6 +4,8 @@ import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
 import { agentOn, framed, homeItems, talkToAgent } from "./agentbar.js";
 import { notifyState } from "./notify.js";
+import { firstIntro } from "./intro.js";
+import { customerCard } from "./board.js";
 import { reconnectBox } from "./gcal.js";
 import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
 
@@ -33,10 +35,21 @@ async function load() {
   const news = newsBox(p.notifications === true);
   const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
   const open = el("div", { id: "open-items" }); // "עוד לא סיימנו": the agent's open subjects, only when there are any
-  $("#content").replaceChildren(slot, cal, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  const mine = el("div", { class: "card mine-card", role: "group", "aria-labelledby": "mine-h", hidden: true }); // "מחכה לכם": the board's first group, most urgent first
+  $("#content").replaceChildren(slot, cal, mine, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  let waits = 0;
+  api("/customers/board").then((b) => {
+    if (!framed) firstIntro(b.items.length); // the first time, with nothing here yet
+    const list = b.items.filter((i) => i.group === "mine");
+    waits = list.length;
+    if (!waits) return;
+    mine.append(el("h2", { id: "mine-h" }, `מחכה לכם (${waits})`), el("ul", { class: "list", "aria-label": "מחכה לכם" }, ...list.slice(0, 3).map(customerCard)),
+      ...(waits > 3 ? [el("a", { class: "btn secondary block", id: "mine-all", href: "/pages/customers.html?tab=mine" }, "לכל מה שמחכה")] : []));
+    mine.hidden = todayCard.hidden;
+  }).catch(() => {});
   let broken = false;
   api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
-  const away = (h) => { todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
+  const away = (h) => { mine.hidden = h || !waits; todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
   // in the agent's frame the home button presses the host's
   const agent = framed && window.MS_CONFIG.live ? () => window.top.document.querySelector("#agent-start")?.click() : agentOn() ? talkToAgent : null;
   mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away, agent });

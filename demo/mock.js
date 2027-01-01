@@ -68,8 +68,8 @@
     const ua = ag(ju, items(["דוד חשמלי 50 ליטר", 850], ["עבודה", 330]), true, "approved", now - 5 * DAY); appt(ju, "work", at(0, 9, 0), "confirmed");
     ev(ju, "approval", `הלקוח אישר: הצעת מחיר (סכום ₪${Number(ua.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", "agreement v1", "customer", now - 5 * 36e5, null);
     const jn = wo(noa, "בדיקת לחץ מים נמוך", "open", now - 3 * DAY); opened(jn, "לחץ המים במקלחת חלש, צריך לבדוק.", now - 3 * DAY);
-    const na = appt(jn, "diagnosis", at(0, 15, 0), "change_requested", { net_amount: "150.00", add_vat: true, vat_rate: "18.00", fee_total: "177.00", requested_starts_at: iso(at(1, 11, 0)), last_actor: "customer", version: 2 });
-    ev(jn, "appointment", `הלקוח ביקש מועד אחר: ${local(at(1, 11, 0))}`, "original", `appointment ${na.id} v2`, "customer", now - 2 * 36e5, null);
+    const na = appt(jn, "diagnosis", at(0, 15, 0), "declined", { net_amount: "150.00", add_vat: true, vat_rate: "18.00", fee_total: "177.00", last_actor: "customer" });
+    ev(jn, "appointment", "הלקוח לא אישר את המועד", "original", `appointment ${na.id} v2`, "customer", now - 2 * 36e5, null);
     const jm = wo(moshe, "החלפת סיפון מתחת לכיור", "in_progress", now - 4 * DAY); opened(jm, "נזילה מהסיפון, מחליפים סיפון וצינור.", now - 4 * DAY);
     ag(jm, items(["סיפון וצינור", 140], ["עבודה", 280]), false, "approved", now - 3 * DAY); appt(jm, "work", at(0, 16, 30), "confirmed");
 
@@ -180,6 +180,28 @@
   R("GET", "/calendar/google", () => ok({ configured: false, connected: false, status: null, connected_at: null, last_error: null }));
 
   // customers
+  // the customers board: a small version of services/nextstep.py, enough for the seeded story
+  R("GET", "/customers/board", () => {
+    const LABEL = { visit: "קביעת מועד", estimate: "שליחת הצעת מחיר", resend: "שליחה שוב", fix: "תיקון ושליחה שוב", start: "התחלת העבודה", finish: "סיום העבודה", new_job: "עבודה חדשה" };
+    const when = (a) => { const d = new Date(a.starts_at), n = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY); return `${n === 0 ? "היום" : n === 1 ? "מחר" : `ב-${d.getDate()}.${d.getMonth() + 1}`} ב-${d.toTimeString().slice(0, 5)}`; };
+    const items = db.customers.map((c) => {
+      const w = db.wos.filter((x) => x.customer_id === c.id && x.status !== "closed").sort((a, b) => ts(b.created_at) - ts(a.created_at))[0];
+      const out = (group, tone, line, key, more = {}) => ({ id: c.id, full_name: c.full_name, phone: c.phone, address: c.address, title: w ? w.title : null, group, tone, line, action: { key, label: LABEL[key] }, ids: { customer_id: c.id, ...(w ? { work_order_id: w.id } : {}), ...more } });
+      if (!w) return out("done", "hold", "אין עבודה פתוחה", "new_job");
+      if (w.status === "completed") return out("done", "ok", "העבודה הסתיימה", "new_job");
+      const appts = db.appts.filter((a) => a.work_order_id === w.id && a.status !== "cancelled").sort((a, b) => ts(a.starts_at) - ts(b.starts_at));
+      const ag = db.ags.filter((a) => a.work_order_id === w.id).sort((a, b) => ts(b.created_at) - ts(a.created_at))[0];
+      const no = appts.find((a) => a.status === "declined"), ask = appts.find((a) => a.status === "proposed"), sure = appts.find((a) => a.status === "confirmed");
+      if (w.status !== "in_progress" && (no || ag?.status === "rejected")) return out("mine", "act", "לא אישר/ה", "fix", no ? { appointment_id: no.id } : { record_id: ag.id });
+      if (ag?.status === "pending") return out("customer", "hold", "ההצעה נשלחה, אין תשובה", "resend", { record_id: ag.id });
+      if (ask) return out("customer", "hold", "המועד נשלח, אין תשובה", "resend", { appointment_id: ask.id });
+      if (w.status === "in_progress") return out("work", "ok", "העבודה בביצוע", "finish");
+      if (sure) return out("work", "ok", `ביקור ${when(sure)}`, sure.kind === "diagnosis" ? "estimate" : "start", { appointment_id: sure.id });
+      if (ag?.status === "approved") return out("mine", "act", "ההצעה אושרה, אין מועד לעבודה", "visit");
+      return out("mine", "act", "אין מועד לאבחון", "visit");
+    });
+    return ok({ groups: [{ key: "mine", label: "מחכה לכם" }, { key: "customer", label: "מחכה ללקוח" }, { key: "work", label: "בעבודה" }, { key: "done", label: "הסתיים" }], items });
+  });
   R("GET", "/customers", (_m, _b, q) => {
     const term = q.get("q");
     if (term !== null) {
@@ -295,7 +317,9 @@
     const lo = ts(q.get("from")), hi = q.get("to") ? ts(q.get("to")) : lo + 31 * DAY;
     if (isNaN(lo) || isNaN(hi) || hi <= lo) return E(422, "invalid_range", "טווח התאריכים אינו תקין (עם אזור זמן, עד 92 יום)");
     const rows = db.appts.filter((a) => a.status !== "cancelled" && ts(a.starts_at) >= lo && ts(a.starts_at) < hi).sort((a, b) => ts(a.starts_at) - ts(b.starts_at)).map((a) => {
-      const w = wo(a.work_order_id), c = cust(w.customer_id); return { ...apptOut(a), work_order_title: w.title, customer_id: c.id, customer_name: c.full_name, customer_phone: c.phone };
+      const w = wo(a.work_order_id), c = cust(w.customer_id), ag = db.ags.filter((g) => g.work_order_id === w.id).sort((x, y) => ts(y.created_at) - ts(x.created_at))[0];
+      const estimate = ["approved", "pending", "rejected"].includes(ag?.status) ? ag.status : a.kind === "diagnosis" ? "after_diagnosis" : null;
+      return { ...apptOut(a), estimate, work_order_title: w.title, customer_id: c.id, customer_name: c.full_name, customer_phone: c.phone };
     });
     return ok(slice(rows, q));
   });
@@ -311,7 +335,7 @@
   R("POST", `/appointments/${ID}/cancel`, (m, b) => { const a = db.appts.find((x) => x.id === m[1]); if (!a) return NOT_FOUND; if (b.version !== a.version) return E(409, "stale_version", "הפגישה עודכנה. רעננו ונסו שוב"); a.status = "cancelled"; a.version++; return ok(apptOut(a)); });
 
   // news: what customers decided (customer-authored events), since the professional last marked it seen
-  const NEEDS = /^(הלקוח דחה|הלקוח ביקש מועד אחר)/;
+  const NEEDS = /^(הלקוח דחה|הלקוח לא אישר)/;
   R("GET", "/customer-news", () => {
     const seen = db.profile.news_seen_at ? ts(db.profile.news_seen_at) : 0, opened = db.newsSeen || (db.newsSeen = []);
     const items = db.events.filter((e) => e.created_by === null && ["approval", "appointment", "customer_communication"].includes(e.event_type) && ["original", "customer_approved"].includes(e.source_type)).sort((a, b) => ts(b.created_at) - ts(a.created_at))
@@ -319,7 +343,7 @@
         const a = m && db.appts.find((x) => x.id === m[1]), done = needs && (!!w.completed_at || w.status === "closed" || (!!m && (!a || a.version > +m[2])));
         return { id: e.id, created_at: e.created_at, text: e.description, work_order_id: w.id, customer_id: c.id, customer_name: c.full_name, kind: e.source_reference === "feedback" ? "feedback" : "answer", needs_action: needs && !done, handled: !!done,
           keep: (ts(e.created_at) > seen && !opened.includes(e.id)) || (needs && !done) }; })
-      .filter((i) => i.keep).slice(0, 20).map(({ keep, ...i }) => i);
+      .filter((i) => i.keep).filter((i, n, all) => i.kind === "feedback" || all.findIndex((j) => j.work_order_id === i.work_order_id && j.created_at === i.created_at) === n).slice(0, 20).map(({ keep, ...i }) => i);
     return ok({ items });
   });
   R("POST", "/customer-news/seen", (_m, b) => { const up = Math.min(ts(b.up_to), Date.now()); if (isNaN(up)) return body422; db.profile.news_seen_at = isoMs(up); return ok({ seen_at: db.profile.news_seen_at }); });
@@ -362,11 +386,26 @@
     if (!t || t.exp < Date.now() || !wo(t.wo)) return null;
     const w = wo(t.wo); return { t, w, c: cust(w.customer_id) };
   }
+  // the one request: everything that waits on the job (the demo has visits and estimates only)
+  function waiting(w) {
+    const open = w.status !== "completed" && w.status !== "closed";
+    const visits = open ? db.appts.filter((a) => a.work_order_id === w.id && a.status === "proposed").sort((a, b) => ts(a.starts_at) - ts(b.starts_at)) : [];
+    const ags = db.ags.filter((a) => a.work_order_id === w.id && a.status === "pending").sort((a, b) => a.version - b.version).slice(-1);
+    const parts = [...visits.map((a) => ({ type: "appointment", id: a.id, version: a.version })), ...ags.map((a) => ({ type: "agreement", id: a.id, version: a.version }))];
+    return parts.length ? { visits, ags, parts, hash: hash([visits.map(apptView), ags.map(view)]), expired: visits.some((a) => ts(a.starts_at) <= Date.now()),
+      estimate_after_diagnosis: visits.some((a) => a.kind === "diagnosis") && !db.ags.some((a) => a.work_order_id === w.id && ["pending", "approved"].includes(a.status)) } : null;
+  }
+  R("GET", `/work-orders/${ID}/request`, (m) => {
+    const w = wo(m[1]); if (!w) return NOT_FOUND;
+    const r = waiting(w);
+    return ok({ parts: r ? [...r.visits.map((a) => ({ type: "appointment", ...apptOut(a), fee: a.fee_total ? { net_amount: a.net_amount, vat_rate: a.vat_rate, total: a.fee_total } : null })), ...r.ags.map((a) => ({ type: "agreement", ...agOut(a) }))] : [],
+      expired: !!r && r.expired, estimate_after_diagnosis: !!r && r.estimate_after_diagnosis, agreed_total: bill(w.id).total });
+  });
   R("GET", "/portal", (_m, _b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
     const { w, c, t } = x, p = db.profile, open = w.status !== "completed" && w.status !== "closed", fb = db.events.find((e) => e.work_order_id === w.id && e.source_reference === "feedback");
     const appts = db.appts.filter((a) => a.work_order_id === w.id).sort((a, b) => ts(a.starts_at) - ts(b.starts_at)).map((a) => {
-      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "other_time", "decline"] })[a.status] || [] : []; // one answer per version: an answered visit is information only
+      const actions = open && ts(a.starts_at) > Date.now() ? ({ proposed: ["confirm", "decline"] })[a.status] || [] : []; // one answer per version: an answered visit is information only
       return { id: a.id, kind: a.kind, starts_at: a.starts_at, duration_minutes: a.duration_minutes, location: a.location, note: a.note, fee: a.fee_total ? { net_amount: a.net_amount, vat_rate: a.vat_rate, total: a.fee_total } : null, version: a.version, status: a.status,
         requested_starts_at: a.requested_starts_at, response_note: a.response_note, awaiting_response: actions.length > 0, actions, ...(actions.length ? { view_hash: apptView(a) } : {}) };
     });
@@ -374,30 +413,28 @@
       return { id: o.id, terms: o.terms, total_amount: o.total_amount, currency: o.currency, version: o.version, items: o.items, net_amount: o.net_amount, add_vat: o.add_vat, subtotal: o.subtotal, vat_rate: o.vat_rate, vat_amount: o.vat_amount, is_estimate: o.is_estimate,
         has_unknown: o.has_unknown, overrun_cap: o.overrun_cap, status: o.status, revised, awaiting_decision: pending, ...(pending ? { view_hash: view(a) } : {}) }; });
     const events = db.events.filter((e) => e.work_order_id === w.id && e.visibility === "customer").sort((a, b) => ts(a.created_at) - ts(b.created_at)).map((e) => ({ event_type: e.event_type, description: e.description, created_at: e.created_at, author: e.created_by ? "professional" : "system" }));
-    return ok({ work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, has_email: !!c.email, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
+    const r = waiting(w);
+    return ok({ request: r && { parts: r.parts, hash: r.hash, expired: r.expired, estimate_after_diagnosis: r.estimate_after_diagnosis }, work_order: { title: w.title, address: w.address, in_progress: w.status === "in_progress" }, customer: { full_name: c.full_name, address: c.address }, has_email: !!c.email, agreed_total: bill(w.id).total, expires_at: isoMs(t.exp),
       professional: { business_name: p.business_name, full_name: p.full_name, phone: p.phone, website: p.website ?? null, a11y_contact_name: p.a11y_contact_name, a11y_contact_phone: p.a11y_contact_phone, a11y_contact_email: p.a11y_contact_email },
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
   });
-  R("POST", "/portal/decisions", (_m, b, _q, h) => {
+  R("POST", "/portal/answer", (_m, b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
-    if (b?.type !== "agreement") return UNAVAILABLE;
-    const a = db.ags.find((y) => y.id === b.id && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
-    if (a.status !== "pending" || a.version !== b.version || view(a) !== b.view_hash) return E(409, "stale_version", "הבקשה עודכנה");
-    const yes = b.decision === "approved"; a.status = yes ? "approved" : "rejected";
-    addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null);
-    return ok({ type: "agreement", id: a.id, decision: b.decision, recorded: true });
-  });
-  R("POST", `/portal/appointments/${ID}/response`, (m, b, _q, h) => {
-    const x = portalCtx(h); if (!x) return NOT_FOUND;
-    const a = db.appts.find((y) => y.id === m[1] && y.work_order_id === x.w.id); if (!a) return NOT_FOUND;
-    if (a.status !== "proposed" || a.version !== b.version || apptView(a) !== b.view_hash) return E(409, "status_changed", "הפגישה השתנתה. רעננו את הדף");
-    const kind = a.kind === "diagnosis" ? "ביקור האבחון" : "הביקור לעבודה";
-    if (b.response === "confirm") { if (b.email) cust(x.w.customer_id).email ||= b.email; a.status = "confirmed"; a.confirmed_starts_at = a.starts_at; addEvent(x.w.id, "appointment", `הלקוח אישר: ${kind} ב-${local(ts(a.starts_at))}`, "customer_approved", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else if (b.response === "decline") { a.status = "declined"; addEvent(x.w.id, "appointment", `הלקוח דחה: ${kind} ב-${local(ts(a.starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else if (b.response === "other_time" && b.requested_starts_at) { a.status = "change_requested"; a.requested_starts_at = iso(ts(b.requested_starts_at)); addEvent(x.w.id, "appointment", `הלקוח ביקש מועד אחר: ${local(ts(a.requested_starts_at))}`, "original", `appointment ${a.id} v${a.version + 1}`, "customer", null); }
-    else return body422;
-    a.version++; a.last_actor = "customer"; return ok({ id: a.id, status: a.status, version: a.version, recorded: true });
+    const r = waiting(x.w);
+    if (!r || r.hash !== b?.hash || r.expired || !["approved", "rejected"].includes(b.decision)) return E(409, "view_changed", "התוכן השתנה. רעננו את הדף");
+    const yes = b.decision === "approved", stamp = isoMs(Date.now()); // one answer: its events carry one time
+    for (const a of r.ags) {
+      a.status = yes ? "approved" : "rejected";
+      addEvent(x.w.id, "approval", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${a.terms} (סכום ₪${Number(a.total_amount).toLocaleString("he-IL",{minimumFractionDigits:2})})`, "customer_approved", `agreement v${a.version}`, "customer", null).created_at = stamp;
+    }
+    for (const a of r.visits) {
+      const kind = a.kind === "diagnosis" ? "ביקור האבחון" : "הביקור לעבודה";
+      a.status = yes ? "confirmed" : "declined"; if (yes) a.confirmed_starts_at = a.starts_at;
+      addEvent(x.w.id, "appointment", `${yes ? "הלקוח אישר" : "הלקוח דחה"}: ${kind} ב-${local(ts(a.starts_at))}`, yes ? "customer_approved" : "original", `appointment ${a.id} v${a.version + 1}`, "customer", null).created_at = stamp;
+      a.version++; a.last_actor = "customer";
+    }
+    return ok({ decision: b.decision, recorded: true });
   });
   R("POST", "/portal/feedback", (_m, b, _q, h) => {
     const x = portalCtx(h); if (!x) return NOT_FOUND;
@@ -420,7 +457,7 @@
   const sendCard = () => card("sim-send", 1, "send_estimate", `שליחת ההצעה – ${GIL}`, [line("לקוח", GIL), line("סכום", "₪236")], "שליחה ללקוח", true, PAGE(`customer.html?id=${gil().c.id}`));
   const SIM = [
     { line: "לקוח חדש, גיל בן דוד, 050-000-3333, הרצל 3 בחיפה, נזילה במקלחת", answer: () => ({ say: "פתיחת עבודה לגיל בן דוד, נזילה במקלחת. הפרטים על המסך. נכון?", cards: [openCard()] }) },
-    { line: "רגע, קודם: מה הביקורים שלי היום?", answer: () => ({ say: "יש שלושה ביקורים היום, הם על המסך. העבודה של גיל עוד מחכה לאישור.", navigate: PAGE("appointments.html") }) },
+    { line: "רגע, קודם: מה הביקורים שלי היום?", answer: () => ({ say: "הביקורים שאושרו נמצאים על המסך, לפי ימים. העבודה של גיל עוד מחכה לאישור.", navigate: PAGE("appointments.html") }) },
     { line: "נכון", answer: () => {
       const now = Date.now();
       const c = { id: uid(), created_at: iso(now), updated_at: iso(now), full_name: GIL, phone: "050-000-3333", email: null, address: "הרצל 3, חיפה" };

@@ -43,7 +43,7 @@ jobs:
         with: { node-version: 22 }
       - name: frontend unit tests
         working-directory: frontend/tests
-        run: node route.test.mjs && node stage.test.mjs && node messages.test.mjs && node labels.test.mjs
+        run: node route.test.mjs && node week.test.mjs && node stage.test.mjs && node messages.test.mjs && node labels.test.mjs
       - name: hook tests
         run: |
           git config --global user.name ci && git config --global user.email ci@example.test

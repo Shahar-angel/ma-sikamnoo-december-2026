@@ -81,7 +81,7 @@ function step1() {
   const mail = el("input", { id: "c-mail", name: "email", type: "email", dir: "ltr", maxlength: 254, autocomplete: "off", value: w0.mail ?? "" });
   const addr = el("input", { id: "c-addr", name: "addr", type: "text", maxlength: 300, autocomplete: "off", value: w0.addr ?? (p.address || "") });
   const field = (input, label) => el("div", { class: "field" }, el("label", { for: input.id }, label), input, el("span", { class: "error", id: input.id + "-err" }));
-  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הפגישות ליומן)")] : []));
+  const fresh = el("div", { id: "new-fields", hidden: true }, field(name, "שם הלקוח"), field(phone, "טלפון"), field(addr, "כתובת"), ...(window.MS_CONFIG.customerEmail ? [field(mail, "אימייל (לא חובה, לשליחת הביקורים ליומן)")] : []));
   const search = el("input", { id: "c-search", type: "search", maxlength: 60, autocomplete: "off", "aria-describedby": "c-search-hint" });
   const found = el("div", { id: "found" });
   const finder = el("div", { class: "field" }, el("label", { for: "c-search" }, "לקוח אחר שכבר קיים"), el("span", { class: "hint", id: "c-search-hint" }, "שם, טלפון או כתובת"), search,
@@ -200,7 +200,7 @@ function step2(who) {
       if (sendOut && (made.appt || withEst) && !made.link) {
         try {
           if (withEst && made.estRow && !made.submitted) { await post(`/agreements/${made.est}/submit`, { version: made.estRow.version }); made.submitted = true; } // the customer sees the estimate with the visit
-          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, items: made.submitted ? p.items : [], total: made.submitted ? made.estRow.total_amount : null }) });
+          made.link = await sendWa({ woId: made.wo, phone: who.phone || phone, name: who.fresh?.full_name || who.label, body: msgOpened({ title: p.title || "עבודה חדשה", address: p.address || who.fresh?.address, visit: made.appt, estimate: made.submitted ? made.estRow : null }) });
         } catch (e) { made.waError = e.message; }
       }
       done(made);

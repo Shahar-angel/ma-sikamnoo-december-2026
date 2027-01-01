@@ -92,7 +92,7 @@ class Push:
 
 # the short Hebrew line for each customer action; the customer's first name is the only personal detail
 TEXT = {"approved": "אישר/ה את ההצעה", "rejected": "דחה/תה את ההצעה", "confirm": "אישר/ה את הביקור", "decline": "דחה/תה את הביקור",
-        "other_time": "ביקש/ה מועד אחר", "question": "שאל/ה שאלה", "feedback": "השאיר/ה משוב"}
+        "feedback": "השאיר/ה משוב"}
 
 
 async def wanted(sb, owner_id) -> bool:
@@ -126,7 +126,7 @@ async def notify_owner(state, owner_id: UUID, work_order_id: UUID, kind: str) ->
             delivered = delivered or 200 <= status < 300
             if status in (404, 410):
                 await sv.update("push_subscriptions", {"id": eq(UUID(str(s["id"])))}, {"disabled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-        if delivered and kind in ("confirm", "decline", "other_time"):  # an appointment answer: its queued e-mail is not needed
+        if delivered and kind in ("confirm", "decline"):  # an appointment answer: its queued e-mail is not needed
             # shortcut: a sender run in the second between the answer and this call still e-mails too; delay 'response' rows if that shows up
             await sv.rpc("response_pushed", {"p_owner_id": str(owner_id), "p_work_order_id": str(work_order_id)})
     except Exception as e:

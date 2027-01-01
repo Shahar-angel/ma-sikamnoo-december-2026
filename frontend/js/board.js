@@ -1,0 +1,31 @@
+// One customer as a card: who, what job, one status line, and two thumb buttons (the next step, WhatsApp) with the agent's microphone.
+// The status and the next step are the server's (GET /customers/board, services/nextstep.py): the customers screen and home only draw them.
+import { el } from "./dom.js";
+import { press } from "./jobactions.js";
+import { msgAgain } from "./messages.js";
+import { agentMic, newWindow, q, stateTag } from "./ui.js";
+import { sendWa, waLinkNode, waUrl } from "./visit.js";
+
+function step(i, id) {
+  const { customer_id: cid, work_order_id: wo } = i.ids;
+  const attrs = { class: "btn primary bc-next", id, "aria-label": `${i.action.label}: ${i.full_name}` };
+  if (i.action.key === "new_job") return el("a", { ...attrs, href: `/pages/open.html?${q({ customer: cid })}` }, i.action.label);
+  // sending again happens right here; every other step opens its screen on the customer's page (customer.js presses the button there)
+  if (i.action.key !== "resend") return el("a", { ...attrs, href: `/pages/customer.html?${q({ id: cid, do: i.action.key })}` }, i.action.label);
+  const b = el("button", { type: "button", ...attrs }, i.action.label);
+  return press(b, async () => {
+    const link = await sendWa({ woId: wo, phone: i.phone, name: i.full_name, body: msgAgain });
+    b.closest("li").querySelector(".bc-extra").replaceChildren(waLinkNode(link));
+  });
+}
+
+export function customerCard(i) {
+  const wa = waUrl(i.phone, `שלום ${i.full_name}, `);
+  const open = i.ids.work_order_id ? `/pages/job.html?${q({ id: i.ids.work_order_id })}` : `/pages/customer.html?${q({ id: i.id })}`;
+  return el("li", { "data-id": i.id }, el("div", { class: `card bcard st-border-${i.tone}` },
+    el("a", { class: "bc-open", href: open }, el("span", { class: "name" }, i.full_name), i.title ? el("span", { class: "sub" }, i.title) : null, stateTag(i.tone, i.line)),
+    el("div", { class: "bc-actions" }, step(i, `next-${i.id}`),
+      wa ? el("a", { class: "btn secondary bc-wa", href: wa, target: "_blank", rel: "noopener", "aria-label": `וואטסאפ אל ${i.full_name}` }, "וואטסאפ", newWindow()) : null,
+      agentMic(i.ids, i.full_name)),
+    el("div", { class: "bc-extra" })));
+}

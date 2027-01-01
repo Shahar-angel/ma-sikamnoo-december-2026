@@ -45,6 +45,16 @@ const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
 export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
 export { grp };
 export const money = (v) => bdi(`₪${grp(v)}`);
+// A quick button and, beside it, the small microphone: "talk to the agent about this one" (agentbar.js listens for agent:open; only the known ids are sent).
+const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const micIcon = () => { const s = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }); s.append(svg("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }), svg("path", { d: "M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" })); return s; };
+export function agentMic(ids, name) {
+  const b = el("button", { type: "button", class: "mic-agent noprint", "aria-label": `לדבר עם הסוכן על ${name}` });
+  b.append(micIcon());
+  b.addEventListener("click", () => document.dispatchEvent(new CustomEvent("agent:open", { detail: Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) })));
+  return b;
+}
+export const withMic = (button, ids, name) => el("div", { class: "with-mic" }, button, agentMic(ids, name));
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
 // ---- Israel time ----
@@ -59,10 +69,10 @@ export const fmtT = (iso) => tf.format(new Date(iso));
 const part = (d, type, opts) => new Intl.DateTimeFormat("en-US", { timeZone: TZ, ...opts }).formatToParts(d).find((p) => p.type === type).value;
 // The Israeli calendar date of an instant.
 export function ilDate(d = new Date()) { return { y: +part(d, "year", { year: "numeric" }), m: +part(d, "month", { month: "numeric" }), d: +part(d, "day", { day: "numeric" }) }; }
-// 00:00 of a calendar day in Israel, as an ISO string with its offset (day arithmetic through UTC noon, so a clock change cannot shift the date).
+// 00:00 of a calendar day in Israel, as an ISO string with its offset (calendar arithmetic in UTC, so a clock change cannot shift the date).
 export function dayStart(y, m, d) {
-  const noon = new Date(Date.UTC(y, m - 1, d, 12));
-  const off = part(noon, "timeZoneName", { timeZoneName: "longOffset" }).replace("GMT", "") || "+00:00";
+  const midnight = new Date(Date.UTC(y, m - 1, d, -3)); // the offset AT that midnight (the clock changes at 02:00, so noon would be an hour off on that day)
+  const off = part(midnight, "timeZoneName", { timeZoneName: "longOffset" }).replace("GMT", "") || "+00:00";
   const c = new Date(Date.UTC(y, m - 1, d));
   return `${c.getUTCFullYear()}-${String(c.getUTCMonth() + 1).padStart(2, "0")}-${String(c.getUTCDate()).padStart(2, "0")}T00:00:00${off}`;
 }

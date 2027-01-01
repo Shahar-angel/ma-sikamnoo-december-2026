@@ -73,9 +73,8 @@ def money_story(c, a, b, w, ok):
     uid = v["updates"][0]["id"]
     for step in ("seen", "seen again"):
         ok(c.post(f"{API}/portal/updates/{uid}/seen", headers=pt), 200, step)
-    ok(c.post(f"{API}/portal/updates/{uid}/question", json={"question": "כמה זמן זה לוקח?"}, headers=pt), 200, "question")
-    ok(c.post(f"{API}/portal/updates/{uid}/question", json={"question": "שוב"}, headers=pt), 409, "second question")
+    ok(c.post(f"{API}/portal/updates/{uid}/question", json={"question": "כמה זמן זה לוקח?"}, headers=pt), 410, "questions are not taken any more")
     mine = ok(c.get(wo("/updates"), headers=a), 200, "updates list")["items"]
-    assert len(mine) == 1 and mine[0]["seen_at"] and mine[0]["question"] == "כמה זמן זה לוקח?", "updates list content"
+    assert len(mine) == 1 and mine[0]["seen_at"] and mine[0]["question"] is None, "updates list content"
     ok(c.get(wo("/updates"), headers=b), 404, "isolation updates")
     assert ok(c.get(f"{API}/portal", headers=pt), 200, "portal end")["agreed_total"] == "590.00", "portal 590"
