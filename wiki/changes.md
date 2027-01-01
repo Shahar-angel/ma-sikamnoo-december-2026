@@ -2088,3 +2088,15 @@
 - נוסף: ` tools/agent-exam/scenarios2.py `
 - נוסף: ` tools/agent-exam/scenarios3.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:41] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios3.py `
+- נוסף: ` tools/agent-exam/scenarios4.py `
+- נוסף: ` tools/agent-exam/scenarios5.py `
+- עודכן: ` wiki/log.md `

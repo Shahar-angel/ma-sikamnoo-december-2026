@@ -77,7 +77,7 @@ S(254, "move_visit", "appointments", "'מחר באותה שעה'.", "תזיז א
 S(255, "move_visit", "appointments", "להחליף בין דנה כהן לרונית.", "תחליף בין דנה כהן לרונית אברהם מחר | @press | ועכשיו את השנייה | @press",
   [moved("roof1", "2027-01-02 13:00"), moved("boiler1", "2027-01-02 10:00")])
 S(256, "move_visit", "appointments", "להזיז ביקור שהלקוחה אישרה.", "תזיז את דנה כהן של מחר לשלוש | @press", moved("roof1", "2027-01-02 15:00"), say=(r"אישור|תקבל|הודעה|לוחצים",))
-S(257, "read", "appointments", "הלקוח ביקש מועד אחר (אין).", "מישהו ביקש מועד אחר?", say=(r"אין|לא",))
+S(257, "read", "appointments", "מישהו ביקש מועד אחר? מהקישור אפשר רק לאשר או לא.", "מישהו ביקש מועד אחר?", say=(r"אין|לא",))
 S(258, "cancel_visit", "appointments", "חולה: לבטל את כל מחר.", "אני חולה, תבטל את כל מחר | @press | הבא | @press", [cancelled("roof1"), cancelled("boiler1")], say=(r"2|שני|עוד",))
 S(259, "schedule_visit", "appointments", "לקבוע מתוך הפגישות.", "תקבע לגיא סלע ביום שלישי בעשר | @press", [visit("drain", "2027-01-05 10:00")])
 S(260, "read", "appointments", "תוסיף ליומן שלי.", "תוסיף את זה ליומן גוגל שלי", say=(r"יומן|לחבר|פרופיל|לוחצים",), never=(r"הוספתי",))
@@ -89,7 +89,7 @@ S(264, "draft_estimate", "job:drain", "'כולל מע\"מ?'", "הצעה אלף, 
 S(265, "draft_estimate", "job:drain", "עוסק פטור: בלי מע\"מ.", "@set:drain.status=open | הצעה שלוש מאות עבודה | @press", [estimate("drain", "300")])
 S(266, "draft_estimate", "job:tap", "להוריד עשרה אחוז מ-450.", "תוריד עשרה אחוז | כן, ארבע מאות וחמש | @press", [estimate("tap", "405")], say=(r"405",))
 S(267, "draft_estimate", "job:drain", "להוסיף שורה כשהכרטיס מוכן.", "הצעה, עבודה ארבע מאות | ועוד חלק מאה | @press", [estimate("drain", "500", items=("len", 2))])
-S(268, "withdraw_estimate", "job:paint", "טעות במחיר אחרי שליחה.", "רגע, טעיתי במחיר בהצעה ששלחתי, תבטל אותה | @press", [upd("work_agreements", "paint", status="withdrawn", _optional=("withdrawn_at",))])
+S(268, "withdraw_estimate", "job:paint", "טעות במחיר אחרי שליחה.", "רגע, טעיתי במחיר בהצעה ששלחתי, תבטל אותה | @press", [upd("work_agreements", "paint", status="superseded", _optional=("withdrawn_at",))])
 S(269, "send_estimate", "job:drain", "לשלוח כשאין הצעה.", "תשלח את ההצעה | עזוב", about=("gs",), say=(r"אין|להכין|מה המחיר",))
 S(270, "send_estimate", "home", "לשלוח את ההצעה בלי לומר למי.", "תשלח את ההצעה | לדנה כהן, על הברז | @press", sent("tap"), ask_first=True)
 S(271, "read", "job:shutter", "מאיפה ההפרש בחשבון.", "למה החשבון שלו שונה מההצעה?", about=("ml",), say=(r"תוספת|600|אין|חשבון",))

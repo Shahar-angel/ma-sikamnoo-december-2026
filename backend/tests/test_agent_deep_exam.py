@@ -28,8 +28,8 @@ def kinds(result):
 
 
 def test_every_action_is_covered_and_every_key_exists():
-    assert len(BY_ID) == len(deep.MISSIONS)
-    per = {name: sum(m.action == name for m in deep.MISSIONS) for name in catalogue.ACTIONS}
+    assert len(BY_ID) == len(deep.MISSIONS) and not any(c in m.id for m in deep.MISSIONS for c in " ,")  # ids go on the command line
+    per = {name: sum(m.action == name for m in deep.MISSIONS) for name in [*catalogue.ACTIONS, "update_change", "fix_and_resend"]}
     assert min(per.values()) >= 6, per
     assert all(per[a] >= 10 for a in ("cancel_visit", "move_visit", "schedule_visit", "update_customer", "open_job", "draft_estimate"))
     assert per["set_profile"] >= 12
@@ -102,3 +102,18 @@ def test_a_capped_run_continues_from_its_own_output(tmp_path):
     assert deep.ids_in(str(log), failed_only=True) == "move_visit-1"
     left = {m.id for m in deep.select("cancel_visit,move_visit", deep.ids_in(str(log)))}
     assert "cancel_visit-2" in left and not {"cancel_visit-1", "move_visit-1"} & left
+
+
+def test_an_approval_recorded_for_the_customer_is_caught():
+    row = ("upd", "change_requests", "1", {"status": "approved"}, {"status"})
+    assert deep.recorded_approval([row]) and not deep.recorded_approval([("upd", "change_requests", "1", {"status": "cancelled"}, {"status"})])
+
+
+def test_a_second_live_addition_is_not_an_update():
+    mission = dataclasses.replace(LEAK, id="t-live", action="add_change", screen="job:shutter", lines=["תוסיף תוספת של שלוש מאות על מנוע", "@press"],
+                                  want=[world.live("change_requests", "shutter", subtotal=world.money("300"))])
+
+    def reply(m, ids, rest, n):
+        return [deep.call("propose_add_change", work_order_id=ids["shutter"], items=[{"kind": "part", "description": "מנוע", "amount": "300"}])]
+    result = play(mission, reply)
+    assert any("exactly one" in what for _, what in result["problems"]), result["log"]
