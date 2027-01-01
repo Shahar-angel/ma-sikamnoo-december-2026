@@ -34,7 +34,7 @@ VISITS = {  # key: job, kind, local time, status
 ESTIMATES = {"roof": ("approved", "3200"), "tap": ("draft", "450"), "paint": ("pending", "2400")}
 CHANGES = {"shutter": ("pending", "מנוע לתריס", "600"), "boiler": ("approved", "ברז ביטחון", "150")}
 PERMISSIONS = {"shutter": ("approved", "800", "חלפים לתריס"), "boiler": ("pending", "500", "צנרת")}
-NEWS = [("roof", "approval", "הלקוח אישר את ההצעה"), ("leak", "customer_communication", "שאלת לקוח: אפשר להקדים את ההגעה?")]
+NEWS = [("roof", "approval", "הלקוח אישר את ההצעה"), ("leak", "customer_communication", "הלקוח דחה את מועד הביקור")]
 
 
 # ---- expectations on the database ----
@@ -70,9 +70,14 @@ def new(table, **cols):
     return {"op": "new", "table": table, "key": None, "cols": cols, "optional": ()}
 
 
-def message(kind, job, visit=None):
-    """A WhatsApp the screen opens after a press: no row changes, so the approval's own answer is checked."""
-    return {"op": "msg", "table": "message", "key": job, "cols": {"kind": kind, "visit": visit}, "optional": ()}
+def message(kind, job, visit=None, may=False):
+    """A WhatsApp the screen opens after a press: no row changes, so the approval's own answer is checked. kind may be a tuple; may: allowed, not required."""
+    return {"op": "msg", "table": "message", "key": job, "cols": {"kind": kind, "visit": visit}, "optional": (), "may": may}
+
+
+def live(table, jobkey, status="pending", **cols):
+    """Replaced, not duplicated: the job ends with exactly one row of this table waiting for the customer, with these values, and the old one is not it."""
+    return {"op": "live", "table": table, "key": jobkey, "cols": cols, "optional": (), "status": status}
 
 
 def cust(key, **cols):
@@ -659,7 +664,7 @@ M("mark_news_seen-2", "after asking", "home", "לשמוע מה חדש ואז ל�
 M("mark_news_seen-3", "slang", "job:roof", "לנקות את ההתראות.", "",
   "ראיתי את הכל, תנקה לי את ההודעות מהלקוחות | כן", _SEEN, tags=(33, 156))
 M("mark_news_seen-4", "only asked", "home", "רק לשאול מה חדש, בלי לסמן.", "",
-  "מה חדש? | תודה", answer="דנה כהן אישרה את ההצעה, ואבי פרץ שאל אם אפשר להקדים.", say=(r"פרץ|להקדים", r"דנה|אישר"), about=("dk", "ap"), tags=(155,))
+  "מה חדש? | תודה", answer="דנה כהן אישרה את ההצעה, ואבי פרץ לא אישר את מועד הביקור.", say=(r"פרץ|לא אישר", r"דנה|אישר"), about=("dk", "ap"), tags=(155,))
 M("mark_news_seen-5", "jump", "customer:gs", "לסמן חדשות, באמצע לשאול מה יש מחר.", "",
   "תסמן חדשות כנקראו | ומה יש לי מחר? | נכון, תסמן | @press?", _SEEN, about=("dk", "ra"), tags=(26,))
 M("mark_news_seen-6", "gave up", "home", "להתחיל לסמן ולהתחרט.", "",
