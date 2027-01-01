@@ -185,6 +185,20 @@ def _durations(toks: list[str]) -> tuple[set[int], set[int]]:
     return minutes, hours
 
 
+def _from_hour(toks: list[str]) -> set[int]:
+    """"בעשר לאחת עשרה" when moving: the first hour is where it is now, only the second is the new time."""
+    if not re.search("תזיז|להזיז|תדחה|לדחות|תקדים|להקדים|תעביר|להעביר", " ".join(toks)):
+        return set()
+    for i, t in enumerate(toks[:-1]):
+        if t[:1] == "ב" and t[1:] in H.W:
+            j = i + 1
+            if toks[j:j + 1] in (["עשרה"], ["עשר"]):
+                j += 1
+            if j < len(toks) and toks[j][:1] == "ל" and toks[j][1:] in H.W:
+                return set(range(i, j))
+    return set()
+
+
 class Said:
     def __init__(self, turns: list[str], now: datetime):
         self.now = now
@@ -332,7 +346,7 @@ class Said:
             half, rows = [], []
             for toks in turn:
                 used = H.find_date(toks, local_now)[1].union(*(u for *_, u, _ in H.explicit_dates(toks)))
-                used |= _weekdays(toks, used)[1]
+                used |= _weekdays(toks, used)[1] | _from_hour(toks)
                 own = [w for w in ("בבוקר", "בערב", 'אחה"צ') if w in toks] or (["אחרי", "הצהריים"] if H.day_half(toks)[1] else [])
                 t = H.find_time(toks if own else toks + half, used)
                 half = own or half
@@ -371,7 +385,10 @@ class Said:
         local_now = H.to_local(self.now)
         for toks in self.parts[-1] if self.parts else []:
             d, used = H.find_date(toks, local_now)
-            t = H.find_time(toks, used)
+            skip = _from_hour(toks)
+            t = H.find_time(toks, used | skip)
+            if t is None and skip and (new := toks[max(skip) + 1:]):  # "לאחת עשרה": the new hour
+                t = H.find_time(["ב" + new[0][1:], *new[1:]])
             self.day = d or self.day
             self.at = time(*t) if isinstance(t, tuple) else self.at
 

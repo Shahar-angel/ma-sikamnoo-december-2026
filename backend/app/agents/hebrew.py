@@ -180,6 +180,10 @@ def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int
             clock = True
         else:
             clock = False
+            if t == "בין" and i + 1 < len(toks) and (norm(toks[i + 1]) in W or toks[i + 1].isdigit()):  # a range takes its start
+                h = int(toks[i + 1]) if toks[i + 1].isdigit() else _hour_run(toks, i + 1, norm(toks[i + 1]))[0]
+                if h is not None and h <= 23:
+                    return (h + 12 if h < 12 and (pm or not am and h <= 6) else h), 0
             if t in ("רבע", "ברבע") and i + 1 < len(toks) and toks[i + 1].startswith("ל") and toks[i + 1][1:] in W:  # "רבע לעשר"
                 h, j = _hour_run(toks, i + 1, toks[i + 1][1:])
                 if h is None:
@@ -350,6 +354,9 @@ def explicit_dates(toks: list[str]) -> list[tuple[int, int | None, int | None, s
             k = j + 1
         after_day = prev in ("בתאריך", "תאריך") or i > 1 and toks[i - 2] in ("יום", "ביום", "ליום") and prev in WEEKDAYS and marked
         firm = bool(mo) or monthly or after_day or word == "ordinal" and d >= 7 and marked
+        if not mo and not monthly and t[:1] == "ל" and t[1:] in BARE_DAY:  # "לחמישי": the weekday, not the 5th
+            i += 1
+            continue
         if firm or marked or word == "ordinal" and d >= 7:
             y, end = _year_said(toks, k) if mo else (None, k)
             end = end if y else k
@@ -390,7 +397,7 @@ def find_date(toks: list[str], local_now: datetime) -> tuple[date | None, set[in
             wd = WEEKDAYS.get(n) if n in WEEKDAYS else LETTER_DAY[n] if letter else None
             if wd is not None:
                 return today + timedelta(days=(wd - today.weekday()) % 7 or 7), set(range(i, i + (3 if toks[i + 2:i + 3] in (["'"], ["׳"]) else 2) if letter else i + 2))
-        if t.startswith("ב") and t[1:] in BARE_DAY:
+        if t[:1] in ("ב", "ל") and t[1:] in BARE_DAY and not any(i in x[3] for x in explicit_dates(toks) if x[4]):  # "לחמישי" is Thursday
             return today + timedelta(days=(BARE_DAY[t[1:]] - today.weekday()) % 7 or 7), {i}
         if t in ("עוד", "בעוד") and i + 1 < len(toks):
             n = toks[i + 1]

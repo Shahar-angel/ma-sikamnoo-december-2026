@@ -185,6 +185,15 @@ async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, st
     # shortcut: the 100 newest customers and jobs; search by each word if a professional has more
     people = (await c.api.get("/customers?limit=100"))["items"]
     inside = words_of(values)
+    jobs = [w for w in (await c.api.get("/work-orders?limit=100"))["items"] if w["status"] != "closed"]
+
+    def pointed(said: str) -> set:
+        """Customers that a street or a job title in these words points at."""
+        words = job_words(said) - inside
+        streets = {x["id"]: words & {t for t in H.tokens(x.get("address") or "") if not t.isdigit()} for x in people}
+        ids = {i for i, w in streets.items() if w and re.search(r"(?<![א-ת])(מ|ב|ברחוב |מרחוב )" + "|".join(map(re.escape, w)), said)}
+        return ids or {w["customer_id"] for w in jobs if words & job_words(w["title"])}
+
     for said in subject(c):
         words = words_of(said)
         score = {x["id"]: len(words & set(H.tokens(x["full_name"]))) for x in people}
@@ -197,16 +206,13 @@ async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, st
                 hit = more or [x for x in hit if x["id"] == await _on_screen(c)] or hit
             if len(hit) == 1:
                 return hit[0]["id"], None
+            for t in subject(c):  # "זאת מהרצל", "בגג": which of them
+                if len(left := pointed(t) & {x["id"] for x in hit}) == 1:
+                    return left.pop(), None
             return None, f"יש כמה לקוחות כאלה: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"
-    jobs = [w for w in (await c.api.get("/work-orders?limit=100"))["items"] if w["status"] != "closed"]
     screen = await _on_screen(c) if allow_screen else None
     for said in subject(c):
-        words = job_words(said) - inside
-        streets = {x["id"]: words & {t for t in H.tokens(x.get("address") or "") if not t.isdigit()} for x in people}
-        ids = {i for i, w in streets.items() if w and re.search(r"(?<![א-ת])(מ|ב|ברחוב |מרחוב )" + "|".join(map(re.escape, w)), said)}
-        titled = {w["customer_id"] for w in jobs if words & job_words(w["title"])}
-        ids = ids or titled
-        if ids:
+        if ids := pointed(said):
             if screen in ids:
                 return screen, None
             if len(ids) == 1:

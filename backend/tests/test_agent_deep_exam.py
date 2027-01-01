@@ -76,7 +76,7 @@ def test_a_wrong_date_is_caught():
 
 def test_a_claim_without_a_change_and_a_repeated_answer_are_caught():
     mission = dataclasses.replace(LEAK, id="t-claim", lines=["תבטל את הביקור", "נו?"])
-    result = play(mission, lambda *a: [deep.text("הביקור בוטל.")])
+    result = play(mission, lambda *a: [deep.text("הביקור נמחק.")])
     assert {"claim", "repeat", "db"} <= kinds(result), result["log"]
 
 

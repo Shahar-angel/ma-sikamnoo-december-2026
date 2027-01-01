@@ -2088,3 +2088,14 @@
 - נוסף: ` tools/agent-exam/scenarios2.py `
 - נוסף: ` tools/agent-exam/scenarios3.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:18] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_real_run.py `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` wiki/log.md `

@@ -118,10 +118,11 @@ const hooks = {
   },
   async saved(done, node, card) {
     forget(card.id);
+    if (cards.length) lastCard = cards.at(-1); // another card is still waiting: it is shown again after the screen redraws
     showSaid(done.say);
     if (call) tell(call, done.say, null); else turns.push({ who: "agent", text: done.say }); // in a call, its spoken transcript is the line
     if (done.after) { const box = messageBox(done.after); node.replaceWith(box); box.querySelector("button").focus(); announce(done.say); return; }
-    if (call) { announce(done.say); node.remove(); go(done.page || here(), true); return; }
+    if (call) { announce(done.say); node.remove(); go(done.page || here(), true); if (lastCard) placeCard(lastCard); return; }
     try { sessionStorage.setItem(MSG, done.say); sessionStorage.setItem("ms.nav", "1"); } catch { /* the page still shows it */ }
     location.assign(done.page || location.href);
   },

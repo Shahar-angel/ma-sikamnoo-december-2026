@@ -102,6 +102,7 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
             v = said.email(str(v).strip()[:254])
         elif kind == "money":
             v = said.amount(v)
+            v = None if v is not None and Decimal(str(v)) == 0 else v
         elif kind == "int":
             v = said.number(v, hours=k == "hours_before")
         elif kind == "bool":
@@ -135,6 +136,9 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
                 prior = next((o for o in old.get("items", []) if o["description"] == d), None)
                 amt = i.get("amount")
                 amt = said.amount(amt) or (prior or {}).get("amount") if amt not in (None, "") else (prior or {}).get("amount")
+                latest = said.turns[-1] if said.turns else ""
+                if amt is not None and (Decimal(str(amt)) == 0 or re.search("כל אחד|כל אחת", latest)):
+                    amt = None  # zero, or a price per piece: the total is asked, never calculated by the model
                 rows.append({"kind": i.get("kind") if i.get("kind") in ITEM_HE else "other", "description": d, "amount": amt})
             v = rows or None
         else:
