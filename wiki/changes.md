@@ -1998,3 +1998,11 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 09:52] feature/agent-deep-exam
+- נוסף: ` backend/tests/test_agent_deep_exam.py `
+- נוסף: ` docs/AGENT_SCENARIOS.md `
+- נוסף: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` wiki/log.md `
