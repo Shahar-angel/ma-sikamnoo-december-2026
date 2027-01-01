@@ -2003,3 +2003,8 @@
 - עודכן: ` CLAUDE.md `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:41] feature/launch-round
+- עודכן: ` CLAUDE.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
