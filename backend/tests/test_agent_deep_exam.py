@@ -1,5 +1,6 @@
 """The deep exam of the agent (tools/agent-exam/deep.py): its missions are sound, and it catches a careless agent."""
 import dataclasses
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import missions as world  # noqa: E402
 from app.services.agent import catalogue  # noqa: E402
 
 BY_ID = {m.id: m for m in deep.MISSIONS}
+DOC = deep.ROOT / "docs" / "AGENT_SCENARIOS.md"
 
 
 def play(mission, reply=None):
@@ -35,7 +37,9 @@ def test_every_action_is_covered_and_every_key_exists():
     for m in deep.MISSIONS:
         screen = {m.screen.split(":")[1]} if ":" in m.screen else set()
         assert set(m.about) | {w["key"] for w in m.want if w["key"]} | screen <= keys, m.id
-    assert set(range(1, 101)) <= {t for m in deep.MISSIONS for t in m.tags}
+    listed = {int(n) for n in re.findall(r"^([0-9]+)\. ", DOC.read_text(encoding="utf-8"), re.M)}
+    only_a_browser = {290, 291, 292, 293, 296}  # frontend/tests, or by hand
+    assert listed - {t for m in deep.MISSIONS for t in m.tags} <= only_a_browser
 
 
 @pytest.mark.parametrize("ident", ["cancel_visit-1", "schedule_visit-1", "update_customer-1", "set_profile-1", "send_estimate-1"])
@@ -84,3 +88,17 @@ def test_what_only_a_press_may_change():
 
 def test_numbers_are_spoken_as_words():
     assert deep.spoken_words("ב-10:30 תשלם 1500, 050-1234567") == "בעשר וחצי תשלם אלף חמש מאות, אפס חמש אפס אחת שתיים שלוש ארבע חמש שש שבע"
+
+
+def test_an_hour_said_in_words_is_not_an_invented_number():
+    known = deep.known_numbers({}, ["תזיז לתשע עשרה", "ביום שלישי בשלוש"], [], deep.datetime.fromisoformat("2027-01-01T06:00:00+00:00"))
+    assert not deep.invented("ב-19:00 או ב-15:00", known)
+    assert deep.invented("ב-21:00", known)
+
+
+def test_a_capped_run_continues_from_its_own_output(tmp_path):
+    log = tmp_path / "run.txt"
+    log.write_text("pass cancel_visit-1\nFAIL move_visit-1 db\n", encoding="utf-16")
+    assert deep.ids_in(str(log), failed_only=True) == "move_visit-1"
+    left = {m.id for m in deep.select("cancel_visit,move_visit", deep.ids_in(str(log)))}
+    assert "cancel_visit-2" in left and not {"cancel_visit-1", "move_visit-1"} & left
