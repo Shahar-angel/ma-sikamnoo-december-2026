@@ -2509,3 +2509,67 @@
 - עודכן: ` tools/agent-exam/scenarios4.py `
 - עודכן: ` tools/agent-exam/scenarios5.py `
 - עודכן: ` wiki/log.md `
+## [2027-01-01 14:07] feature/launch-round
+- עודכן: ` CLAUDE.md `
+- עודכן: ` backend/tests/test_appointments.py `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/custpush.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/my.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/customer.e2e.mjs `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 14:31] feature/launch-round
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/schemas/work_order.py `
+- נוסף: ` backend/app/services/missing.py `
+- עודכן: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_missing.py `
+
+## [2027-01-01 14:40] feature/agent-understanding
+- עודכן: ` CLAUDE.md `
+- עודכן: ` README.md `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/schemas/work_order.py `
+- נוסף: ` backend/app/services/missing.py `
+- עודכן: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_missing.py `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-agent-send.png `
+- עודכן: ` docs/images/demo-agent-transcript.png `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customer-card.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/images/demo-job.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/custpush.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/my.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/customer.e2e.mjs `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

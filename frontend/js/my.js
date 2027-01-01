@@ -1,6 +1,7 @@
 // my.html, the customer's "העבודות שלי": one card per saved job. A press opens the SAME page as the WhatsApp link (portal.js).
 // Nothing here can be done that the link cannot: look, answer there, remove from this phone.
-import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, focusHeading, showErrors, stateBox } from "./dom.js";
+import { det } from "./disc.js";
 import { GONE, forget, jobs, portalCall, saveJob, setRole, write } from "./device.js";
 import { bdi, fmtDT, guard } from "./ui.js";
 import { findToken } from "./link.js";
@@ -37,7 +38,7 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEven
 function addBox() {
   const box = el("textarea", { id: "paste", rows: 3, dir: "auto", "aria-describedby": "paste-hint" });
   const go = el("button", { type: "submit", class: "btn primary block", id: "paste-go" }, "הוספה");
-  const form = el("form", { class: "card form cust-add", novalidate: true, "aria-labelledby": "add-h" }, el("h2", { id: "add-h" }, "הוספת עבודה"),
+  const form = el("form", { class: "card form cust-add", novalidate: true, "aria-label": "הוספת עבודה" },
     el("div", { class: "field" }, el("label", { for: "paste" }, "הדביקו את הקישור מהוואטסאפ"), el("span", { class: "hint", id: "paste-hint" }, "אפשר להדביק את כל ההודעה."), box,
       el("span", { class: "error", id: "paste-err" })), go);
   let busy = false;
@@ -65,30 +66,18 @@ function addBox() {
 }
 
 // ---- the list ----
-function confirmRemove(card, opener) {
-  const yes = el("button", { type: "button", class: "btn primary block", id: "rm-yes" }, "כן, להסיר");
-  const no = el("button", { type: "button", class: "btn secondary block", id: "rm-no" }, "לא, להשאיר");
-  const dlg = openSheet("להסיר מהטלפון?", el("div", { class: "form" }, el("p", {}, card.business, " · ", card.title),
-    el("p", { class: "mut" }, "העבודה עצמה לא משתנה. כדי להחזיר אותה מדביקים שוב את הקישור מהוואטסאפ."), yes, no), opener);
-  no.addEventListener("click", () => dlg.close());
-  yes.addEventListener("click", async () => {
-    yes.setAttribute("aria-disabled", "true");
-    try { await portalCall(card.token, "/portal/app/remove", "POST"); }
-    catch (e) { if (!e.gone) { yes.removeAttribute("aria-disabled"); announce(e.message, { error: true }); return; } } // not removed on the server: kept here, press again
-    forget(card.id);
-    dlg.close();
-    await guard(content, () => load("✓ העבודה הוסרה מהטלפון"));
-    focusHeading();
-  });
-}
-
 function item(card) {
   const [cls, words] = LINE[card.state] || LINE.open;
-  const remove = el("button", { type: "button", class: "link", id: `rm-${card.id}`, "aria-label": `הסרה מהטלפון: ${card.business}, ${card.title}` }, "הסרה מהטלפון");
-  remove.addEventListener("click", () => confirmRemove(card, remove));
-  return el("li", { class: "cust-job" }, el("a", { class: "item", href: open(card.id) }, el("span", { class: "name" }, card.business), el("span", {}, card.title),
-    el("span", { class: `tag ${cls}` }, words, card.asks?.map((a) => ASKS[a]).join(", "), card.visit_at ? bdi(fmtDT(card.visit_at)) : null)), remove);
+  const waits = card.state === "waiting";
+  const when = card.visit_at ? el("span", { class: "sub" }, card.state === "visit" ? null : "מועד: ", bdi(fmtDT(card.visit_at))) : null;
+  return el("li", { class: `cust-job${waits ? " waiting" : ""}` }, el("a", { class: "item", href: open(card.id) }, el("span", { class: "name" }, card.business), el("span", {}, card.title),
+    el("span", { class: `tag ${cls}` }, card.state === "visit" ? [words, bdi(fmtDT(card.visit_at))] : waits ? "מחכה לאישור שלכם" : words),
+    waits ? el("span", { class: "what" }, card.asks?.map((a) => ASKS[a]).join(", ")) : null, card.state === "visit" ? null : when));
 }
+
+// how it works, closed, for whoever wants it
+const how = () => det("איך זה עובד", [el("ol", {}, el("li", {}, "מקבלים הודעה בוואטסאפ מבעל המקצוע, עם כל הפרטים והקישור."),
+  el("li", {}, "שומרים את העבודה כאן: לוחצים על הקישור ושומרים, או מדביקים את ההודעה."), el("li", {}, "כשמשהו מחכה לכם, לוחצים \"מאשר/ת\" או \"לא מאשר/ת\". זהו."))]);
 
 let first = true;
 async function load(message) {
@@ -104,11 +93,14 @@ async function load(message) {
   first = false;
   content.replaceChildren(...[
     cards.length ? el("ul", { class: "list" }, ...cards.map(item)) : stateBox("empty", "כאן יופיעו העבודות ששלחו לכם. העתיקו את ההודעה מהוואטסאפ והדביקו אותה למטה."),
-    addBox(), pushBlock(), install,
+    cards.length ? det("הוספת עבודה", [addBox()]) : addBox(), pushBlock(), install, how(),
     el("p", { class: "links noprint" }, el("a", { class: "link", id: "to-pro", href: "/pages/start.html?as=pro" }, "אני בעל מקצוע")),
   ].filter(Boolean));
   drawInstall();
   if (removed) announce(GONE); // one quiet line, at the top
+  let gone = false;
+  try { gone = !!sessionStorage.getItem("ms.cust.removed"); sessionStorage.removeItem("ms.cust.removed"); } catch { /* no line */ }
+  if (gone) announce("✓ העבודה הוסרה מהטלפון");
   if (message) announce(message);
 }
 

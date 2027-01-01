@@ -854,3 +854,6 @@ H1 (הכרטיס מבצע רק את מה שהציג), M1 ("נכון" אחד = כ
 - תוקן: "למאתיים", "לשלוש מאות" נקראו כ-50/0.
 - קבצים: `services/agent/lead.py` (חדש), brain, catalogue, pick, `agents/hebrew.py`, agentbar.js, agentcard.js, tools/agent-exam.
 - בדיקות: קבוצות הסוכן ו-test_hebrew עברו. נכשל מחוץ לשינוי: `test_my_appointments_range_paging_isolation`. דפדפן: עוד לא רץ.
+## [2027-01-01] decision | הסוכן מנהל את התהליך, המסכים מנהלים את המידע
+
+- נוסף ל-`CLAUDE.md`: הסוכן שואל את מה שחסר, מכווין להשלים ודוחף בעדינות לשלב הבא; כלל "מה חסר" אחד בשרת לסוכן ולמסכים. תוכנית: `docs/LAUNCH_ROUND.md` חלק D. בדיקות לא רצו: תיעוד בלבד.

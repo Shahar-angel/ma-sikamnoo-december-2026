@@ -275,28 +275,38 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {},
     mic.setAttribute("aria-label", "דברו עם הסוכן"); typing.textContent = "להקליד";
     put(slot, ...(big ? [mic, el("p", { class: "mic-label" }, "דברו עם הסוכן")] : []), el("div", { class: "row agent-alt" }, canRecord() ? rec : null, typing), big ? hint : null);
   };
-  const draw = agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
+  // away from home: one slim row (the agent's microphone, one example, typing), so the screen's own content is seen first
+  const drawSlim = () => {
+    mic.className = "mic-agent"; typing.textContent = "להקליד";
+    mic.replaceChildren(micIcon());
+    slot.replaceChildren(el("div", { class: "vc-row" }, mic, el("p", { class: "vc-eg", id: "mic-hint" }, "אפשר לומר: ", examples[0]), typing));
+  };
+  const draw = !big ? drawSlim : agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {
     hide(true);
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
     back.addEventListener("click", () => { draw(); hide(false); ($("#mic") || $("#typing")).focus(); });
     talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
-  mic.addEventListener("click", agent || open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));
+  mic.addEventListener("click", agent ? () => agent(open("mic")) : open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));
   draw();
 }
 
+const LIVE_EXAMPLES = { customer: ["\"מה עכשיו?\""], job: ["\"מה שכחתי?\""] }; // the agent's own questions, about the job on the screen
 export const EXAMPLES = {
   home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\"", "\"מה המצב אצל דנה?\""],
   customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה השבוע שלי?\""],
   customer: ["\"כמה גביתי מדנה השנה?\"", "\"קבע ביקור לדנה ביום שלישי בעשר\"", "\"תראה לי את הלקוחות\""],
   appointments: ["\"אני מאחר ברבע שעה\"", "\"תראה לי את הלקוחות\""],
-  job: ["\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\""],
+  job: ["\"מה השבוע שלי?\"", "\"תראה לי את הלקוחות\""],
 };
 
 // The compact voice box above a page's content (customers, a customer card, appointments, a job file).
 export function voiceOn(page) {
   const content = $("#content"), slot = el("div", { id: "voice", class: "voice-compact" });
   content.before(slot);
-  mountVoice(slot, { page, examples: EXAMPLES[page], hide: (h) => { content.hidden = h; }, agent: window.MS_CONFIG.live ? () => {} : null }); // with the agent, its bar is the button
+  // with the agent, the microphone starts it (its idle bar is hidden here, css); where it cannot run, the microphone records as usual
+  const press = (record) => { const a = window.top.document.querySelector("#agent-start"); if (a) a.click(); else record(); };
+  const examples = (window.MS_CONFIG.live && LIVE_EXAMPLES[page]) || EXAMPLES[page];
+  mountVoice(slot, { page, examples, hide: (h) => { content.hidden = h; }, agent: window.MS_CONFIG.live ? press : null });
 }

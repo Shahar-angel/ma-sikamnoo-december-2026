@@ -107,7 +107,7 @@ const waitText = (sel, sub) => page.waitForFunction((s, t) => document.querySele
 const path = () => { const u = new URL(page.url()); return u.pathname + u.search; };
 const waitPath = (p) => page.waitForFunction((p) => location.pathname === p, {}, p);
 const click = async (sel) => { await page.waitForSelector(sel, { visible: true }); await sleep(80); await page.click(sel); };
-const paste = async (value) => { await page.waitForSelector('#paste'); await page.$eval('#paste', (n, v) => { n.value = v; }, value); await click('#paste-go'); };
+const paste = async (value) => { await page.waitForSelector('#paste'); await page.$eval('#paste', (n, v) => { const d = n.closest('details'); if (d) d.open = true; n.value = v; }, value); await click('#paste-go'); }; // with a job saved the box is closed behind "הוספת עבודה"
 const store = () => page.evaluate(() => ({ ...localStorage }));
 const saved = async () => JSON.parse((await store())['ms.jobs'] || '[]');
 const list = async () => { await go('/pages/my.html?list=1'); await page.waitForSelector('#paste'); };
@@ -172,7 +172,7 @@ await step('paste the whole WhatsApp message: one job, opened directly; the addr
 await step('with one job the app opens it directly; "לעבודות שלי" leads to the list (waiting line); axe', async () => {
   await go('/pages/start.html'); await waitPath('/pages/portal.html'); await page.waitForSelector('#back');
   await click('#back'); await waitPath('/pages/my.html'); await page.waitForSelector('.cust-job');
-  has(await text('.cust-job'), 'מחכה לאישור שלכם: הצעת מחיר', 'state and what is asked'); await shot('my-one-waiting'); await axe('my one job');
+  has(await text('.cust-job .tag'), 'מחכה לאישור שלכם', 'state'); has(await text('.cust-job .what'), 'הצעת מחיר', 'what is asked'); eq(await page.$eval('.cust-job', (n) => n.classList.contains('waiting')), true, 'stands out'); eq(await page.$eval('#paste', (n) => n.closest('details').open), false, 'the paste box is closed'); await shot('my-one-waiting'); await axe('my one job');
 });
 
 await step('approve inside the app: the professional sees it; the card says so', async () => {
@@ -206,10 +206,11 @@ await step('offline and a foreign 404: an error with retry, nothing is deleted',
 
 await step('remove from the phone: asks first; "no" keeps; "yes" removes here and ends the token on the server; axe', async () => {
   await list(); const before = await saved();
-  const btn = '.cust-job:first-child .link';
-  await click(btn); await page.waitForSelector('dialog'); await shot('remove-sheet'); await click('#rm-no'); await page.waitForFunction(() => !document.querySelector('dialog')); eq((await saved()).length, 2, 'kept');
-  await click(btn); rules.abort = true; await click('#rm-yes'); await waitText('.sheet-live-alert', 'אין חיבור'); eq((await saved()).length, 2, 'offline: kept'); rules.abort = false;
-  await click('#rm-yes'); await waitText('#status', 'הוסרה'); eq((await saved()).length, 1, 'removed');
+  eq(await page.$('.cust-job .link'), null, 'nothing to remove on the list');
+  const openFirst = async () => { await click('.cust-job:first-child a.item'); await page.waitForSelector('#rm'); };
+  await openFirst(); await click('#rm'); await page.waitForSelector('dialog'); await shot('remove-sheet'); await click('#rm-no'); await page.waitForFunction(() => !document.querySelector('dialog')); eq((await saved()).length, 2, 'kept');
+  await click('#rm'); rules.abort = true; await click('#rm-yes'); await waitText('.sheet-live-alert', 'אין חיבור'); eq((await saved()).length, 2, 'offline: kept'); rules.abort = false;
+  await click('#rm-yes'); await waitPath('/pages/my.html'); await waitText('#status', 'הוסרה'); eq((await saved()).length, 1, 'removed');
   const after = await saved(), removed = before.find((j) => !after.some((k) => k.id === j.id));
   eq((await fetch(`${base}/api/v1/portal/app`, { headers: { 'X-Portal-Token': removed.token } })).status, 404, 'ended on the server');
   eq((await fetch(`${base}/api/v1/portal`, { headers: { 'X-Portal-Token': tokenOf(F.bUrl) } })).status, 200, 'the WhatsApp link still works');

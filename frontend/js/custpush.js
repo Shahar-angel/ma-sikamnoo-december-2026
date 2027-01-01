@@ -24,14 +24,13 @@ export async function cover(token) {
 
 export function pushBlock() {
   const note = el("p", { id: "cpush-note" });
-  const btn = el("button", { type: "button", class: "btn secondary block", id: "cpush", hidden: true });
-  const node = el("div", { class: "card cust-push noprint", role: "group", "aria-labelledby": "cpush-h", hidden: true }, el("h2", { id: "cpush-h" }, "התראות לטלפון"), note, btn);
+  const btn = el("button", { type: "button", class: "link", id: "cpush", hidden: true });
+  const node = el("div", { class: "cust-push noprint", role: "group", "aria-label": "התראות לטלפון", hidden: true }, note, btn); // one quiet line
   let cfg = null, busy = false;
   const draw = () => {
     const on = isOn(), blocked = !on && canPush && Notification.permission === "denied";
-    note.textContent = blocked ? BLOCKED : on ? "ההתראות פועלות. נודיע כשמשהו מחכה לכם." : "רוצים הודעה לטלפון כשמשהו מחכה לכם?";
+    note.textContent = blocked ? BLOCKED : on ? "ההתראות פועלות." : "הודעה לטלפון כשמשהו מחכה לכם?";
     btn.textContent = on ? "לכבות התראות" : "להדליק התראות";
-    btn.className = `btn ${on ? "secondary" : "primary"} block`;
     btn.hidden = blocked;
   };
   async function press() {

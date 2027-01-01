@@ -30,6 +30,10 @@ class WorkOrderOut(Stamped):
     completed_at: datetime | None
 
 
+class WorkOrderRead(WorkOrderOut):
+    missing: list[dict] = []  # services/missing.py: what the job still lacks at its stage
+
+
 class CompletionSummaryIn(In):
     text: Block(5000)
     ai_task_id: UUID | None = None

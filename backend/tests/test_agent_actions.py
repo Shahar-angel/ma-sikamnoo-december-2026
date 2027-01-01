@@ -157,7 +157,7 @@ def test_every_profile_field_by_voice_changes_only_itself(app, said, args, field
     save(app, t, say_profile(app, t, said, **args))
     after = profile(app)
     assert (str(after[field]).replace("-", "") if "phone" in field else after[field]) == value, after
-    touched = {field, "updated_at"} | ({"a11y_contact_name"} if "a11y_contact_name" in args else set())
+    touched = {field, "updated_at", "missing"} | ({"a11y_contact_name"} if "a11y_contact_name" in args else set())
     assert {k: v for k, v in after.items() if k not in touched} == {k: v for k, v in before.items() if k not in touched}
 
 

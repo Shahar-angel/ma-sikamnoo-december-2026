@@ -1,5 +1,6 @@
 import unicodedata
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -11,11 +12,12 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
-from app.services import audit, ics, nextstep, portal
+from app.services import audit, ics, missing, nextstep, portal
 from app.services.ai_voice import find_rows
 from app.services.history import history
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
+from app.services.wrap import profile_flags
 from app.services.supabase import IS_NULL, Supabase, any_ids, any_of, eq, gte, lt
 
 router = APIRouter(prefix="/customers", tags=["customers"])
@@ -103,7 +105,13 @@ async def customers_board(sb: Supabase = Depends(db)):
         return (i["rank"], -t if i["group"] == "done" else t, i["full_name"])
 
     items.sort(key=order)
-    return {"groups": [{"key": k, "label": v} for k, v in nextstep.GROUPS.items()], "items": [{k: v for k, v in i.items() if k not in ("rank", "at")} for i in items]}
+    approved, waiting = Decimal(0), Decimal(0)  # the money of the open jobs, for the one line on home and on the board
+    for wo in active:
+        ags, changes = rows["work_agreements"].get(wo, []), rows["change_requests"].get(wo, [])
+        sm = summarize(next((a for a in ags if a["status"] == Status.approved), None), changes, [])
+        approved += sm["agreed_total"]
+        waiting += sm["pending_total"] + sum((Decimal(str(a["total_amount"])) for a in ags if a["status"] == Status.pending), Decimal(0))
+    return {"money": {"approved": money(approved), "waiting": money(waiting)}, "groups": [{"key": k, "label": v} for k, v in nextstep.GROUPS.items()], "items": [{k: v for k, v in i.items() if k not in ("rank", "at")} for i in items]}
 
 
 @router.get("/{customer_id}", response_model=CustomerOut)
@@ -145,6 +153,7 @@ async def customer_summary(customer_id: UUID, sb: Supabase = Depends(db)):
     out["current_work"] = {
         "id": cur["id"], "title": cur["title"], "status": cur["status"], "pending": pending,
         "next_appointment": None if nxt is None else {k: nxt[k] for k in ("id", "starts_at", "kind", "status")},
+        "missing": await missing.of_job(sb, cur, (await profile_flags(sb))["diagnosis_enabled"]),
         "agreed_total": money(sm["agreed_total"]), "pending_total": money(sm["pending_total"]),
         "additions": [{"description": c["description"], "amount": money(c["additional_amount"]), "status": c["status"]} for c in chg if c["status"] in (Status.approved, Status.pre_approved, Status.pending)],
     }

@@ -5,7 +5,7 @@ import { announce, el } from "./dom.js";
 import { det } from "./disc.js";
 import { rescheduleSheet } from "./jobactions.js";
 import { billList, hasBill } from "./billview.js";
-import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag } from "./ui.js";
+import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag, lasts } from "./ui.js";
 import { VISIT_KIND } from "./visit.js";
 
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
@@ -74,6 +74,7 @@ export function visitBlocks(w, appts, events, { cust = null, again = null } = {}
       el("ul", { class: "receipt" }, row("תאריך ושעה", bdi(fmtDT(a.starts_at))), a.location || w.address ? row("כתובת", a.location || w.address) : null,
         row("מצב", stateTag(k, t)), a.requested_starts_at ? row("הלקוח ביקש", bdi(fmtDT(a.requested_starts_at))) : null,
         kind === "diagnosis" ? row("עלות הביקור", a.fee_total ? el("span", {}, money(a.fee_total), a.add_vat ? " כולל מע\"מ, בנפרד ממחיר העבודה" : ", בנפרד ממחיר העבודה") : "בלי תשלום") : null),
+      el("p", {}, "משך: ", lasts(a.duration_minutes)),
       a.note ? el("p", {}, "הערות: ", a.note) : null,
       ...notes.map((e) => el("p", { class: "said" }, `הערה מהביקור${e.visibility === "internal" ? " (פנימית)" : ""}: ${e.description}`)),
       canMove(a) ? moveBtn(w, a, cust, again) : null, ["proposed", "confirmed", "change_requested"].includes(a.status) ? calendarBtn(a) : null);

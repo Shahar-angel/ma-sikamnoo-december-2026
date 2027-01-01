@@ -130,7 +130,7 @@ def test_card_current_is_the_newest_not_closed_and_previous_have_no_amounts(clie
     r = card(client, c)
     assert r["current_work"]["id"] == cur["id"] and r["current_work"]["status"] == "open" and r["previous_count"] == 2
     assert r["current_work"]["agreed_total"] == "0.00" and "7777" not in str(r)
-    assert set(r["current_work"]) == {"id", "title", "status", "pending", "next_appointment", "agreed_total", "pending_total", "additions"}
+    assert set(r["current_work"]) == {"id", "title", "status", "pending", "next_appointment", "agreed_total", "pending_total", "additions", "missing"}
     fake.by_id("work_orders", cur["id"])["status"] = "closed"
     assert card(client, c)["current_work"] is None and card(client, c)["previous_count"] == 3
 
@@ -169,7 +169,7 @@ def test_card_queries_are_a_fixed_small_number(client, fake):
         open_wo_for(client, c)
     fake.log.clear()
     card(client, c)
-    assert len([1 for m, t, *_ in fake.log if t != "auth/v1/.well-known/jwks.json"]) <= 12
+    assert len([1 for m, t, *_ in fake.log if t != "auth/v1/.well-known/jwks.json"]) <= 17  # 5 of them: missing() of the current job
 
 
 def test_shared_customer_story_offline(client):

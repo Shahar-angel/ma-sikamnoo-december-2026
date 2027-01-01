@@ -178,7 +178,7 @@ await step('first use: one short screen with four steps, shown once; the menu op
 await step('storage: session in sessionStorage only, no password, no tokens in localStorage', async () => {
   const s = await store();
   if (s.includes(PASS)) throw new Error('password found in storage');
-  eq(await page.evaluate(() => Object.keys(localStorage).join()), 'ms.intro', 'localStorage keys: only "the first-use screen was shown"');
+  eq(await page.evaluate(() => Object.keys(localStorage).join()), 'ms.intro,ms.role', 'localStorage keys: only "the first-use screen was shown" and the chosen side');
   has(s, 'refresh_token', 'session');
 });
 
@@ -244,10 +244,10 @@ await step('wrong password: Hebrew message on the password field, focus there', 
 await step('login by keyboard only (Tab order, typing, Enter) then home', async () => {
   await go('/pages/login.html');
   const order = [];
-  for (let i = 0; i < 8; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
-  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו?|email|password|submit|שכחתי סיסמה|הצהרת נגישות|מדיניות פרטיות', 'tab order');
+  for (let i = 0; i < 9; i++) { await page.keyboard.press('Tab'); order.push(await active()); }
+  eq(order.map((o) => o.id || o.text).join('|'), 'דלג לתוכן|מה סיכמנו?|email|password|submit|שכחתי סיסמה|אני לקוח|הצהרת נגישות|מדיניות פרטיות', 'tab order');
   for (const o of order) if (o.outline !== '3px' || o.style === 'none') throw new Error('focus not visible on ' + (o.id || o.text) + ' ' + o.outline + ' ' + o.style);
-  await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
+  await page.keyboard.down('Shift'); for (let i = 0; i < 6; i++) await page.keyboard.press('Tab'); await page.keyboard.up('Shift');
   eq((await active()).id, 'email', 'shift+tab back to email');
   await page.keyboard.type(EMAIL); await page.keyboard.press('Tab'); await page.keyboard.type(PASS);
   await nav(() => page.keyboard.press('Enter'));
@@ -420,11 +420,12 @@ await step('customer page: a bad id is a clear error and nothing is requested', 
 });
 
 await step('search: 26 customers paged by 10 with "עוד", by name / phone / address, empty and 1 char, HTML', async () => {
-  await go('/pages/customers.html'); await page.waitForSelector('#results li');
+  await go('/pages/customers.html?tab=done'); await page.waitForSelector('#results li');
+  const done = Number(await text('.btab[data-tab=done] .n'));
   eq(await page.$$eval('#results li', (n) => n.length), 10, 'first page');
-  await page.click('#results .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 20);
-  await page.click('#results .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 26);
-  eq(await page.$eval('#results .btn', (n) => n.hidden), true, 'no more button');
+  await page.click('#results > .btn'); await page.waitForFunction(() => document.querySelectorAll('#results li').length === 20);
+  await page.click('#results > .btn'); await page.waitForFunction((n) => document.querySelectorAll('#results li').length === n, {}, done);
+  eq(await page.$eval('#results > .btn', (n) => n.hidden), true, 'no more button');
   await type('#q', 'דנה'); await page.keyboard.press('Enter'); await waitText('#results', 'נמצאו 2');
   await type('#q', '052-765'); await page.keyboard.press('Enter'); await waitText('#results', 'דנה לוי');
   await type('#q', 'חולון'); await page.keyboard.press('Enter'); await waitText('#results', 'משה לוי');
@@ -860,7 +861,7 @@ await step('keyboard only: home -> typed sentence -> card -> choose with arrows 
 
 await step('keyboard only: customers search -> result -> card -> history chips (Space/Enter) -> job file', async () => {
   await go('/pages/customers.html'); await reach('#q'); await page.keyboard.type('דנה'); await page.keyboard.press('Enter'); await waitText('#results', 'נמצאו 2');
-  await reach('#results a.item'); await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/customer.html', 'card');
+  await reach('#results .bc-open'); await nav(() => page.keyboard.press('Enter')); eq(path(), '/pages/job.html', 'the card opens the job file');
   await go(`/pages/customer.html?id=${S.dana}&view=history`); await page.waitForSelector('.chips');
   await reach('details.disc > summary'); await page.keyboard.press('Enter'); await reach('.chip[data-k=year]'); await page.keyboard.press('Space'); await page.waitForFunction(() => document.querySelector('.chip[data-k=year]').getAttribute('aria-pressed') === 'true');
   await reach('.chip[data-k=range]'); await page.keyboard.press('Enter'); eq((await active()).id, 'rf', 'range opens, focus on the first date');
@@ -871,6 +872,12 @@ await step('keyboard only: opening (radios, new customer fields), appointments s
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await reach('#yes'); await nav(() => page.keyboard.press('Enter'));
   await reach('input[name=who]'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('input[name=who]:checked', (n) => n.value), 'new', 'arrow selects "new"'); await page.waitForSelector('#new-fields:not([hidden])');
   await reach('#c-name'); await reach('#go1'); await page.keyboard.press('Enter'); await waitText('#c-phone-err', 'טלפון תקין');
+  { // one approved visit ahead, so that the week has something to open
+    const a = (await apiPost(`/work-orders/${S.current}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16) + ':00Z' })).body;
+    const tok = (await apiPost(`/work-orders/${S.current}/portal-link`)).body.url.split('#')[1];
+    eq(await page.evaluate(async (tok) => { const h = { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }; const v = await (await fetch('/api/v1/portal', { headers: h })).json();
+      return (await fetch('/api/v1/portal/answer', { method: 'POST', headers: h, body: JSON.stringify({ decision: 'approved', hash: v.request.hash }) })).status; }, tok), 200, `visit ${a.id} approved`);
+  }
   await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await reach('.wk-open'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
   for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => !!document.activeElement.closest('dialog')))) throw new Error('focus left the sheet'); }
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq(await page.evaluate(() => document.activeElement.classList.contains('wk-open')), true, 'focus back on the opener');

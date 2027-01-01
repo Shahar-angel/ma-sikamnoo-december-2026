@@ -4,9 +4,14 @@ from app.api.deps import db
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND
 from app.schemas.profile import ProfileIn, ProfileOut
+from app.services.missing import profile_missing
 from app.services.supabase import Supabase, eq
 
 router = APIRouter(prefix="/profile", tags=["profile"])
+
+
+def _out(row: dict) -> dict:
+    return {**row, "missing": profile_missing(row)}
 
 
 @router.get("", response_model=ProfileOut)
@@ -14,7 +19,7 @@ async def get_profile(user: AuthUser = Depends(current_user), sb: Supabase = Dep
     rows = await sb.select("profiles", {"id": eq(user.id)})
     if not rows:
         raise NOT_FOUND
-    return rows[0]
+    return _out(rows[0])
 
 
 @router.put("", response_model=ProfileOut)
@@ -28,4 +33,4 @@ async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), s
             del data[k]
     rows = await sb.update("profiles", {"id": eq(user.id)}, data)  # no upsert: PATCH first, then INSERT
     # a concurrent first PUT loses the insert race with 409, which is safe to retry
-    return rows[0] if rows else await sb.insert("profiles", {"id": str(user.id), **data})
+    return _out(rows[0] if rows else await sb.insert("profiles", {"id": str(user.id), **data}))
