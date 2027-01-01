@@ -196,6 +196,10 @@ def _sum(i: dict) -> str:
     return f" ₪{i['amount']}" if i.get("amount") else ""
 
 
+CUSTOMER_ASKS = re.compile(r"(?=.*(?:שאלה|משהו|לשאול|שואל))(?=.*(?:איפה|איך|יכול)).*(?<![א-ת])ו?(?:הוא|היא|ה?לקוח(?:ה|ות|ים)?) (?:[^ .?!]+ ){0,2}(?:כותב|כותבת|לכתוב|שואל|שואלת|לשאול)(?![א-ת])")
+DELETE_ACCOUNT = re.compile(r"(?:(?:ת?מחק|תמחקו|תמחוק|למחוק|מחיקת)[^.?!]{0,8}?(?<![א-ת])(?:את )?(?:ה?חשבון(?! ה?סופי| של(?!י))|ה?משתמש שלי)|(?:לסגור|תסגור|לבטל|תבטל|ביטול)(?: לי)? (?:את )?ה?חשבון שלי)(?![א-ת])")
+
+
 async def answer(c, heard: str) -> tuple[str, str | None] | None:
     """(sentence, page to open) for a question with one true answer."""
     if LATE.search(heard) and not c.ids.get("work_order_id") and not c.ids.get("customer_id") and not await _named(c, heard):
@@ -204,6 +208,10 @@ async def answer(c, heard: str) -> tuple[str, str | None] | None:
             cust = await c.api.maybe(f"/customers/{due['customer_id']}") or {}
             at = H.to_local(datetime.fromisoformat(due["starts_at"])).strftime("%H:%M")
             return f"הביקור אצל {lead.short(cust.get('full_name') or 'הלקוח')} נקבע ל-{at}, והשעה כבר עברה, אז אי אפשר להזיז אותו. פתחתי את כרטיס הלקוח, ומשם כותבים בוואטסאפ או מתקשרים.", C._u("customer", id=due["customer_id"])
+    if DELETE_ACCOUNT.search(heard):
+        return "אין כפתור למחיקת החשבון. פונים למפעיל (הכתובת בעמוד הפרטיות).", None
+    if CUSTOMER_ASKS.search(heard):
+        return "בקישור הלקוח רק מאשר או לא מאשר. שאלות הוא שואל בוואטסאפ או בטלפון.", None
     if DELETE_CUSTOMER.search(heard):  # M7: there is no such button anywhere
         return "אי אפשר למחוק לקוח מהאפליקציה. אם צריך להסיר את הפרטים, פונים למפעיל (הכתובת בעמוד הפרטיות).", None
     if HAVE_ANY.search(heard) and not (await c.api.get("/customers?limit=1"))["items"]:  # M14

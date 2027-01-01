@@ -152,6 +152,8 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await type('#phone', '050-123 4567'); await type('#business_name', '<img src=x onerror=alert(1)>');
   // owner notes 18.12: the accessibility contact starts as the owner (name and phone typed above); no diagnosis visits by default
   eq(await page.$eval('#diag_on', (n) => n.checked), true, 'diagnosis visits on by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
+  eq(await page.$eval('#a11y_contact_email', (n) => n.value), EMAIL, 'a11y mail starts as the sign-in address');
+  await page.$eval('#a11y_contact_email', (n) => { n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('#submit'); eq((await active()).id, 'a11y_contact_email', 'focus on the one thing still missing');
   has(await text('#a11y_contact_email-err'), 'יש להזין אימייל', 'a11y mail required'); await type('#a11y_contact_email', 'no-at'); await page.click('#submit'); has(await text('#a11y_contact_email-err'), 'אינה תקינה', 'a11y mail format');
   await type('#a11y_contact_name', 'רכז <b>בדוי</b>'); await type('#a11y_contact_phone', '050-0000000'); await type('#a11y_contact_email', 'a11y@example.test');

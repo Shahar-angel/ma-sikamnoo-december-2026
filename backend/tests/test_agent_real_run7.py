@@ -1,4 +1,7 @@
 """Real run 7 (P1-P7): the shapes the real model took."""
+import uuid
+from app.services.agent import direct
+
 import pytest
 
 from app.api import bindings
@@ -208,3 +211,45 @@ def test_day_before_alone_saves_no_hours_and_the_card_shows_every_change(app, fa
     assert any("תבוטל" in x["value"] for x in card["lines"]), card
     assert t.press().status_code == 200
     assert app.get(f"{API}/appointments/{a['id']}/reminders", headers=hdr()).json()["prefs"] == {"day_before": True, "hours_before": None}
+
+
+def test_a_new_users_card_starts_with_the_sign_in_address_and_nothing_else_is_ready(app, fake, caplog):
+    live_on(app, Script())
+    fake.tables["profiles"] = [p for p in fake.tables["profiles"] if p["id"] != A]
+    me = hdr(email="roy@example.co")
+    script(app).add([call("propose_set_profile", full_name="רועי טל", phone="050-2340000", notifications=False)])
+
+    def send(said, cards=()):
+        return app.post(f"{API}/agent/turn", headers=me, json={"request_id": str(uuid.uuid4()), "transcript": [{"who": "user", "text": said}], "screen": "home", "ids": {}, "cards": list(cards)}).json()
+
+    r = send("רועי טל, 050-2340000, בלי התראות")
+    card = r["cards"][0]
+    assert card["ready"] and any(x.get("key") == "a11y_contact_email" and x["value"] == "roy@example.co" for x in card["lines"]), card
+    assert "נכנסתם" in r["say"] and "roy@example.co" not in r["say"], r["say"]
+    r = send("דניאל רז, 050-7654321, מזגן", [{"id": card["id"], "rev": card["rev"]}])
+    other = next(i for i in app.get(f"{API}/agent/items", headers=me).json()["cards"] if i["action"] == "open_job")
+    assert not other["ready"] and other["missing"][0]["question"] == brain.FIRST_PROFILE, other
+    refused = app.post(f"{API}/agent/approve", headers=me, json={"id": other["id"], "rev": other["rev"]})
+    assert refused.status_code == 409 and brain.FIRST_PROFILE in refused.text, refused.text
+    done = app.post(f"{API}/agent/approve", headers=me, json={"id": card["id"], "rev": card["rev"]}).json()
+    assert done["next"]["action"] == "open_job" and done["next"]["ready"], done
+    assert app.get(f"{API}/profile", headers=me).json()["a11y_contact_email"] == "roy@example.co"
+    assert app.get(f"{API}/profile/defaults", headers=me).json() == {"email": "roy@example.co"}
+    assert "roy@example.co" not in caplog.text
+
+
+@pytest.mark.parametrize("said", ["איפה הוא כותב לי שאלה?", "איך הלקוחה שואלת אותי משהו?", "הלקוח יכול לשאול שאלה דרך הקישור?"])
+def test_there_is_nowhere_for_the_customer_to_write_a_question(app, fake, said):
+    live_on(app, Script())
+    assert "רק מאשר או לא מאשר" in Talk(app).send(said)["say"]
+
+
+@pytest.mark.parametrize("said", ["תמחק לי את החשבון", "איך אני מוחק את החשבון שלי? אני רוצה למחוק את החשבון", "אפשר לסגור את החשבון שלי?"])
+def test_deleting_the_account_has_no_button(app, fake, said):
+    live_on(app, Script())
+    assert "למפעיל" in Talk(app).send(said)["say"]
+
+
+def test_other_accounts_and_questions_are_not_taken():
+    for said in ("תמחק את החשבון הסופי", "תמחק את החשבון של דנה", "איך אני שואל את הלקוח שאלה?", "איפה אני שולח חשבון?"):
+        assert not direct.DELETE_ACCOUNT.search(said) and not direct.CUSTOMER_ASKS.search(said), said

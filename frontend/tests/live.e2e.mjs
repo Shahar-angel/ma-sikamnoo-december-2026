@@ -304,7 +304,7 @@ await step('silence closes the conversation; a time limit warns first', async ()
   await openCall();
   await page.waitForFunction(() => !document.querySelector('.agent-frame'), { timeout: 20000 });
   await live(() => sessionStorage.removeItem('__fast'));
-  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('שקט'));
+  await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('שקט'));
   await provider('max:70'); await home(); await live(() => sessionStorage.setItem('__fast', '8'));
   await openCall();
   const talking = setInterval(() => live(() => window.__live.say('agent', '. ')).catch(() => {}), 500);
@@ -339,7 +339,7 @@ await step('network lost or the tab hidden: the microphone stops', async () => {
   await micOff('hidden');
   await home(); await openCall();
   await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), live(() => { window.dispatchEvent(new Event('offline')); })]);
-  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('נותק'));
+  await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('נותק'));
 });
 
 await step('first entry: no profile, the agent is there and leads; 320px and 200% zoom', async () => {

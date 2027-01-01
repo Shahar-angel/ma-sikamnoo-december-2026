@@ -22,6 +22,11 @@ async def get_profile(user: AuthUser = Depends(current_user), sb: Supabase = Dep
     return _out(rows[0])
 
 
+@router.get("/defaults")
+async def defaults(user: AuthUser = Depends(current_user)):
+    return {"email": user.email}  # what the form and the card start with; the person approves or changes it
+
+
 @router.put("", response_model=ProfileOut)
 async def put_profile(body: ProfileIn, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     data = body.model_dump(exclude_none=False)

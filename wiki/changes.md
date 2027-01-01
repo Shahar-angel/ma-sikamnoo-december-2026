@@ -2978,3 +2978,28 @@
 ## [2027-01-01 20:38] feature/launch-round
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
+## [2027-01-01 20:26] feature/agent-understanding
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_real_run7.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 20:54] feature/launch-round
+- עודכן: ` README.md `
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_real_run7.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` wiki/log.md `

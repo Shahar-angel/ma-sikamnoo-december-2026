@@ -60,7 +60,7 @@ function showDevice(on) {
 // The accessibility contact starts as the business owner (the coordinator may be the owner): while a contact field is still empty or was only filled by this default, it follows the details above.
 // Anything the owner types or records there is theirs from then on.
 const MIRROR = [[name, aName], [phone, aPhone], [ownerMail, aMail]];
-const follow = () => { for (const [src, dst] of MIRROR) if (!dst.dataset.own) { dst.value = src.value.trim(); } };
+const follow = () => { for (const [src, dst] of MIRROR) if (!dst.dataset.own) { dst.value = src.value.trim() || dst.dataset.start || ""; } };
 for (const [src, dst] of MIRROR) { src.addEventListener("input", follow); dst.addEventListener("input", () => { dst.dataset.own = "1"; }); } // the default is set from code, which fires no input event
 
 function validate(v) {
@@ -148,6 +148,10 @@ async function load() {
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
     first = true; // no profile yet
     fill({});
+  }
+  if (!aMail.value) { // the sign-in address as a start; what they type (also as their own e-mail) replaces it
+    const d = await api("/profile/defaults").catch(() => null);
+    if (d?.email && !aMail.value) aMail.value = aMail.dataset.start = d.email;
   }
   box.replaceChildren();
   form.hidden = false;
