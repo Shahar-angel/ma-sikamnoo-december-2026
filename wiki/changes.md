@@ -2804,3 +2804,19 @@
 ## [2027-01-01 17:15] feature/agent-understanding
 - עודכן: ` backend/app/services/agent/direct.py `
 - עודכן: ` backend/tests/test_agent_round5.py `
+
+## [2027-01-01 17:30] feature/agent-understanding
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/app/services/agent/guide.py `
+- עודכן: ` backend/app/services/live.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_offtopic.py `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/VOICE_AGENT_PLAN.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` wiki/log.md `

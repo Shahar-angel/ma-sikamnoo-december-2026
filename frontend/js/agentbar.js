@@ -10,12 +10,12 @@ import { showIntro } from "./intro.js";
 const SILENCE_MS = 30000, CONNECT_MS = 15000, WARN_S = 60;
 // The transcript may trail the request to understand it, and no event says it is complete: a turn waits until it was quiet for QUIET_MS (at most
 // QUIET_CAP_MS). Words that still arrive within LATE_MS of sending, with no new request after them, get one more turn.
-const QUIET_MS = 400, QUIET_CAP_MS = 1500, LATE_MS = 4000, FOLLOW_MS = 1500;
+const QUIET_MS = 400, QUIET_CAP_MS = 1500, LATE_MS = 4000, FOLLOW_MS = 1500, BYE_MS = 8000;
 const NOTICED = "ms.agentNotice", MSG = "ms.agentMsg";
 const AUDIO = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
 const DENIED = "אין הרשאה למיקרופון. לחצו על סמל המנעול ליד כתובת האתר ואפשרו מיקרופון, או הקליטו והקלידו.";
 const STATES = { connecting: "מתחבר", listening: "מקשיב", thinking: "מבין", speaking: "מדבר", muted: "מושתק" };
-const ENDED = { user: "השיחה הסתיימה", silence: "השיחה הסתיימה כי היה שקט. מה שנאמר נשמר, לוחצים וממשיכים", limit: "נגמר הזמן של השיחה. מה שנאמר נשמר", closed: "השיחה הסתיימה", net: "החיבור נותק. מה שנאמר נשמר", leave: "השיחה הסתיימה" };
+const ENDED = { user: "השיחה הסתיימה", silence: "השיחה הסתיימה כי היה שקט. מה שנאמר נשמר, לוחצים וממשיכים", limit: "נגמר הזמן של השיחה. מה שנאמר נשמר", closed: "השיחה הסתיימה", net: "החיבור נותק. מה שנאמר נשמר", leave: "השיחה הסתיימה", offtopic: "סגרתי את השיחה. כשתצטרכו, לוחצים ומדברים" };
 
 export const agentOn = () => !!(window.MS_CONFIG.live && window.RTCPeerConnection && navigator.mediaDevices?.getUserMedia);
 export const framed = window.self !== window.top;
@@ -252,6 +252,8 @@ function apply(c, out, delegation) {
   items = out.items || items;
   if (out.done) { forget(out.done); doc()?.querySelector(".agent-card")?.remove(); }
   tell(c, out.say, delegation);
+  clearTimeout(c.bye);
+  if (out.hangup) c.bye = setTimeout(() => { if (call === c) finish("offtopic"); }, BYE_MS); // the server ends the session too
   for (const x of out.cards) cards = [...cards.filter((y) => y.id !== x.id), x];
   if (out.fallback) trouble(out.say);
   const moved = out.navigate && out.navigate !== here();
@@ -415,7 +417,7 @@ function finish(why) {
   const c = call;
   if (!c || c.over) return;
   c.over = true; call = null;
-  for (const t of ["connect", "silence", "warn", "limit", "speaking", "drop", "late"]) clearTimeout(c[t]);
+  for (const t of ["connect", "silence", "warn", "limit", "speaking", "drop", "late", "bye"]) clearTimeout(c[t]);
   release(c); // the microphone first: whatever else fails, it is off
   try { if (c.dc?.readyState === "open") c.dc.send(JSON.stringify({ type: "session.close" })); c.dc?.close(); c.pc?.close(); } catch { /* already closed */ }
   audio.srcObject = null;

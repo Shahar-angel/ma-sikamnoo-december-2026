@@ -1,6 +1,7 @@
 """What the professional should do now (docs/LAUNCH_ROUND.md D and E). One function orders what the server's rules already say: answers that
 arrived, a visit today, forgotten facts (nextstep), what is missing here (missing), what waits for them. Deterministic: no model, nothing invented."""
 import logging
+import re
 from datetime import datetime, time, timedelta
 from urllib.parse import quote
 
@@ -17,6 +18,19 @@ IDLE = "הכול מסודר."
 def _entry(kind, key, line, question, label, href, cid=None, wid=None, name=None, ask=None) -> dict:
     return {"kind": kind, "key": key, "line": line, "question": question, "label": label, "href": href, "customer_id": cid, "work_order_id": wid, "name": name,
             "ask": ask, "sig": f"{kind}:{wid or cid or 'me'}:{key}"}
+
+
+TITLES = {"ד\"ר", "דר", "ד״ר", "דוקטור", "פרופ", "פרופ'", "מר", "אדון", "גברת", "גב'", "עו\"ד", "עו״ד", "הרב", "אינג'", "אדריכל", "אדריכלית", "מהנדס", "מהנדסת"}
+TRADES = re.compile(r"בע\"מ|בע״מ|ושות|ובניו|שיפוצים|אינסטלציה|חשמל|מיזוג|איטום|בניה|בנייה|עבודות|שירותי|צבעים|מסגרות|נגריה|נגרות|גינון|הובלות|אלומיניום|טכנאי|קבלן|העסק")
+
+
+def first_name(profile: dict | None) -> str:
+    """The professional's first name as saved, or "" when there is none to say: plain letters only, no title, not a business typed as a name."""
+    full = " ".join(str((profile or {}).get("full_name") or "").split())
+    if not full or TRADES.search(full):
+        return ""
+    word = next((w for w in full.split() if w.rstrip(".") not in TITLES and w not in TITLES), "")
+    return word if re.fullmatch(r"[א-תA-Za-z][א-תA-Za-z'׳-]{1,14}", word) else ""
 
 
 def text_of(e: dict) -> str:

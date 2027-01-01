@@ -75,7 +75,7 @@ def test_first_entry_fills_the_profile_by_talking_and_asks_about_notifications(a
     script(app).add([call("propose_set_profile", full_name="אבי לוי", business_name=None)])
     r = t.send("קוראים לי אבי לוי")
     assert "טלפון" in r["say"] and not r["cards"][0]["ready"]
-    assert {x["name"] for x in script(app).seen[-1][2]} == {"propose_set_profile", "drop_item"}  # nothing else exists yet
+    assert {x["name"] for x in script(app).seen[-1][2]} == {"propose_set_profile", "drop_item", "off_topic"}  # nothing else exists yet
     script(app).add([call("propose_set_profile", phone="052-7654321", owner_email="avi@gmail.com")])
     r = t.send("אפס חמש שתיים שבע שש חמש ארבע שלוש שתיים אחת, והמייל avi@gmail.com")
     assert "התראה" in r["say"]

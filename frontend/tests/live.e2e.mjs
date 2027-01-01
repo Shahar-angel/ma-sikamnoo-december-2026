@@ -377,6 +377,20 @@ await step('profile: saved by voice shows on the form, and what was typed but no
   await hangUp();
 });
 
+await step('three unrelated subjects in a row: back to the work each time, then the call ends by itself', async () => {
+  await page.goto(base + '/pages/profile.html', { waitUntil: 'networkidle0' }); await openCall('#agent-profile'); await waitSent('שלום');
+  await script();
+  await speak('ספר לי בדיחה'); await waitSent('העבודות');
+  await speak('מי ניצח אתמול בכדורגל'); await page.waitForFunction(() => window.__live.sent.some((e) => /ובחזרה|נחזור/.test(e.content || '')));
+  await live(() => sessionStorage.setItem('__fast', '20'));
+  const reloaded = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 20000 }); // the call is over: an ordinary page again
+  await speak('מה ההורוסקופ');
+  await reloaded;
+  await page.waitForFunction(() => document.body.textContent.includes('סגרתי את השיחה'));
+  await live(() => sessionStorage.removeItem('__fast'));
+  eq(await live(() => window.__live.mics), 0, 'a fresh page: no microphone');
+});
+
 await step('reduced motion: nothing moves', async () => {
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.goto(base + '/pages/profile.html', { waitUntil: 'networkidle0' }); await page.waitForSelector('.agent-bar');

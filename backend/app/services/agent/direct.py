@@ -27,6 +27,37 @@ JUST_DUE = timedelta(minutes=20)  # a visit whose hour has just passed cannot be
 OPEN_JOB = ("open", "awaiting_customer_approval", "awaiting_action", "in_progress")
 
 
+# ---- subjects that are not the app's (docs/VOICE_AGENT_PLAN.md). Only the obvious ones, and any tie to the work wins; in doubt the model decides.
+UNRELATED = re.compile(
+    r"(?<![א-ת])(?:(?:ספר|ספרי|תספר|תספרי|תגיד)(?: לי| לנו)? (?:איזה |עוד )?(?:בדיחה|סיפור|חידה)|תצחיק אותי|בדיחה טובה"
+    r"|(?:תכתוב|כתוב|תחבר|תמציא)(?: לי)? (?:איזה )?(?:שיר|קוד|סיפור|פואמה|מאמר|חיבור)(?![א-ת])|(?:תשיר|תנגן|תשמיע)(?: לי)?(?![א-ת])|שיר לי(?![א-ת])"
+    r"|מי (?:ניצח|זכה|הבקיע|ינצח)|תוצאות (?:ה)?(?:כדורגל|כדורסל|ליגה)|ראש הממשלה|למי להצביע|מה דעתך על (?:הממשלה|הבחירות|הפוליטיקה)"
+    r"|(?:תן|תביא)(?: לי)? מתכון|מתכון ל|איך (?:מבשלים|אופים)|ה?הורוסקופ|מה המזל (?:שלי|היום)|מה (?:היא )?(?:בירת|עיר הבירה)|מי המציא"
+    r"|תמליץ(?: לי)?(?: על)? (?:סרט|סדרה|מסעדה)|איזה סרט)")
+WORK = re.compile(
+    r"[0-9]|(?<![א-ת])[ובהלמשכ]{0,2}(?:לקוח|לקוחה|לקוחות|עבודה|עבודות|ביקור|אבחון|הצעה|מחיר|הערה|תזכורת|מועד|תאריך|כתובת|טלפון|תשלום|שקל|שקלים|חשבון|תוספת|פרופיל|עסק|מייל"
+    r"|אישור|קישור|הודעה|וואטסאפ|תמונה|חומרים|ספק|אצל|שלו|שלה|מחר|מחרתיים|היום|שעה|שבוע|תרשום|לרשום|תקליט|תזכיר|תקבע|לקבוע|תזיז|להזיז|תדחה|תבטל|לבטל|תשלח|לשלוח"
+    r"|תוסיף|תעדכן|תפתח|אישר|שילם)(?![א-ת])")
+EMERGENCY = re.compile(r"(?<![א-ת])(?:הצילו|התחשמלתי|נפצעתי|אני מדמם|אני מדממת|לא נושם|לא נושמת|יש שריפה|פרצה שריפה)(?![א-ת])")
+THANKS = re.compile(r"^[\s.,!]*(?:(?:תודה(?: רבה)?|אחלה תודה|יישר כוח)[\s,.!]*)+$")
+HOW_ARE = re.compile(r"^[\s.,!]*(?:(?:היי|שלום|אהלן)[\s,]+)?(?:מה שלומך|מה שלומכם|מה איתך|איך אתה|מה הולך)[\s?.!]*$")
+
+
+FREE_TEXT = {"text", "visit_note", "summary", "description", "title", "items", "estimate_lines", "scope"}
+
+
+async def unrelated(c, heard: str, items: list[dict]) -> bool:
+    """A joke, a song, the football: nothing in the words ties it to the work, and no question of ours is open."""
+    asked = {c.asked["key"] if c.asked else "", *(k for i in items for k, _ in i["result"].get("missing", []))}
+    if not UNRELATED.search(heard) or WORK.search(heard) or asked & FREE_TEXT:  # words we asked for are never thrown away
+        return False
+    said = pick.words_of(heard)
+    people = (await c.api.get("/customers?limit=100"))["items"]
+    jobs = (await c.api.get("/work-orders?limit=100"))["items"]
+    known = " ".join([x["full_name"] + " " + (x.get("address") or "") for x in people] + [w["title"] + " " + (w.get("address") or "") for w in jobs])
+    return not said & set(H.tokens(known))
+
+
 async def last_saved(c, minutes: timedelta = RECENT) -> list[dict]:
     """The items confirmed a moment ago, newest first."""
     rows = await c.sb.select("ai_tasks", {"owner_id": eq(UUID(c.user_id)), "task_type": "eq.agent", "status": "eq.confirmed", "order": "created_at.desc", "limit": "10"})

@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.agent_model = AgentModel(settings.openai_api_key, settings.openai_model) if app.state.live else None  # None: the agent answers with the typed fallback
     app.state.agent_limiters = (RateLimiter(20), RateLimiter(settings.agent_user_daily, 86400.0), RateLimiter(settings.agent_global_daily, 86400.0))  # turns: per user per minute and day, everyone per day
     app.state.agent_replies = {}
+    app.state.agent_unrelated, app.state.agent_ending = {}, set()  # api/agent: unrelated turns in a row per live session
     app.state.live_limiters = (RateLimiter(5), RateLimiter(settings.live_user_daily, 86400.0), RateLimiter(settings.live_global_daily, 86400.0))  # per user per minute, per day, everyone per day
     get_sender(settings.messaging, settings)  # same for the message sender: bad or partial settings stop the start
     app.state.sb = SupabaseFactory(http, settings)

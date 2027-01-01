@@ -1,5 +1,6 @@
 """The app-wide voice agent's routes (docs/VOICE_AGENT_PLAN.md). With LIVE_VOICE off every one is 404 and the app is as before.
 /agent/turn understands one turn; /agent/approve carries out a card the professional approved; neither keeps what was said."""
+import asyncio
 from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
@@ -74,6 +75,34 @@ async def _ctx(request: Request, user: AuthUser, sb: Supabase, turns=(), screen=
     return brain.Ctx(api, sb, str(user.id), datetime.now(timezone.utc), await api.maybe("/profile"), screen, ids or {}, list(turns))
 
 
+UNRELATED_MAX = 3  # in a row, in one live conversation: then it ends, so it stops costing
+BYE = "בשמחה, אני כאן כשתרצו לקדם את העבודות. סוגר בינתיים את השיחה, ובלחיצה חוזרים."
+GOODBYE_SECONDS = 8  # the time to say it, before the server itself ends the session
+
+
+def _count_unrelated(st, user: str, out: dict) -> None:
+    """Counted here, per live session: the page is not trusted with a limit. A typed or recorded turn has no session and only gets the sentence."""
+    session = st.live and st.live.active.get(user)
+    if not session:
+        return
+    was, n = st.agent_unrelated.get(user, (None, 0))
+    n = (n if was == session[0] else 0) + 1 if out["off_topic"] else 0
+    st.agent_unrelated[user] = (session[0], n)
+    if n < UNRELATED_MAX:
+        return
+    waiting = f" {out['cards'][0]['title']} מחכה על המסך." if out["cards"] else ""
+    out["say"], out["hangup"] = BYE + waiting, True
+
+    async def end():
+        await asyncio.sleep(GOODBYE_SECONDS)
+        if st.agent_unrelated.get(user) == (session[0], n):  # nothing relevant was said since
+            await st.live.end(user, session[0])
+
+    task = asyncio.create_task(end())
+    st.agent_ending.add(task)
+    task.add_done_callback(st.agent_ending.discard)
+
+
 @router.post("/turn")
 async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
     st = request.app.state
@@ -96,6 +125,7 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
         c.asked = body.asked and body.asked.model_dump()
         c.skipped, c.dismissed = {x[:80] for x in body.skipped}, {x[:120] for x in body.dismissed}
         out = await brain.turn(c, st.agent_model, [{"id": str(s.id), "rev": s.rev} for s in body.cards], body.start)
+        _count_unrelated(st, str(user.id), out)
     except BaseException:
         seen.pop(key, None)
         raise
@@ -134,7 +164,8 @@ async def guide_line(request: Request, screen: str = Query("home", pattern=r"^[a
     c = await _ctx(request, user, sb, screen=screen, ids=ids)
     got = await guide.entries(c, set(dismissed))
     e = got[0] if got else guide.idle(c)
-    return {"text": guide.text_of(e), "label": e["label"], "href": e["href"], "sig": e["sig"], "about": appguide.SCREENS.get(screen, ("", ""))[1]}
+    name = guide.first_name(c.profile) if screen == "home" else ""
+    return {"text": f"{name}, {guide.text_of(e)}" if name else guide.text_of(e), "label": e["label"], "href": e["href"], "sig": e["sig"], "about": appguide.SCREENS.get(screen, ("", ""))[1]}
 
 
 @router.get("/items")
