@@ -2753,3 +2753,8 @@
 - עודכן: ` frontend/pages/profile.html `
 - עודכן: ` frontend/tests/e2e.mjs `
 - ועוד 5
+
+## [2027-01-01 16:24] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/appguide.py `
+- עודכן: ` tools/agent-exam/scenarios5.py `
+- עודכן: ` wiki/log.md `
