@@ -253,3 +253,50 @@ def test_deleting_the_account_has_no_button(app, fake, said):
 def test_other_accounts_and_questions_are_not_taken():
     for said in ("תמחק את החשבון הסופי", "תמחק את החשבון של דנה", "איך אני שואל את הלקוח שאלה?", "איפה אני שולח חשבון?"):
         assert not direct.DELETE_ACCOUNT.search(said) and not direct.CUSTOMER_ASKS.search(said), said
+
+
+# ---- third security review (1.1.2027) ----
+def test_an_echoed_question_cannot_stall_the_server(app):
+    import time
+    live_on(app, Script([text("בסדר.")]))
+    job(app, customer(app))
+    t = Talk(app)
+    t.turns.append({"who": "agent", "text": (" או " * 375)[:1500]})
+    start = time.perf_counter()
+    t.send("טוב")
+    assert time.perf_counter() - start < 1  # was 2 seconds of one process
+
+
+def test_send_takes_the_price_on_the_screen_and_never_guesses_between_two():
+    import asyncio
+    from types import SimpleNamespace
+    from app.services.agent import direct
+    row = lambda n: {"id": n, "result": {"action": "draft_estimate", "work_order_id": f"w{n}", "for_customer": f"c{n}"}}
+    c = SimpleNamespace(profile={"x": 1}, sure=None, ids={}, now=None, api=None)
+    two = [row("1"), row("2")]
+    assert asyncio.run(direct.proposal(c, "תשלח", two, [{"id": "2", "rev": 1}])) == ("send_estimate", {"work_order_id": "w2"})
+    assert c.sure == "c2"
+    c.ids = {"work_order_id": "w1"}
+    assert asyncio.run(direct.proposal(c, "תשלח", two, [])) is None
+
+
+def test_a_new_turn_cannot_cancel_a_closing_that_began(app, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app.api import agent as api
+    monkeypatch.setattr(api, "GOODBYE_SECONDS", 0)
+
+    async def go():
+        gate, ended = asyncio.Event(), []
+
+        async def end(user, sid):
+            await gate.wait()
+            ended.append(sid)
+        st = SimpleNamespace(agent_unrelated={"u": ("s", 2)}, agent_ending={}, live=SimpleNamespace(active={"u": ("s", "sid", None)}, end=end))
+        api._count_unrelated(st, "u", {"off_topic": True, "say": ".", "cards": []})
+        await asyncio.sleep(0.01)
+        assert st.agent_ending.pop("u", None) is None and st.agent_ending  # what a new turn looks for is gone; the task is still held
+        gate.set()
+        await asyncio.sleep(0.01)
+        assert ended == ["s"] and not st.agent_ending
+    asyncio.run(go())

@@ -98,7 +98,12 @@ def _count_unrelated(st, user: str, out: dict) -> None:
     async def end():
         await asyncio.sleep(GOODBYE_SECONDS)
         if st.agent_unrelated.get(user) == (session[0], n):  # nothing relevant was said since
-            await st.live.end(user, session[0])
+            closing = f"closing:{user}"  # past this point a new turn must not cancel the closing half way; the dict keeps the task alive
+            st.agent_ending[closing] = st.agent_ending.pop(user, None)
+            try:
+                await st.live.end(user, session[0])
+            finally:
+                st.agent_ending.pop(closing, None)
 
     st.agent_ending[user] = asyncio.create_task(end())
 

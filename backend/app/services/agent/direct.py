@@ -171,7 +171,13 @@ async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple
             return "move_visit", {"work_order_id": nxt["work_order_id"], "appointment_id": nxt["id"], **({"delay_minutes": minutes.pop()} if len(minutes) == 1 else {})}
     if (person := new_person(heard)) and not await _named(c, person["customer_name"]):
         return ("open_job" if "title" in person else "create_customer"), (person if "title" in person else {"full_name": person["customer_name"], "phone": person["customer_phone"], **({"address": person["address"]} if "address" in person else {})})
-    if SEND.match(heard) and (draft := next((i["result"] for i in items if i["result"]["action"] == "draft_estimate" and i["result"].get("work_order_id")), None)):
+    drafts = [i for i in items if i["result"]["action"] == "draft_estimate" and i["result"].get("work_order_id")] if SEND.match(heard) else []
+    if on_screen := [i for i in drafts if any(s["id"] == str(i["id"]) for s in shown)]:
+        drafts = on_screen
+    if len(drafts) > 1:
+        return None  # two prices wait and neither is the one on the screen: never picked here
+    if drafts:
+        draft = drafts[0]["result"]
         c.sure = draft.get("for_customer")
         return "send_estimate", {"work_order_id": draft["work_order_id"]}
     vat = one_price(heard)

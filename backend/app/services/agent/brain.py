@@ -1179,7 +1179,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
 
     if spoke and not c.offer and re.fullmatch(r"[\s.,!]*(?:טוב|כן|אוקיי|יאללה|בסדר)[\s.,!]*", heard):  # M12: "טוב" picks neither of two
         asked = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
-        if either := re.search(r"([^.,:?!]+),? או ([^.?!]+)\?\s*$", asked):
+        if either := re.search(r"([^.,:?!]+),? או ([^.?!]+)\?\s*$", asked[-200:]):  # the client echoes this text: only its end is searched
             return finish(f"מה מהשניים: {either[1].strip()}, או {either[2].strip()}?")
     if previous := re.match(r"\s*(מה\??|לא שמעתי|מה אמרת)[\s?.!]*(לא שמעתי)?[\s?.!]*$", heard) and next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), ""):
         card = next((i for i in items if any(x["id"] == i["id"] for x in shown)), None)  # H17: again, and shorter
@@ -1390,7 +1390,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         if _website(heard):
             say = f"{WEBSITE} {say}"
         if c.prefilled:
-            say = f"{say} האימייל שאיתו נכנסתם כבר בכרטיס, אפשר לאשר או לשנות."
+            say = f"{say} האימייל שאיתו נכנסתם כבר בכרטיס ויופיע ללקוחות כאיש קשר לנגישות. אפשר לאשר או לשנות."
         if c.let_go:
             say = f"ירד מהמסך: {c.let_go}. {say}"
         if len(touched) > 1:
