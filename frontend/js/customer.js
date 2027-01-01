@@ -48,6 +48,17 @@ async function card(silent = false) {
   const flow = flowOf({ status: full.status, appts, agreements, diag: diagOn() });
   const bottom = [...(mail ? [mail] : []), el("p", { class: "text-links" }, el("a", { id: "full-file", href: `/pages/job.html?${q({ id: w.id })}` }, "לתיק העבודה המלא"), el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"))];
   mountStage(content, { w: { ...full, pending: w.pending }, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, changes, permissions, parts, again, top: [head], bottom, page: "card" });
+  takeStep();
+}
+
+// "?do=visit" (the next-step button of a card): press that step's button once. Nothing here sends anything by itself: the sheet or screen opens.
+const STEP = { visit: "#new-time, #set-visit", estimate: "#next-estimate", fix: "#fix-send", start: "#start-work", finish: "#next-finish" };
+function takeStep() {
+  const key = params.get("do");
+  if (!key) return;
+  params.delete("do");
+  window.history.replaceState(window.history.state, "", `?${params}`); // "history" alone is this page's own view
+  content.querySelector(STEP[key] || null)?.click();
 }
 
 // the customer's e-mail (optional): where their appointments are sent, to add to their own calendar. A link to a sheet, so the card stays focused.

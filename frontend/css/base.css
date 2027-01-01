@@ -708,3 +708,25 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 .waiting-card,.job-notice{border-inline-start:5px solid var(--hold)}
 .job-notice{border-inline-start-color:var(--act)}
 .waiting-card h2,.job-notice h2{font-size:18px}
+
+/* the customers board: a small search, four status tabs with counts, one card per customer */
+.bsearch{display:flex;gap:8px;align-items:flex-start}
+.bsearch .field{flex:1;min-width:0;flex-direction:row;flex-wrap:wrap;gap:8px}
+.bsearch .field input{flex:1 1 0;width:auto;min-width:0}
+.bsearch .field .error{flex-basis:100%;order:3}
+.bsearch>.btn{min-height:48px;padding-inline:12px}
+.btabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.btab{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:64px;padding:4px 2px;border-radius:12px;border:1px solid var(--card-line);background:var(--sf);color:var(--ink);font-size:14px;line-height:1.15;text-align:center;cursor:pointer}
+.btab .n{font-size:22px;font-weight:900;color:var(--pri)}
+.btab[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+.btab[aria-pressed=true] .n{color:#fff}
+.card.bcard{padding:12px;gap:10px}
+.bc-open{display:flex;flex-direction:column;align-items:flex-start;gap:2px;color:var(--ink);text-decoration:none;min-height:48px;border-radius:8px}
+.bc-open .name{font-size:20px;font-weight:900;color:var(--pri);text-decoration:underline;text-underline-offset:3px}
+.bc-open .sub{color:var(--mut);font-size:16px}
+.bc-actions{display:flex;gap:8px;align-items:stretch}
+.bc-actions .btn{min-height:48px;min-width:0;padding:4px 8px;font-size:16px}
+.bc-actions .bc-next{flex:3 1 0}
+.bc-actions .bc-wa{flex:2 1 0}
+.bc-extra:empty{display:none}
+.mine-card{background:none;border:0;box-shadow:none;padding:0}

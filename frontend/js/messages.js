@@ -143,6 +143,9 @@ export const msgAddition = ({ approved = false, approved_total, grand_total, ...
 // an approval in advance, up to a sum
 export const msgPermission = (p) => () => ({ body: blocks(block(approval("permission", p))), label: LABEL.approve });
 
+// "שליחה שוב" from a card: no words of its own, the message is whatever waits now (sendWa adds it)
+export const msgAgain = () => ({ body: "", label: LABEL.approve });
+
 // a visit moved: the new time in full, with the old one above it
 export const msgReschedule = ({ oldAt, newAt, ...a }) => () => {
   const p = approval("appointment", { ...a, starts_at: newAt });

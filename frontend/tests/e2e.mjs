@@ -150,8 +150,7 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   has(await text('#phone-err'), 'אינו תקין', 'phone'); eq((await active()).id, 'phone', 'focus');
   await type('#phone', '050-123 4567'); await type('#business_name', '<img src=x onerror=alert(1)>');
   // owner notes 18.12: the accessibility contact starts as the owner (name and phone typed above); no diagnosis visits by default
-  eq(await page.$eval('#diag_off', (n) => n.checked), true, 'diagnosis visits off by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
-  await page.click('#diag_on'); // the rest of this run exercises the diagnosis visit
+  eq(await page.$eval('#diag_on', (n) => n.checked), true, 'diagnosis visits on by default'); eq(await page.$eval('#a11y_contact_name', (n) => n.value), HTML_NAME, 'a11y name follows the owner'); eq(await page.$eval('#a11y_contact_phone', (n) => n.value), '050-123 4567', 'a11y phone follows the owner');
   await page.click('#submit'); eq((await active()).id, 'a11y_contact_email', 'focus on the one thing still missing');
   has(await text('#a11y_contact_email-err'), 'יש להזין אימייל', 'a11y mail required'); await type('#a11y_contact_email', 'no-at'); await page.click('#submit'); has(await text('#a11y_contact_email-err'), 'אינה תקינה', 'a11y mail format');
   await type('#a11y_contact_name', 'רכז <b>בדוי</b>'); await type('#a11y_contact_phone', '050-0000000'); await type('#a11y_contact_email', 'a11y@example.test');
@@ -1672,6 +1671,31 @@ await step('a sent addition is seen, sent again, changed (the old version cannot
   await page.click(`#wait-${ch.id}-cancel`); await page.waitForSelector(`#wait-${ch.id}-cancel-yes`); await page.click(`#wait-${ch.id}-cancel-yes`);
   await page.waitForFunction(() => !document.querySelector('.waiting-card'));
   eq((await apiGet(`/work-orders/${w.id}/changes`)).items[0].status, 'cancelled', 'the database state');
+});
+
+await step('customers board: tabs with counts, most urgent first, the next step and WhatsApp on each card, the microphone, search; home shows what waits', async () => {
+  const mk = async (name, phone) => (await apiPost('/customers', { full_name: name, phone, address: 'הדקל 7, רעננה' })).body;
+  const job = async (c, title) => { const w = (await apiPost('/work-orders', { customer_id: c.id, title, address: c.address })).body; await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' }); return w; };
+  const a = await mk('אורית בדויה-ארוכת-השם לבית משפחת כהן', '050-1110001'); const wa = await job(a, 'החלפת צנרת במקלחת הראשית ובשירותי האורחים');
+  eq((await apiPost(`/work-orders/${wa.id}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 26 * 3600000).toISOString().slice(0, 16) + ':00Z' })).status, 201, 'a visit waits');
+  const m = await mk('נועם בדוי', '050-1110002'); await job(m, 'תיקון דוד');
+  const board = async () => apiGet('/customers/board');
+  const count = async (k) => (await board()).items.filter((i) => i.group === k).length;
+  await go('/pages/customers.html'); await page.waitForSelector('.btab');
+  eq(await page.$$eval('.btab', (n) => n.map((x) => x.textContent)).then((t) => t.length), 4, 'four tabs');
+  eq(await page.$eval('.btab[aria-pressed=true]', (n) => n.dataset.tab), 'mine', 'opens on what waits for the professional');
+  eq(await page.$eval('.btab[data-tab=mine] .n', (n) => n.textContent), String(await count('mine')), 'the count');
+  eq((await text('#results')).includes('₪'), false, 'no amounts on the board');
+  eq(await page.$$eval('#results li', (n) => n.every((li) => li.querySelector('.bc-next') && li.querySelector('.bc-wa') && li.querySelector('.mic-agent'))), true, 'two buttons and the microphone on every card');
+  await shot('board-mine'); await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); eq((await overflow()).h <= 0, true, '320px: no sideways scroll'); await shot('board-mine-320'); await page.setViewport({ width: 1280, height: 800 }); if (SHOTS) await page.screenshot({ path: join(SHOTS, 'board-desktop.png') }); await page.setViewport(PHONE);
+  await page.click('.btab[data-tab=customer]'); await page.waitForSelector(`li[data-id="${a.id}"]`);
+  has(await text(`li[data-id="${a.id}"]`), 'המועד נשלח היום, אין תשובה', 'the one line'); await shot('board-customer');
+  await page.click(`#next-${a.id}`); await page.waitForFunction(() => window.__opened.length > 0); has(waText(await opened()), 'לאישור או דחייה', 'sent again from the card');
+  await page.click('.btab[data-tab=mine]'); await page.type('#q', 'נועם'); await page.click('.bsearch button[type=submit]'); await page.waitForSelector(`li[data-id="${m.id}"]`);
+  await page.evaluate(() => { window.__agent = []; document.addEventListener('agent:open', (e) => window.__agent.push(e.detail)); });
+  await page.click(`li[data-id="${m.id}"] .mic-agent`); eq(await page.evaluate(() => window.__agent[0].customer_id), m.id, 'the microphone names the customer');
+  await nav(() => page.click(`#next-${m.id}`)); await page.waitForSelector('dialog[open]'); await shot('board-next-step'); await closeSheet();
+  await go('/pages/home.html'); await page.waitForSelector('.mine-card li'); has(await text('#mine-h'), `מחכה לכם (${await count('mine')})`, 'home says how many'); await shot('home-mine');
 });
 
 await step('axe: public pages and their states', async () => {

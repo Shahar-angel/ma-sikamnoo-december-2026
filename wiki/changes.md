@@ -2110,3 +2110,24 @@
 - עודכן: ` frontend/js/ui.js `
 - נוסף: ` frontend/js/waiting.js `
 - עודכן: ` frontend/tests/e2e.mjs `
+
+## [2027-01-01 12:51] feature/tester-round
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_history.py `
+- עודכן: ` backend/tests/test_owner_notes.py `
+- עודכן: ` backend/tests/test_reminders.py `
+- עודכן: ` backend/tests/test_round3_fixes.py `
+- עודכן: ` backend/tests/test_voice.py `
+- עודכן: ` frontend/css/base.css `
+- נוסף: ` frontend/js/board.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` supabase/migrations/20270101100000_diagnosis_default_on.sql `
+- עודכן: ` supabase/tests/db.test.mjs `

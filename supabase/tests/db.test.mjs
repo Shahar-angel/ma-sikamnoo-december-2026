@@ -403,8 +403,8 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
-test('profile diagnosis_enabled: default false (since 18.12), boolean, the owner can switch it', async () => {
-  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
+test('profile diagnosis_enabled: default true (since 1.1.2027), boolean, the owner can switch it', async () => {
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
   await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
   await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
   assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
@@ -2253,13 +2253,13 @@ test('owner notes: push_subscriptions are the owner\'s, https only, one per devi
   await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
 })
 
-test('owner notes: a new profile has diagnosis visits off, an explicit choice stays', async () => {
+test('tester round: a new profile has diagnosis visits on, an explicit choice stays', async () => {
   const C = '00000000-0000-4000-8000-00000000000c', D = '00000000-0000-4000-8000-00000000000d'
   await db.exec(`insert into auth.users values ('${C}','c@example.test', now()), ('${D}','d@example.test', now())`)
   await pro(C, `insert into profiles (id, full_name) values ($1,'ג')`, [C])
-  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
-  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
-  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
+  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', false)`, [D])
+  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, true)
+  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, false)
 })
 
 test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {

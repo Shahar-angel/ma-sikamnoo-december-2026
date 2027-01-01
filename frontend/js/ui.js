@@ -46,9 +46,11 @@ export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, e
 export { grp };
 export const money = (v) => bdi(`₪${grp(v)}`);
 // A quick button and, beside it, the small microphone: "talk to the agent about this one" (agentbar.js listens for agent:open; only the known ids are sent).
+const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const micIcon = () => { const s = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }); s.append(svg("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }), svg("path", { d: "M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" })); return s; };
 export function agentMic(ids, name) {
   const b = el("button", { type: "button", class: "mic-agent noprint", "aria-label": `לדבר עם הסוכן על ${name}` });
-  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>'; // a fixed string, no data in it
+  b.append(micIcon());
   b.addEventListener("click", () => document.dispatchEvent(new CustomEvent("agent:open", { detail: Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) })));
   return b;
 }

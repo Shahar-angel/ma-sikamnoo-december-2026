@@ -109,7 +109,7 @@ const DRAFT = "ms.profileDraft";
 let saved = {};
 const draft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { return {}; } };
 const keep = (d) => { try { if (agentOn()) sessionStorage.setItem(DRAFT, JSON.stringify(d)); } catch { /* the typing is still on the screen */ } };
-const KEY = { vat_mode: (p) => (p.vat_mode === "exempt" ? "exempt" : "add"), diagnosis_enabled: (p) => (p.diagnosis_enabled === true ? "on" : "off"), notifications: (p) => (p.notifications === true ? "yes" : p.notifications === false ? "no" : "") };
+const KEY = { vat_mode: (p) => (p.vat_mode === "exempt" ? "exempt" : "add"), diagnosis_enabled: (p) => (p.diagnosis_enabled === false ? "off" : "on"), notifications: (p) => (p.notifications === true ? "yes" : p.notifications === false ? "no" : "") };
 const savedValue = (k) => (KEY[k] ? KEY[k](saved) : saved[k] ?? "");
 form.addEventListener("input", (ev) => { const k = ev.target.name; keep({ ...draft(), [k]: [ev.target.value, savedValue(k)] }); });
 function fill(p) {
