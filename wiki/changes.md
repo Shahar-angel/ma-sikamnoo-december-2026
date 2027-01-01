@@ -2171,3 +2171,17 @@
 - נוסף: ` frontend/js/intro.js `
 - עודכן: ` frontend/js/menu.js `
 - עודכן: ` frontend/tests/e2e.mjs `
+
+## [2027-01-01 13:18] feature/tester-round
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` README.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/tests/owner-final.test.mjs `
+- עודכן: ` frontend/tests/package.json `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

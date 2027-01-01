@@ -23,8 +23,8 @@ for (const bad of ["דנה@gmail.com", "a@דוגמה.co", "a@b", "a b@c.co", "<x
 // a new estimate after a rejection says so
 const items = [{ kind: "labor", description: "עבודה", amount: "300.00" }];
 const first = msgEstimate({ items, total: "354.00" })({}).body, again = msgEstimate({ items, total: "354.00", revised: true })({}).body;
-assert.ok(first.startsWith("שלחנו לך הצעת מחיר:") && !first.includes("מעודכנת"));
-assert.ok(again.startsWith("שלחנו לך הצעת מחיר מעודכנת:") && again.includes("סך הכול ₪354"));
+assert.ok(first.includes("*הצעת מחיר*") && !first.includes("מעודכנת"));
+assert.ok(again.includes("*הצעת מחיר מעודכנת*") && again.includes("*סך הכול: ₪354*"));
 
 // words that must not come back, and the wording that replaces them
 const js = readdirSync(join(import.meta.dirname, "../js")).map((f) => [f, readFileSync(join(import.meta.dirname, "../js", f), "utf8")]);
