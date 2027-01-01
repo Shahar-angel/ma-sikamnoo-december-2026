@@ -185,6 +185,19 @@ async def pick(c, action: str, row: dict | None, targets: dict, cid: str) -> tup
             {"key": "appointment_id" if action in VISIT else "work_order_id", "choices": [x[key] for x in hit[:3]], "found": hit}, None)
 
 
+def _holder(c, hit: list[dict], inside: set) -> str | None:
+    """Of several people named, the one in whose part of the words these values were said."""
+    score, cur = {x["id"]: 0 for x in hit}, None
+    for said in reversed(subject(c)):
+        for part in re.split(r"[,.;]| ואז | וגם ", said):
+            words = words_of(part)
+            cur = next((x["id"] for x in hit if set(H.tokens(x["full_name"])) <= words), cur)
+            if cur:
+                score[cur] += len(inside & (words - set().union(*(set(H.tokens(x["full_name"])) for x in hit))))
+    best = [i for i, n in score.items() if n and n == max(score.values())]
+    return best[0] if len(best) == 1 else None
+
+
 async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, str | None]:
     """The customer meant when the model named none -> (id, None), (None, question) or (None, None).
     Order: a name said in this subject, a street or a job that only one of them has, the screen."""
@@ -221,6 +234,9 @@ async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, st
             for t in subject(c):  # "זאת מהרצל", "בגג": which of them
                 if len(left := pointed(t) & {x["id"] for x in hit}) == 1:
                     return left.pop(), None
+            whole = words_of(" ".join(subject(c)))
+            if len({x["full_name"] for x in hit}) == len(hit) and all(set(H.tokens(x["full_name"])) <= whole for x in hit):
+                return _holder(c, hit, inside), None  # two full names are two people, not one doubt
             return None, f"יש כמה לקוחות כאלה: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"
     screen = await _on_screen(c) if allow_screen else None
     local_now = H.to_local(c.now)

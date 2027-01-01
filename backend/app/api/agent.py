@@ -98,9 +98,7 @@ def _count_unrelated(st, user: str, out: dict) -> None:
         if st.agent_unrelated.get(user) == (session[0], n):  # nothing relevant was said since
             await st.live.end(user, session[0])
 
-    task = asyncio.create_task(end())
-    st.agent_ending.add(task)
-    task.add_done_callback(st.agent_ending.discard)
+    st.agent_ending[user] = asyncio.create_task(end())
 
 
 @router.post("/turn")
@@ -119,6 +117,8 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
     await daily_quota(request, "agent:all", st.settings.agent_global_daily)
     seen[key] = None
     try:
+        if pending := st.agent_ending.pop(str(user.id), None):  # they spoke again: the goodbye is off before this turn is understood
+            pending.cancel()
         c = await _ctx(request, user, sb, [t.model_dump() for t in body.transcript], body.screen,
                        {k: str(v) for k, v in body.ids.model_dump().items() if v})
         c.subject, c.offer = body.subject, body.offer and str(body.offer)

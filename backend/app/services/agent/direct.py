@@ -16,7 +16,7 @@ AHEAD = re.compile(r"(?<![א-ת])איך (?:זה |העבודה )?(?:מתקדם|מ
 AGREED = re.compile(r"מה (?:בדיוק )?(?:הוא |היא |הם )?(?:אישר|אישרה|אישרו)(?![א-ת])|מה (?:כתוב|יש|כלול)(?: שם)? ב(?:הצעה|הצעת המחיר)|(?:בהצעה|על ההצעה)[^.?!]{0,20}מה (?:כתוב|יש)")
 LATE = re.compile(r"(?<![א-ת])(?:מאחר|מאחרת|אאחר|מתעכב|מתעכבת|באיחור|תקוע בפקק|תקועה בפקק)(?![א-ת])")
 PURE_TIME = re.compile(r"^[\s.,!]*(?:ב|בערך |איזה |עוד )?(?:(?:רבע|חצי) שעה|שעה(?: וחצי| ורבע)?|שעתיים|(?:[0-9]{1,3}|[א-ת]+(?: ו[א-ת]+)?) (?:דקות|דקה|שעות))[\s.,!]*$")
-SEND = re.compile(r"^[\s.,!]*(?:אז |טוב |יאללה )?(?:תשלח|שלח|תשלחי|לשלוח)(?: (?:לו|לה|את זה))?[\s.,!]*$")
+SEND = re.compile(r"^[\s.,!]*(?:אז |טוב |יאללה )?(?:תשלח|שלח|תשלחי|לשלוח)(?: (?:לו|לה|את זה|את ההצעה))?[\s.,!]*$")
 STARTED = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:התחלתי|התחלנו|מתחיל|מתחילה)(?: לעבוד| את העבודה)?[\s.,!]*$")
 DONE = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:גמרתי|סיימתי|גמרנו|סיימנו)(?: את העבודה)?[\s.,!]*$")
 CLOSE = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:סגור|תסגור|לסגור|תסגרי)(?: את העבודה)?[\s.,!]*$")
@@ -45,6 +45,8 @@ WORK = re.compile(
     r"[0-9]|(?<![א-ת])[ובהלמשכ]{0,2}(?:לקוח|לקוחה|לקוחות|עבודה|עבודות|ביקור|אבחון|הצעה|מחיר|הערה|תזכורת|מועד|תאריך|כתובת|טלפון|תשלום|שקל|שקלים|חשבון|תוספת|פרופיל|עסק|מייל"
     r"|אישור|קישור|הודעה|וואטסאפ|תמונה|חומרים|ספק|אצל|שלו|שלה|מחר|מחרתיים|שעה|שבוע|תרשום|לרשום|תקליט|תזכיר|תקבע|לקבוע|תזיז|להזיז|תדחה|תבטל|לבטל|תשלח|לשלוח"
     r"|תוסיף|תעדכן|תפתח|אישר|שילם)(?![א-ת])")
+DROPPING = re.compile(r"^[\s.,!]*(?:(?:טוב|אז|נו)[\s,]+)?(?:(?:עזוב|עזבי|לא משנה|תשכח מזה|תשכחי מזה|לא עכשיו|סבבה|יאללה)[\s.,!]*)+$")
+HEALTH = re.compile(r"(?:איזה|כמה) (?:כדור|כדורים|אקמול)|איזו תרופה|כואב לי[^.?!]{0,30}[?,.] ?(?:מה לקחת|מה עושים)")
 COMMAND = re.compile(r"תרשום|לרשום|תפתח|לפתוח|תקבע|לקוח(?:ה)? חדש|עבודה חדשה|הצעה|תעדכן|תזכיר")  # then the words are work, whatever they say
 EMERGENCY = re.compile(r"(?<![א-ת])(?:הצילו|התחשמל|התחשמלה|ריח (?:חזק )?(?:של )?גז|דליפת גז|נפל מהגג|נפל מהסולם|התחשמלתי|נפצעתי|אני מדמם|אני מדממת|לא נושם|לא נושמת|יש שריפה|פרצה שריפה)(?![א-ת])")
 THANKS = re.compile(r"^[\s.,!]*(?:(?:תודה(?: רבה)?|אחלה תודה|יישר כוח|(?:באמת )?אתה (?:הכי )?(?:חכם|תותח|אלוף|מלך|גאון)(?: שיש)?|באמת)[\s,.!]*)+$")
@@ -58,6 +60,8 @@ FREE_TEXT = {"text", "visit_note", "summary", "description", "title", "items", "
 async def unrelated(c, heard: str, items: list[dict]) -> bool:
     """A joke, a song, the football: nothing in the words ties it to the work, and no question of ours is open."""
     asked = {c.asked["key"] if c.asked else "", *(k for i in items for k, _ in i["result"].get("missing", []))}
+    if DROPPING.match(heard):
+        return False
     again = INSIST.match(heard) and len(heard.split()) <= 8 and c.led_back
     if not (UNRELATED.search(heard) or again) or WORK.search(heard) or asked & FREE_TEXT:  # words we asked for are never thrown away
         return False
@@ -96,6 +100,25 @@ async def _named(c, heard: str) -> bool:
     people = (await c.api.get("/customers?limit=100"))["items"]
     words = pick.words_of(heard)
     return any(words & set(H.tokens(x["full_name"])) for x in people)
+
+
+async def priced_job(c, items: list[dict]) -> dict | None:
+    """The job a bare price belongs to. An open card names it; without one, the job in hand only if nobody else was spoken of since."""
+    if items:
+        whose = {i["result"].get("for_customer") for i in items} - {None}
+        if len(whose) != 1:
+            return None
+        wids = {i["result"].get("work_order_id") for i in items} - {None}
+        if len(wids) != 1:
+            wids = [w["id"] for w in (await c.api.get("/work-orders?limit=100"))["items"] if w["customer_id"] in whose and w["status"] in OPEN_JOB]
+        return await c.api.maybe(f"/work-orders/{next(iter(wids))}") if len(wids) == 1 else None
+    wo = await job_in_hand(c)
+    if wo and not c.ids:
+        people = (await c.api.get("/customers?limit=100"))["items"]
+        for t in reversed(c.turns[:-1]):
+            if named := {x["id"] for x in people if set(H.tokens(x["full_name"])) <= pick.words_of(t["text"])}:
+                return wo if wo["customer_id"] in named else None
+    return wo
 
 
 def one_price(heard: str) -> dict | None:
@@ -148,8 +171,11 @@ async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple
             return "move_visit", {"work_order_id": nxt["work_order_id"], "appointment_id": nxt["id"], **({"delay_minutes": minutes.pop()} if len(minutes) == 1 else {})}
     if (person := new_person(heard)) and not await _named(c, person["customer_name"]):
         return ("open_job" if "title" in person else "create_customer"), (person if "title" in person else {"full_name": person["customer_name"], "phone": person["customer_phone"], **({"address": person["address"]} if "address" in person else {})})
+    if SEND.match(heard) and (draft := next((i["result"] for i in items if i["result"]["action"] == "draft_estimate" and i["result"].get("work_order_id")), None)):
+        c.sure = draft.get("for_customer")
+        return "send_estimate", {"work_order_id": draft["work_order_id"]}
     vat = one_price(heard)
-    if vat is not None and (wo := await job_in_hand(c)):
+    if vat is not None and (wo := await priced_job(c, items)):
         value = H.last_amount(H.tokens(heard))  # the sum of these words alone, not a phone number said before
         c.sure = wo["customer_id"]
         return "draft_estimate", {"work_order_id": wo["id"], "items": [{"kind": "labor", "description": wo["title"], "amount": str(value)}], **vat}

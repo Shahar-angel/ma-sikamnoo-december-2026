@@ -146,6 +146,7 @@ class Ctx:
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
         self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
+        self.let_go = None  # a card a correction replaced: it is named
         self.led_back = False  # the last answer brought them back from another subject
         self.sure = None  # a customer the server itself worked out (services/agent/direct.py)
         self.subject = False
@@ -181,11 +182,11 @@ def card_of(row: dict) -> dict:
     r = row["result"]
     fields = r.get("fields", {})
     lines = [{"key": k, "label": C.FIELDS[k][1], "value": C.card_value(k, v), "raw": v, "type": C.FIELDS[k][0], "money": k in C.MONEY_FIELDS}
-             for k, v in fields.items() if k in C.FIELDS and k != "force"]
+             for k, v in fields.items() if k in C.FIELDS and k != "force" and not (k == "hours_before" and not v)]  # "0 שעות" is never shown
     lines += [{"label": label, "value": value, "money": money} for label, value, money in r.get("extra", [])]
     missing = [{"key": k, "question": q, "label": C.FIELDS.get(k, ("", "", ""))[1], "type": C.FIELDS.get(k, ("text",))[0]} for k, q in r.get("missing", [])]
     return {"id": row["id"], "rev": row["rev"], "action": r["action"], "title": r["title"], "lines": lines, "missing": missing,
-            "ready": row["status"] == "completed", "sensitive": r["sensitive"], "button": r["button"], "page": r.get("page")}
+            "ready": row["status"] == "completed", "sensitive": r["sensitive"], "button": r["button"], "page": r.get("page"), **({"guessed": r["guessed"]} if r.get("guessed") else {})}
 
 
 def summary(row: dict) -> dict:
@@ -204,6 +205,10 @@ def spoken(card: dict, before: str = "") -> str:
     head = card["title"] + (". " + ", ".join(parts) if parts else "") + "."
     if any(line["money"] for line in card["lines"]):
         head += " המחיר על המסך."
+    if card.get("guessed"):  # N7: which job was taken is said, and a plain "נכון" does not approve a guess
+        head += f" בחרתי בעבודה: {card['guessed']}."
+        if not card["sensitive"]:
+            return head + " אומרים \"הראשון\" לאישור, או \"השני\" להחלפה."
     warning = next((x["value"].split(". ")[0] for x in card["lines"] if x["label"] == "שימו לב" and x["value"].split(". ")[0] not in before), None)
     if warning:
         head += f" שימו לב: {warning}."
@@ -354,6 +359,8 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
         if fields["description"] == fields["title"]:
             del fields["description"]  # never the same words twice
     cid = cid or old.get("for_customer")
+    persons = (old.get("persons") or await _persons(c)) if action.name == "record_note" else {}
+    fields = _mine(fields, persons, cid)
     if which:  # not clear which: the card keeps the question and nothing of a guess
         first = which["found"][0]
         targets = {}
@@ -385,11 +392,12 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
             asks.remove((k, _))
             missing = [m for m in missing if m[0] != k]
             asked.pop(k, None)
-    result = _planned({"action": action.name, "fields": fields, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
+    result = _planned({"action": action.name, "fields": fields, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}), **({"persons": persons} if persons else {}),
                        **known_when, **({"for_customer": cid} if cid else {}), **({"choices": which["choices"]} if which else {}), **({"asked": asked} if asked else {}), **({"tried": tried} if tried else {})}, action, plan, missing)
     if other:
         when = f" ({C.card_value('starts_at', other[0]['at'].isoformat())})" if other[0].get("at") else ""
         result["choices"] = other[1]
+        result["guessed"] = lead.short(first["title"])
         result["extra"] = [*result["extra"], ["לקחתי את הקרוב. האפשרות השנייה", f"{lead.short(other[0]['title'])}{when}. אמרו \"השני\" להחלפה", False]]
     if c.said.unwritten:
         result["extra"] = [*result["extra"], ["שימו לב", c.said.unwritten, False]]
@@ -416,9 +424,9 @@ WHICH = re.compile(r"יש כמה|התכוונתם ל|הכוונה ל|איזו?ה
 BREATH = re.compile(r"[,.;]| ואז | וגם | (?=ואצל )| (?=ו(?:תקבע|תרשום|תעדכן|תכין|תשלח|תוסיף|תבטל|תזיז|תפתח))")
 
 
-async def _by_person(c: Ctx) -> list[tuple[str, frozenset, bool, set]]:
+async def _by_person(c: Ctx, text: str | None = None) -> list[tuple[str, frozenset, bool, set]]:
     """The latest words cut at breaths: (part, whose it is, does it name them, which actions it may be). No name: still the same person."""
-    said = [x.strip() for x in BREATH.split(c.said.turns[-1] if c.said.turns else "") if x and x.strip()]
+    said = [x.strip() for x in BREATH.split(text if text is not None else c.said.turns[-1] if c.said.turns else "") if x and x.strip()]
     people = (await c.api.get("/customers?limit=100"))["items"]
     parts, who = [], frozenset()
     for part in said:
@@ -439,15 +447,33 @@ async def _left_out(c: Ctx, items: list[dict]) -> list[tuple[str, frozenset]]:
             if not any((not kinds or action in kinds) and (not whose or cid is None or cid in whose) for action, cid in have)]
 
 
-async def _own_words(c: Ctx, cid: str, text: str) -> str:
-    """M1: a note for one person never holds what was said about another."""
-    parts = await _by_person(c)
-    if len({whose for _, whose, _, _ in parts if whose}) < 2:
-        return text
-    mine = [p for p, whose, named, _ in parts if cid in whose and not named]
-    own = pick.job_words(" ".join(p for p, whose, _, _ in parts if cid in whose))
-    theirs = pick.job_words(" ".join(p for p, whose, _, _ in parts if whose and cid not in whose))
-    return ", ".join(mine) if mine and pick.job_words(text) & theirs - own else text
+NOTE_FILLER = {"אחד", "אחת", "שתיים", "שניים", "שלוש", "ראשון", "שני", "דבר", "אצל", "תרשום", "לרשום", "הערה", "ואצל"}
+
+
+async def _persons(c: Ctx) -> dict[str, str]:
+    """When one breath speaks of several people: {customer id: what was said about them}, from the newest words that do."""
+    people = {x["id"]: x["full_name"] for x in (await c.api.get("/customers?limit=100"))["items"]}
+    for text in pick.subject(c):
+        got: dict[str, list[str]] = {}
+        for part, whose, named, _ in await _by_person(c, text):
+            for cid in whose:
+                if named:
+                    part = re.sub(rf"(?<![א-ת])ו?(?:אצל |ל)?{re.escape(people[cid])}", "", part).strip(" :-")
+                if set(H.tokens(part)) - NOTE_FILLER - {":", "-"}:
+                    got.setdefault(cid, []).append(part)
+        if len(got) > 1:
+            return {cid: ", ".join(parts) for cid, parts in got.items()}
+    return {}
+
+
+def _mine(fields: dict, persons: dict, cid: str | None) -> dict:
+    """M1/P1: a note for one person never holds what was said about another. Checked when the card is drawn and again when it is saved."""
+    if cid in persons and fields.get("text"):
+        own = pick.job_words(persons[cid])
+        theirs = set().union(*(pick.job_words(v) for k, v in persons.items() if k != cid))
+        if pick.job_words(str(fields["text"])) & theirs - own:
+            return {**fields, "text": persons[cid]}
+    return fields
 
 
 async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
@@ -455,6 +481,8 @@ async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
     cust = await c.api.maybe(f"/customers/{cid}")
     jobs = (await c.api.get(f"/customers/{cid}/history?limit=8"))["items"]
     job = next((j for j in jobs if j["status"] != "closed"), None)
+    if lack.startswith("אי אפשר לקבוע ביקור"):
+        job = None  # nothing open takes a visit: a new job is the way
     step = (await _overview(c, {"id": job["work_order_id"], "title": job["title"], "status": job["status"]}))["next_step"] if job else "לפתוח עבודה חדשה?"
     if lack.startswith("אין ביקור"):
         for j in jobs:
@@ -477,6 +505,19 @@ def _unassigned(said: str, fields: dict) -> str:
         if words and not words & used and not re.search(r"[0-9]|לקוח|טלפון|כתובת|מייל|נייד|אפס|תוסיף|תרשום|תפתח", part):
             out.append(part)
     return ", ".join(out)[:200]
+
+
+async def _still_live(c: Ctx, name: str, targets: dict, fields: dict) -> bool:
+    """N3: "already saved" only while what was saved is still there (a visit cancelled since then is not)."""
+    table, dead = {"schedule_visit": ("appointments", ("cancelled", "declined")), "draft_estimate": ("agreements", ("superseded", "rejected")),
+                   "add_change": ("changes", ("cancelled", "rejected"))}.get(name, (None, ()))
+    wid = targets.get("work_order_id")
+    if not table or not wid:
+        return True
+    rows = [x for x in await C.records(c, wid, table) if x["status"] not in dead]
+    if table == "appointments" and fields.get("starts_at"):
+        rows = [x for x in rows if datetime.fromisoformat(x["starts_at"]) == datetime.fromisoformat(fields["starts_at"])]
+    return bool(rows)
 
 
 async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[dict | None, str]:
@@ -581,6 +622,9 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
             return None, c.ask
     asked_last = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
     certain = cid and (resolved or cid == c.sure or cid == await pick._on_screen(c) or (row and cid == row["result"].get("for_customer")))
+    if cid and not certain:  # the only full name in the latest words is not overruled by older ones
+        said = pick.words_of(latest)
+        certain = [x["id"] for x in (await c.api.get("/customers?limit=100"))["items"] if set(H.tokens(x["full_name"])) <= said] == [cid]
     if cid and not certain:
         pointed, question = await pick.who(c, json.dumps(raw, ensure_ascii=False), allow_screen=False)
         certain = pointed == cid and not question
@@ -592,18 +636,18 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     if cid and not certain and targets.get("work_order_id") != c.ids.get("work_order_id", "-") and (question := await _same_name(c, cid)):
         c.ask = question
         return None, question
-    if name == "record_note" and cid and raw.get("text"):
-        raw["text"] = await _own_words(c, cid, str(raw["text"]))
     if name == "add_change" and not items and not c.ids and not c.known and not await _names_a_customer(c) and not await direct.last_saved(c):
         c.ask = "אצל מי התוספת?"  # M5: nobody named and nothing in hand
         return None, c.ask
-    if cid and re.match(r"\s*לא(?![א-ת])", latest):  # M10: "לא, דנה לוי": the person changes, the day and hour stay
-        if wrong := next((i for i in reversed(items) if i["result"]["action"] == name and i["result"].get("for_customer") not in (None, cid)), None):
+    if cid and re.match(r"\s*לא(?![א-ת])(?!\s*,?\s*(?:משנה|גם)(?![א-ת]))", latest):  # M10: "לא, דנה לוי": the person changes, the day and hour stay
+        said_name = pick.words_of(" ".join(latest.split()[1:5])) & set(H.tokens((await c.api.maybe(f"/customers/{cid}") or {}).get("full_name") or ""))
+        if wrong := said_name and next((i for i in reversed(items) if i["result"]["action"] == name and i["result"].get("for_customer") not in (None, cid)), None):
             if (when := wrong["result"].get("fields", {}).get("starts_at")) and not args.get("date"):
                 local = H.to_local(datetime.fromisoformat(when))
                 args = {**args, "date": local.date().isoformat(), "time": local.strftime("%H:%M")}
             if await store.change(c.sb, wrong, "dismissed"):
                 items.remove(wrong)
+                c.let_go = wrong["result"]["title"]
     if name == "open_job" and targets.get("customer_id") == cid and cid and not args.get("customer_name") and not c.sent_back and not re.search("עבודה חדשה|תפתח|לפתוח|עוד עבודה", said_all):
         wanted = pick.job_words(str(args.get("title") or ""))
         for j in (await c.api.get(f"/customers/{cid}/history?limit=8"))["items"]:
@@ -613,6 +657,10 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     if row and cid and row["result"].get("for_customer") not in (None, cid):
         row = None  # another customer now: a new subject, nothing is carried over
     row = row or _match([i for i in items if not cid or i["result"].get("for_customer") in (None, cid)], name, targets, raw)
+    if name == "send_estimate" and not row:  # P3: a price that waits on a card is what gets sent, on the same card
+        row = next((i for i in items if i["result"]["action"] == "draft_estimate" and i["result"].get("for_customer") in (None, cid) and i["result"].get("work_order_id")), None)
+        if row:
+            targets = {"work_order_id": row["result"]["work_order_id"]}
     # open_job may be for a new customer; every other action with a target is about someone who already exists
     if name != "open_job" and action.targets and not cid and not targets.get(action.targets[0]) and not (row and row["result"].get(action.targets[0])) and not c.sent_back:
         if await _names_a_customer(c):
@@ -697,8 +745,9 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     if not row and not which and new and len(c.turns) > 1 and not re.search("שוב|עוד פעם|עוד אחד|עוד אחת|נוסף", latest):
         for r in await direct.last_saved(c, timedelta(minutes=10)):
             if r["action"] == name and r.get("for_customer") == cid and all(r.get(k) == v for k, v in targets.items() if v) and all(r.get("fields", {}).get(k) == v for k, v in new.items()):
-                c.ask = f"כבר נשמר: {r['title']}."
-                return None, c.ask
+                if await _still_live(c, name, targets, r.get("fields", {})):
+                    c.ask = f"כבר נשמר: {r['title']}."
+                    return None, c.ask
     saved = await save_proposal(c, action, row, targets, new, asks, cid, which)
     if name == "create_customer" and (rest := _unassigned(latest, saved["result"]["fields"])):  # kept on the card, offered after saving
         saved = await store.change(c.sb, saved, saved["status"], {**saved["result"], "rest": rest, "extra": [*saved["result"].get("extra", []), ["עוד אמרתם", rest, False]]}) or saved
@@ -799,6 +848,7 @@ async def execute(c: Ctx, row: dict, rev: int, via: str) -> dict:
     if not claimed:
         raise AppError(409, "status_changed", "הכרטיס השתנה. בדקו אותו ואשרו שוב")
     done = list(r.get("done", []))
+    r = {**r, "fields": _mine(r["fields"], r.get("persons", {}), r.get("for_customer"))}  # a change shows the card again
     try:
         plan = await action.plan(c, {**r["fields"], **{t: r[t] for t in action.targets if r.get(t)}})
         # the records may have moved since the card was drawn. A half-done item whose steps come from its own fields goes on as it was.
@@ -1068,8 +1118,14 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         out["cards"] = [card_of(items[-1])] if items and not c.offered else []
         return finish(say)
 
-    if heard and c.turns[-1]["who"] == "user" and YES.match(heard):  # decided here, not by the model
+    spoke = heard and c.turns[-1]["who"] == "user"
+    first_one = re.fullmatch(r"[\s.,!]*(?:כן[\s,]+)?(?:את )?הראשון[\s.,!]*", heard)
+    if heard and c.turns[-1]["who"] == "user" and (YES.match(heard) or first_one):  # decided here, not by the model
         ready = [i for i in items if i["status"] == "completed" and any(s["id"] == i["id"] and s["rev"] == i["rev"] for s in shown)]
+        if first_one:
+            ready = [i for i in ready if i["result"].get("guessed")]
+        elif len(ready) == 1 and ready[0]["result"].get("guessed") and not ready[0]["result"]["sensitive"]:
+            return finish("הראשון או השני?")
         if len(ready) > 1:
             return finish("מה לאשר: " + " או ".join(i["result"]["title"] for i in ready[:3]) + "?")
         if ready:
@@ -1087,14 +1143,20 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             if items:
                 out["cards"] = [card_of(items[0])]
                 return finish(f"נשמר: {done['title']}. נשאר: {spoken(out['cards'][0])}")
+            before = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
+            if waiting := re.search(r"עוד לא רשמתי: (.+?)\.(?: |$)", before):  # never dropped for the next step
+                return finish(f"נשמר: {done['title']}. נשאר: {waiting[1]}. מה לרשום שם?")
             return finish(f"נשמר: {done['title']}. {await next_hint(c, row['result'], done['page']) or 'מה עוד?'}")
 
+    if spoke and not c.offer and re.fullmatch(r"[\s.,!]*(?:טוב|כן|אוקיי|יאללה|בסדר)[\s.,!]*", heard):  # M12: "טוב" picks neither of two
+        asked = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
+        if either := re.search(r"([^.,:?!]+),? או ([^.?!]+)\?\s*$", asked):
+            return finish(f"מה מהשניים: {either[1].strip()}, או {either[2].strip()}?")
     if previous := re.match(r"\s*(מה\??|לא שמעתי|מה אמרת)[\s?.!]*(לא שמעתי)?[\s?.!]*$", heard) and next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), ""):
         card = next((i for i in items if any(x["id"] == i["id"] for x in shown)), None)  # H17: again, and shorter
         out["cards"] = [card_of(card)] if card else []
         return finish(f"מחכה לאישור: {card['result']['title']}." if card else f"אמרתי: {re.split(r'(?<=[.?!]) ', previous)[0]}")
 
-    spoke = heard and c.turns[-1]["who"] == "user"
     if spoke and re.fullmatch(r"[\s.…,?!]*(?:(?:אה+|אמ+|המ+)[\s.…,?!]*)*", heard):  # M14: silence gets one example
         example = "\"קוראים לי...\"" if not c.profile else "\"תקבע ביקור לדנה מחר בעשר\"" if c.ids else "\"מה עכשיו?\""
         return finish(f"אני כאן. אפשר לומר למשל: {example}.")
@@ -1114,6 +1176,21 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     if spoke and direct.EMERGENCY.search(heard) and not direct.COMMAND.search(heard):
         gas = "לצאת משם, לא להדליק כלום, ולהתקשר 102 כיבוי אש" if "גז" in heard else "להתקשר עכשיו 101 מגן דוד אדום"
         return finish(f"קודם בטיחות: {gas}. מספרי חירום: 101, 102, 100.")
+    if spoke and direct.HEALTH.search(heard) and not direct.COMMAND.search(heard):  # P6: one caring clause, then the work
+        say, card = await redirect(c, items)
+        out["cards"], out["off_topic"] = [card_of(card)] if card else [], True
+        say = next((say.removeprefix(h).strip() for h in (*HERE, *BACK) if say.startswith(h)), say)
+        return finish(f"מקווים שתרגישו טוב, ועל זה כדאי לשאול רופא או רוקח. {say}")
+    mine = None if c.profile else next((i for i in items if i["result"]["action"] == "set_profile" and i["result"]["fields"].get("full_name")), None)
+    if spoke and mine and (person := direct.new_person(heard)):  # P2: their own name is known, so this is someone else: kept, never lost
+        known = [H.tokens(_person(i["result"].get("fields", {}))) for i in items] + [H.tokens(mine["result"]["fields"]["full_name"])]
+        if H.tokens(person["customer_name"]) not in known:
+            args = person if "title" in person else {"full_name": person["customer_name"], "phone": person["customer_phone"], "address": person.get("address")}
+            row, _ = await _propose(c, "open_job" if "title" in person else "create_customer", args, items)
+            if row:
+                items[:] = [mine, *(i for i in items if i["id"] != mine["id"])]  # the profile comes first, then them
+                out["cards"] = [card_of(mine)]
+                return finish(f"רשמתי את {person['customer_name']}. קודם נסיים את הפרופיל: {spoken(out['cards'][0])}")
     c.led_back = _led_back(c)
     if spoke and await direct.unrelated(c, heard, items):
         return await back()
@@ -1242,6 +1319,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             return finish(FALLBACK)
     text = text or retried  # it had nothing more to hand over: its own question stands
     if off and not c.touched and not dropped:
+        if direct.DROPPING.match(heard):  # P5: letting go is never another subject
+            return finish("בסדר, עזבנו את זה. מה עוד?")
         return await back()
     if c.touched and model is not None and not accepted and (lost := await _left_out(c, items)):
         everything = await _by_person(c)
@@ -1278,9 +1357,11 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             if quiet:
                 say = f"עדכון בכרטיס: {', '.join(dict.fromkeys(quiet))}. {say}"
         if left := ", ".join(f"\"{p[:80]}\"" for p, _ in (await _left_out(c, items))[:3]):
-            say = f"עוד לא רשמתי: {left}. אמרו לי מה לעשות שם. {say}"
+            say, c.ask = f"{say} עוד לא רשמתי: {left}.", None  # one subject, one question: the rest is only named
         if _website(heard):
             say = f"{WEBSITE} {say}"
+        if c.let_go:
+            say = f"ירד מהמסך: {c.let_go}. {say}"
         if len(touched) > 1:
             say = "רשמתי: " + ", ".join(t["result"]["title"] for t in touched) + ". נתחיל בראשון. " + say
         if c.ask and WHICH.match(c.ask):  # M11: one question per answer, "which one" first

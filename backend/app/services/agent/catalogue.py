@@ -448,17 +448,18 @@ async def _reminders(c, f):
     if not a:
         return _none_there("תזכורות לביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     cur = (await c.api.get(f"/appointments/{a['id']}/reminders?limit=1"))["prefs"]
-    hours = f.get("hours_before", cur["hours_before"])
-    if f.get("day_before") is False and not hours and not cur["day_before"] and not cur["hours_before"]:  # M13
+    hours = f.get("hours_before") if "day_before" in f or "hours_before" in f else cur["hours_before"]  # nobody asked for hours: none are saved
+    if not (f.get("day_before") or hours or cur["day_before"] or cur["hours_before"]) and ("day_before" in f or "hours_before" in f):  # M13
         return _not_found("תזכורות לביקור", "work_order_id", "אין תזכורות לביקור הזה, אז לא שיניתי כלום.")
-    if "day_before" in f and f.get("hours_before") == 0:
-        f.pop("hours_before")  # "0 שעות" is never shown nor saved
-        hours = None
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
     missing = [] if "day_before" in f or "hours_before" in f else [("day_before", FIELDS["day_before"][2])]
     if f.get("day_before") and day_before_at(a["starts_at"]) <= c.now:
         missing.append(("hours_before", "כבר מאוחר לתזכורת של יום לפני. אפשר כמה שעות לפני, כמה?"))
-    return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות", extra=[("מועד הביקור", card_value("starts_at", a["starts_at"]), False)])
+    # whatever is saved is on the card, also what nobody said
+    also = [] if "day_before" in f or not body["day_before"] else [("תזכורת יום לפני", "כן, כמו עכשיו", False)]
+    if "hours_before" not in f and cur["hours_before"] and not body["hours_before"]:
+        also.append(("תזכורת שעות לפני", f"{cur['hours_before']} שעות, תבוטל", False))
+    return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות", extra=[("מועד הביקור", card_value("starts_at", a["starts_at"]), False), *also])
 
 
 # ---- what happened, the estimate, additions, permissions ----
@@ -509,6 +510,10 @@ async def _send_estimate(c, f):
     if not wo:
         return _not_found("שליחת הצעת מחיר", "work_order_id")
     a = await _latest(c, wo["id"], "agreements", ("draft", "rejected", "pending"))
+    if not a and f.get("items"):  # a price still on a card: written and sent in one press
+        body = {"items": f["items"], "add_vat": f.get("add_vat", (c.profile or {}).get("vat_mode") != "exempt"), "is_estimate": True, "terms": "הצעת מחיר"}
+        return Plan(f"שליחת הצעת המחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body), lambda r: ("POST", f"/agreements/{r[0]['id']}/submit", {"version": r[0]["version"]})],
+                    _priced(f, True), _u("job", id=wo["id"]), {"message": "estimate", "work_order_id": wo["id"]}, True, "אישור ושליחה", resume=True)
     if not a:
         return Plan(f"שליחת הצעה ל{cust['full_name']}", missing=[("items", "עוד אין הצעת מחיר. מה הפריטים והמחירים?")], sensitive=True)
     steps = []

@@ -2870,3 +2870,16 @@
 - עודכן: ` tools/agent-exam/missions.py `
 - עודכן: ` tools/agent-exam/scenarios2.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 19:12] feature/agent-understanding
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/app/services/agent/guide.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- נוסף: ` backend/tests/test_agent_real_run7.py `
+- עודכן: ` wiki/log.md `

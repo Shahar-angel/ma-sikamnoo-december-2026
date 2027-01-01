@@ -73,7 +73,11 @@ async def submit_agreement(id: UUID, body: Submit, request: Request, user: AuthU
     row = await _submit(request, user, sb, "work_agreements", id, body, "agreement_submitted")
     for old in await sb.select("work_agreements", {"work_order_id": eq(UUID(str(row["work_order_id"]))), "status": eq(Status.pending)}):
         if old["id"] != row["id"]:  # M6: exactly one estimate waits for the customer
-            await _move(request, sb, user, "work_agreements", UUID(str(old["id"])), {Status.pending}, "superseded", "agreement_withdrawn")
+            try:
+                await _move(request, sb, user, "work_agreements", UUID(str(old["id"])), {Status.pending}, "superseded", "agreement_withdrawn")
+            except AppError as e:
+                if e.status != 409:  # answered in between: the old one no longer waits, and the new one was sent
+                    raise
     return row
 
 
