@@ -1998,3 +1998,8 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:17] feature/launch-round
+- עודכן: ` CLAUDE.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
