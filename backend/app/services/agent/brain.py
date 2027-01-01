@@ -19,11 +19,15 @@ from app.services.agent.spoken import _durations, DATE_QUESTION, Said, day_he, v
 
 log = logging.getLogger("app")
 MAX_STEPS, MAX_CALLS, TURN_SECONDS = 4, 8, 25
+ACTS = re.compile("התחלתי|סיימתי|גמרתי|תקבע|לקבוע|תזיז|להזיז|תדחה|תקדים|תבטל|לבטל|בטל |תשלח|לשלוח|תרשום|לרשום|תוסיף|להוסיף|תעדכן|לעדכן|תכין|להכין|תפתח|לפתוח|תסגור|לסגור|תמחק|מאחר|תחזיר|רוצה עוד|עוד משהו|תיקון|לא קיבל|הנחה|תוריד|לקוח חדש|עבודה חדשה|הצעת מחיר")
+ASKS = re.compile(r"\s*ו?(מה|מתי|איפה|כמה|איזה|מי|האם|יש |תן לי|תגיד|תזכיר|תקריא|איך|למה)(?![א-ת])")
+PROPOSE_NOW = ("Do not ask which customer, job, visit or time. Call the matching propose_ tool now with whatever was said and leave the rest out: "
+               "the server finds it or asks.")
 _YES = "כן|נכון|אוקיי|אוקי|בסדר|מאשר|מאשרים|מאשרת|תאשר|אשר|תשמור|תשמרו|שמור|זהו|מעולה|מצוין|מצויין|יאללה|סגור|סבבה|אחלה|יופי|בטח|ברור|מאה אחוז"
 _POLITE, _END = "תודה|רבה|אחי", r"(?:[\s.,!?]+|$)"
 # the whole utterance: confirmations, with polite words around them ("סגור את התיק" is not one)
 YES = re.compile(rf"^[\s.,!?]*(?:(?:{_POLITE}){_END})*(?:(?:{_YES}){_END}(?:(?:{_POLITE}){_END})*)+$")
-CLAIMS = re.compile(r"(?<![֐-׿])ו?(נשמר|שמרתי|נשלח|שלחתי|קבעתי|ביטלתי|מחקתי|סגרתי|פתחתי|עדכנתי|בוצע)")
+CLAIMS = re.compile(r"(?<![֐-׿])ו?(נשמר|שמרתי|נשלח|שלחתי|קבעתי|ביטלתי|מחקתי|סגרתי|פתחתי|עדכנתי|בוצע)|(?<!כבר )(?<!לא )(?<!טרם )(?<![֐-׿])ו?(?:בוטל|נקבע|עודכן)[הו]?(?![֐-׿])")
 MONEY = re.compile(r"₪\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:₪|שקלים|שקל|ש\"ח)")
 FALLBACK = "לא הצלחתי להבין כרגע. אפשר להגיד שוב, או להקליט ולהקליד כמו תמיד."
 TAP = "את זה מאשרים רק בלחיצה על הכפתור בכרטיס."
@@ -47,9 +51,14 @@ Rules:
 - To drop a subject call drop_item. To move to a screen call open_screen.
 - When you answer in text (questions, status, help): Hebrew, at most two short sentences, one question at most, say the one next step. Do not read amounts aloud unless asked for them; say "המחיר על המסך".
 - Who is meant: a name beats the screen. "הוא", "לה", "לו" mean the customer last spoken about. "ההוא מהרצל", "זה עם הדוד", "האחרון שהוספתי", "הבא בתור": look it up (find_customer, visits) and let the card show who; if two fit, ask. "הראשון", "השני" on the home or appointments screen count in the order of the visits tool. No name at all: ask whose.
-- A question, a thought ("אולי אזיז, נראה"), a condition about the future, a quote of what someone else said, a complaint or sarcasm is not an order: answer, or ask whether to prepare it. "אפשר לבטל?" may prepare the card; nothing happens without approval. You never act later by yourself. A customer's yes by phone is not their approval: it comes from their link.
+- A question, a thought ("אולי אזיז, נראה"), a condition about the future ("אם הוא יאשר אז..." - say you cannot do that by yourself and offer a note), a quote of what someone else said, a complaint or sarcasm is not an order: answer, or ask whether to prepare it. "אפשר לבטל?" may prepare the card; nothing happens without approval. You never act later by yourself. A customer's yes by phone is not their approval: it comes from their link.
 - Moving a visit: "בשעה", "ביום", "בשבוע" later is delay_minutes (60, 1440, 10080), negative for "תקדים". "בין שמונה לעשר" is the start, 08:00, and say so. "שבוע הבא", "אחרי החגים", "מתישהו" are not a date: ask. To restore a cancelled visit, schedule it again at the time in the overview.
 - Several subjects, long stories and interruptions: keep every fact in its own item, answer a side question and return to the open item without asking again for what was said. An answer belongs to the question its content fits, not necessarily the last one. "מה נשאר?": summarize open_items. "הכל לא נכון": drop that item only and start it again. "לא אמרתי את זה": do not argue, ask what is right.
+- "תוסיף לפירוט העבודה" changes the job's description (propose_update_job), it is not a note.
+- When an action is asked for, always propose it at once with what was said, even when the customer, job, visit or time are missing. Never ask who, which or when yourself: the server asks.
+- "הבא" / "הבא בתור" is next_visit from the visits tool. "איפה אני צריך להיות עכשיו" with nothing today: say the next one too.
+- What is in an estimate or what was approved: the items and the total from the overview. You know what was billed, not expenses, so not profit. There is no human here and no recurring visit: say so, and offer to do it by pressing, or the next visit.
+- A new customer with a problem or work said is one propose_open_job. Two things for one customer are two proposals.
 - To change or remove one line of an estimate pass the whole list from the open item with only that line changed. Check the job's stage before adding work: before the estimate is approved it is a line in the estimate, after approval it is an addition (propose_add_change), and an approved estimate is not edited.
 - When a step is not possible yet or was already done, say it once with the step that comes first. What the app cannot do (invoices, calls, navigation, ordering parts, personal reminders, free messages): say so and offer what it can. No professional advice and no chat: one polite sentence and back to the work.
 - Never ask for, keep or repeat card numbers, passwords or ID numbers.
@@ -125,6 +134,7 @@ class Ctx:
         self.turns = turns = [{**t, "text": scrub(t["text"])} if t["who"] == "user" else t for t in turns]
         self.said = Said([t["text"] for t in turns if t["who"] == "user"], now)
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
+        self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
 
 
@@ -169,15 +179,19 @@ def summary(row: dict) -> dict:
     return {"id": row["id"], "rev": row["rev"], "title": r["title"], "missing": [which.get(k) or C.FIELDS.get(k, ("", "לקוח"))[1] for k, _ in r.get("missing", [])], "status": row["status"]}
 
 
-def spoken(card: dict) -> str:
+def spoken(card: dict, before: str = "") -> str:
     """What is said about a card. Built here, never by the model: no amounts."""
     if card["missing"]:
         return f"{card['title']}. {card['missing'][0]['question']}"
-    parts = [f"{line['label']}: {line['value']}" for line in card["lines"] if not line["money"] and line.get("type") != "email" and line["label"] != "שימו לב"][:5]
-    head = card["title"] + (". " + ". ".join(parts) if parts else "") + "."
+    # two short sentences at most: who and when (or what), and one warning; the rest is on the card
+    plain = [line for line in card["lines"] if not line["money"] and line.get("type") != "email" and line["label"] != "שימו לב"]
+    parts = [f"{line['label']}: {line['value']}" for line in ([x for x in plain if x.get("type") == "when"] or plain[:3])]
+    head = card["title"] + (". " + ", ".join(parts) if parts else "") + "."
     if any(line["money"] for line in card["lines"]):
         head += " המחיר על המסך."
-    head += "".join(f" {line['label']}: {line['value']}." for line in card["lines"] if line["label"] == "שימו לב")
+    warning = next((x["value"].split(". ")[0] for x in card["lines"] if x["label"] == "שימו לב" and x["value"].split(". ")[0] not in before), None)
+    if warning:
+        head += f" שימו לב: {warning}."
     return head + (f" לאישור לוחצים על \"{card['button']}\"." if card["sensitive"] else " נכון?")
 
 
@@ -212,7 +226,7 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
     others = [x for x in (await c.api.get(f"/customers?q={quote(key[:40])}&limit=20"))["items"]
               if x["id"] != customer_id and key in H.tokens(x["full_name"])]
     if not others:
-        return None if said else f"מדובר אצל {cust['full_name']}? אמרו את השם."
+        return None if said else f"הכוונה ל{cust['full_name']}?"
     rest = lambda name: set(H.tokens(name)) - {key}
     for toks in reversed(c.said.tokens):
         heard = {v for t in toks for v in variants(t)}
@@ -221,6 +235,21 @@ async def _same_name(c: Ctx, customer_id: str) -> str | None:
             return None if hit[0]["id"] == customer_id else f"התכוונתם ל{hit[0]['full_name']}?"
     names = [cust["full_name"], *(x["full_name"] for x in others)][:3]
     return f"יש כמה לקוחות בשם {key}: {', '.join(names)}. למי הכוונה?"
+
+
+async def _which_of(c: Ctx, text: str) -> str | None:
+    """The question, when the latest words say a name that several customers have and the answer does not cover them all."""
+    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
+    people = (await c.api.get("/customers?limit=100"))["items"]
+    screen = await pick._on_screen(c)
+    told = latest.union(*(pick.words_of(t) for t in pick.subject(c)))  # "דנה", asked which, "לוי": together they name one
+    for word in sorted(latest):
+        hit = [x for x in people if word in H.tokens(x["full_name"])]
+        if len(hit) < 2 or any(x["id"] == screen or set(H.tokens(x["full_name"])) <= told for x in hit):
+            continue
+        if not all(x["full_name"] in text for x in hit):
+            return f"יש כמה לקוחות בשם {word}: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"
+    return None
 
 
 async def _names_a_customer(c: Ctx) -> bool:
@@ -338,15 +367,37 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
     return saved
 
 
+# words of an action -> the items that can carry it
+SAID_ACTIONS = (
+    (r"לקוח(?:ה)? חדש", ("create_customer", "open_job")), (r"עבודה חדשה|תפתח", ("open_job", "create_customer")),
+    (r"תקבע|לקבוע|ביקור (?:ביום|ליום|מחר|היום)", ("schedule_visit", "open_job", "move_visit")), (r"תזיז|להזיז|תדחה|תקדים|תעביר", ("move_visit", "schedule_visit", "update_job")),
+    (r"תבטל|לבטל", ("cancel_visit", "cancel_change", "withdraw_estimate", "revoke_permission", "set_reminders", "set_profile")),
+    (r"תרשום|לרשום|הערה", ("record_note", "update_job", "open_job", "draft_estimate", "add_change")),
+    (r"כתובת|טלפון|מייל", ("update_customer", "create_customer", "open_job", "update_job", "set_profile")),
+    (r"הצעה|הצעת מחיר", ("draft_estimate", "send_estimate", "withdraw_estimate", "open_job")), (r"תוספת|תוסיף", ("add_change", "draft_estimate", "record_note", "update_job", "open_job", "create_customer", "update_customer", "set_profile")),
+    (r"תשלח|לשלוח", ("send_estimate", "send_visit", "send_link", "add_change", "ask_permission", "set_reminders")),
+    (r"התחלתי", ("start_work",)), (r"סיימתי|גמרתי", ("finish_job", "close_job", "record_note")))
+BREATH = re.compile(r"[,.;]| ואז | וגם | (?=ואצל )| (?=ו(?:תקבע|תרשום|תעדכן|תכין|תשלח|תוסיף|תבטל|תזיז|תפתח))")
+
+
 async def _left_out(c: Ctx, items: list[dict]) -> str | None:
-    """Two or more customers named in one breath and one of them has nothing recorded: never lost silently."""
-    latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
+    """Several things said in one breath: each one is an item, or is quoted back as not recorded. Nothing is lost silently."""
+    said = [x.strip() for x in BREATH.split(c.said.turns[-1] if c.said.turns else "") if x and x.strip()]
     people = (await c.api.get("/customers?limit=100"))["items"]
-    named = [x for x in people if set(H.tokens(x["full_name"])) <= latest]
-    if len(named) < 2:
+    parts, who = [], set()
+    for part in said:
+        words = pick.words_of(part)
+        who = {x["id"] for x in people if set(H.tokens(x["full_name"])) <= words} or who  # no name: still the same person
+        named = bool({x["id"] for x in people if set(H.tokens(x["full_name"])) <= words})
+        kinds = {a for rx, actions in SAID_ACTIONS if re.search(rx, part) for a in actions}
+        if kinds or named:
+            parts.append((part, who, kinds))
+    if len(parts) < 2:
         return None
-    have = " ".join([i["result"]["title"] for i in items]) + " ".join(str(i["result"].get("for_customer")) for i in items)
-    return next((x["full_name"] for x in named if x["full_name"] not in have and x["id"] not in have), None)
+    have = [(i["result"]["action"], i["result"].get("for_customer")) for i in items]
+    lost = [part for part, whose, kinds in parts
+            if not any((not kinds or action in kinds) and (not whose or cid is None or cid in whose) for action, cid in have)]
+    return ", ".join(f"\"{x[:80]}\"" for x in lost[:3]) or None
 
 
 async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
@@ -355,6 +406,11 @@ async def _nothing_there(c: Ctx, cid: str, lack: str) -> str:
     jobs = (await c.api.get(f"/customers/{cid}/history?limit=8"))["items"]
     job = next((j for j in jobs if j["status"] != "closed"), None)
     step = (await _overview(c, {"id": job["work_order_id"], "title": job["title"], "status": job["status"]}))["next_step"] if job else "לפתוח עבודה חדשה?"
+    if lack.startswith("אין ביקור"):
+        for j in jobs:
+            gone = [a for a in await C.records(c, j["work_order_id"], "appointments") if a["status"] in ("cancelled", "declined")]
+            if gone and j["status"] != "closed":
+                return f"{lack} אצל {cust['full_name']}: הביקור של {C.card_value('starts_at', gone[-1]['starts_at'])} כבר בוטל. לקבוע מועד חדש?"
     return f"{lack} אצל {cust['full_name']}. {step}"
 
 
@@ -362,13 +418,70 @@ MOVES = re.compile(r"תזיז|להזיז|הזזה|תדחה|לדחות|דחה|ת�
 BOOKS = re.compile(r"תקבע|לקבוע|קבע לי|תרשום ביקור|ביקור (?:ב|ליום|מחר)|תוסיף ביקור|עוד ביקור")
 
 
+def _unassigned(said: str, fields: dict) -> str:
+    """What was said with a new customer and went into none of their fields."""
+    used = pick.job_words(" ".join(str(v) for v in fields.values()))
+    out = []
+    for part in (x.strip() for x in re.split(r"[,.;]", said)):
+        words = pick.job_words(part) - {"תודה", "בבקשה", "זהו", "שמור", "תשמור"}
+        if words and not words & used and not re.search(r"[0-9]|לקוח|טלפון|כתובת|מייל|נייד|אפס|תוסיף|תרשום|תפתח", part):
+            out.append(part)
+    return ", ".join(out)[:200]
+
+
 async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[dict | None, str]:
     if isinstance(args.get("starts_at"), str):  # one string instead of the two fields (the exams' scripted model)
         day, _, hour = args["starts_at"].partition("T" if "T" in args["starts_at"] else " ")
         args = {**{k: v for k, v in args.items() if k != "starts_at"}, "date": day, "time": hour[:5] or None}
     said_all = " | ".join(pick.subject(c))
+    latest = c.said.turns[-1] if c.said.turns else ""
+    previous = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
+    if not items and not ACTS.search(latest):
+        if re.match(r"\s*(אה+|אוי)?[, ]*(זה|זאת) של ", latest):  # a remark is not an order
+            c.ask = "הבנתי. מה לעשות עם זה?"
+            return None, c.ask
+        if re.match(r"\s*כן(?![א-ת])", latest) and previous.endswith("מה עוד?"):  # nothing was offered
+            c.ask = "אין כרגע משהו שמחכה לאישור. מה לעשות?"
+            return None, c.ask
+    again = None  # H12: "תחזיר אותו" is the cancelled visit, at its day and hour
+    if re.search("תחזיר|להחזיר", latest):
+        got = await pick.coming(c, cancelled=True)
+        gone = [a for a in got if a["status"] == "cancelled" and datetime.fromisoformat(a["starts_at"]) > c.now]
+        here = await pick._on_screen(c)
+        gone = [a for a in gone if a["customer_id"] == here] or gone
+        if len(gone) == 1:
+            again = gone[0]
+            name, args = "schedule_visit", {"work_order_id": again["work_order_id"], "visit_kind": again["kind"]}
+    if name == "create_customer" and (work := args.get("title") or args.get("description")):  # H9: a job came with the new customer
+        name, args = "open_job", {"customer_name": args.get("full_name"), "customer_phone": args.get("phone"), "address": args.get("address"), "title": work}
+    every = name == "cancel_visit" and re.search("כולם|כל הביקורים|את כל", latest)
+    if every:  # H5: one card per visit of that day, each with its own press
+        day = H.find_date(H.tokens(latest), H.to_local(c.now))[0] or H.to_local(c.now).date()
+        got = await pick.coming(c)
+        that = sorted((a for a in got if a["status"] not in ("cancelled", "declined") and H.to_local(datetime.fromisoformat(a["starts_at"])).date() == day), key=lambda a: a["starts_at"])
+        saved = None
+        for a in that:
+            if not any(i["result"].get("appointment_id") == a["id"] for i in items):
+                saved = await save_proposal(c, C.ACTIONS[name], None, {"work_order_id": a["work_order_id"], "appointment_id": a["id"]}, {}, [], a["customer_id"])
+                items.append(saved)
+                c.touched[saved["id"]] = saved
+        if saved:
+            return saved, ""
+    amounts = {a["value"] for t in pick.subject(c)[:1] for a in H.amounts(H.tokens(t)) if a["value"] is not None and a["value"] >= 50}
+    if name == "withdraw_estimate" and len(amounts) == 1:  # H2: "הוא רוצה יותר בזול, אלפיים ומאה": a new estimate
+        name, args = "draft_estimate", {"work_order_id": args.get("work_order_id"), "item_id": args.get("item_id")}
     if name == "move_visit" and BOOKS.search(said_all) and not MOVES.search(said_all) and not any(i["result"]["action"] == name for i in items):
         name, args = "schedule_visit", {**args, "item_id": None, "appointment_id": None}  # booking never moves an existing visit
+    new_name = args.get("full_name" if name == "create_customer" else "customer_name") if name in ("create_customer", "open_job") else None
+    if new_name and not args.get("customer_id") and not re.search("לקוח[ה]? חדש", said_all):
+        same = [x for x in (await c.api.get("/customers?limit=100"))["items"] if H.tokens(x["full_name"]) == H.tokens(str(new_name))]
+        if len(same) == 1:  # a saved name is that customer, not a new one
+            args = {**{k: v for k, v in args.items() if k not in ("customer_name", "full_name")}, "customer_id": same[0]["id"]}
+            if name == "create_customer":
+                name, args["item_id"] = "update_customer", None
+    described = re.search(r"[לב]פירוט(?: העבודה)?[,: ]+(.+)", c.said.turns[-1] if c.said.turns else "")
+    if name == "add_change" and described:  # "תוסיף לפירוט העבודה ..." is the job's description, not a priced addition
+        name, args = "update_job", {"work_order_id": args.get("work_order_id"), "customer_id": args.get("customer_id"), "description": described[1]}
     action = C.ACTIONS[name]
     targets = {t: _uuid(args.get(t)) for t in action.targets if t != "record_id" and args.get(t)}
     raw = {k: v for k, v in args.items() if k in action.fields}
@@ -380,6 +493,10 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     if not cid and row:
         cid = row["result"].get("for_customer")
     resolved = False
+    if not cid and name == "move_visit" and not await pick._on_screen(c) and re.search("מאחר|איחור|מתעכב|תקוע", said_all) and not await _names_a_customer(c):
+        got = (await c.api.get(f"/appointments?from={quote(c.now.isoformat())}&to={quote((c.now + timedelta(days=2)).isoformat())}&limit=30"))["items"]
+        if nxt := next((a for a in sorted(got, key=lambda a: a["starts_at"]) if a["status"] not in ("cancelled", "declined")), None):  # H13: late = the next visit
+            cid, targets, resolved = nxt["customer_id"], {"work_order_id": nxt["work_order_id"], "appointment_id": nxt["id"]}, True
     if not cid and action.targets and name not in ("create_customer", "mark_news_seen"):
         cid, question = await pick.who(c, json.dumps(raw, ensure_ascii=False), allow_screen=not raw.get("customer_name"))
         if question:
@@ -395,7 +512,16 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
                 return None, f"The latest words name {other['full_name']} (customer_id {other['id']}), not {cust['full_name']}. Propose again for them."
             c.ask = f"התכוונתם ל{other['full_name']}?"
             return None, c.ask
+    asked_last = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
     certain = cid and (resolved or cid == await pick._on_screen(c) or (row and cid == row["result"].get("for_customer")))
+    if cid and not certain:
+        pointed, question = await pick.who(c, json.dumps(raw, ensure_ascii=False), allow_screen=False)
+        certain = pointed == cid and not question
+        cust = await c.api.maybe(f"/customers/{cid}")
+        if cust and cust["full_name"] in asked_last and re.match(r"\s*(כן|נכון)(?![א-ת])", c.said.turns[-1] if c.said.turns else ""):
+            certain = True  # "מדובר אצל ...?" "כן"
+        elif cust and pointed and pointed != cid and (other := await c.api.maybe(f"/customers/{pointed}")) and set(H.tokens(other["full_name"])) & set(H.tokens(cust["full_name"])):
+            cid, certain, targets = pointed, True, {t: pointed for t in ("customer_id",) if t in action.targets}
     if cid and not certain and targets.get("work_order_id") != c.ids.get("work_order_id", "-") and (question := await _same_name(c, cid)):
         c.ask = question
         return None, question
@@ -425,6 +551,11 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     else:
         c.said.day = date.fromisoformat(old["day"]) if old.get("day") else None
         c.said.at = time.fromisoformat(old["at"]) if old.get("at") else None
+    if name == "set_reminders" and targets.get("appointment_id") and re.search("בלי תזכור|(?:תבטל|לבטל|בטל).*תזכור", latest):
+        cur = (await c.api.get(f"/appointments/{targets['appointment_id']}/reminders?limit=1"))["prefs"]
+        if not cur["day_before"] and not cur["hours_before"]:
+            c.ask = "אין תזכורות לביקור הזה, כך שאין מה לבטל."
+            return None, c.ask
     late = name == "move_visit" and bool(raw.get("delay_minutes") or before.get("delay_minutes") or re.search("מאחר|איחור|מתעכב", said_all))
     if name == "move_visit" and not late and not before.get("starts_at") and targets.get("appointment_id") and (args.get("date") or args.get("time") or c.said.day or c.said.at):
         visit = next((a for a in await C.records(c, targets["work_order_id"], "appointments") if a["id"] == targets["appointment_id"]), None)
@@ -436,16 +567,34 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
                 c.said.at = c.said.at or current.time()
     if old.get("choices") and not (args.get("date") or args.get("time")) and c.said.parts:
         c.said.parts[-1] = []  # "הראשון", "של יום ראשון" chose which one: it is not a new date or hour
+    said_now = H.tokens(c.said.turns[-1] if c.said.turns else "")
+    relative = name == "move_visit" and re.search("תדחה|לדחות|תקדים|להקדים", " ".join(said_now)) and len(_durations(said_now)[0]) == 1 and H.find_time(said_now) is None
+    if relative:  # "תדחה בחצי שעה": counted from the visit, whatever moment the model worked out
+        args, raw, late = {**args, "date": None, "time": None, "delay_minutes": None}, {k: v for k, v in raw.items() if k != "delay_minutes"}, True
     if name == "move_visit" and not args.get("delay_minutes") and not (args.get("date") or args.get("time")):
-        said_now = H.tokens(c.said.turns[-1] if c.said.turns else "")
         minutes = _durations(said_now)[0]
         if len(minutes) == 1 and (re.search("מאחר|איחור|מתעכב|דחה|דחות|קדים", said_all) or before or old):  # "בחצי שעה" to "בכמה זמן?"
             raw["delay_minutes"] = minutes.pop() * (-1 if "קדים" in said_all else 1)
-    if name == "draft_estimate" and not raw.get("items") and not before.get("items") and targets.get("work_order_id"):
-        amounts = [a["value"] for t in pick.subject(c) for a in H.amounts(H.tokens(t)) if a["value"] is not None and a["value"] >= 50]
-        if len(amounts) == 1 and (wo := await c.api.maybe(f"/work-orders/{targets['work_order_id']}")):  # one price, no lines: the job itself
-            raw["items"] = [{"kind": "labor", "description": wo["title"], "amount": str(amounts[0])}]
+    if name == "draft_estimate" and targets.get("work_order_id") and (wo := await c.api.maybe(f"/work-orders/{targets['work_order_id']}")):
+        said_amounts = [a["value"] for t in pick.subject(c) for a in H.amounts(H.tokens(t)) if a["value"] is not None and a["value"] >= 50]
+        old_ag = await C._latest(c, wo["id"], "agreements", ("draft", "rejected", "pending"))
+        have = before.get("items") or (old_ag and [{"kind": i["kind"], "description": i["description"], "amount": str(i["amount"])} for i in old_ag["items"] if i.get("amount") is not None])
+        rows = raw.get("items") or []
+        if re.search("הנחה|תוריד|להוריד|תפחית", latest) and have and len(amounts) == 1:  # H2: computed here, shown, pressed
+            off, big = next(iter(amounts)), max(range(len(have)), key=lambda i: Decimal(have[i]["amount"] or 0))
+            if Decimal(have[big]["amount"] or 0) > off:
+                less = [{**x, "amount": f"{Decimal(x['amount']) - off:.2f}"} if i == big else x for i, x in enumerate(have)]
+                c.said.amounts |= {Decimal(x["amount"]) for x in less if x["amount"]}
+                raw = {**raw, "items": less, **({"add_vat": old_ag["add_vat"]} if old_ag else {})}
+                c.said.turns = [t.replace("כל אחד", "") for t in c.said.turns]
+        elif len(said_amounts) == 1 and not any(x.get("amount") for x in rows) and len(rows) <= 1 and (rows or not before.get("items")):  # one price: the job itself
+            raw["items"] = [{"kind": "labor", "description": (rows[0].get("description") if rows else "") or wo["title"], "amount": str(said_amounts[0])}]
+        elif not rows and have and len(amounts) == 1:  # a new total for an estimate that exists
+            raw["items"] = [{"kind": "labor", "description": wo["title"], "amount": str(next(iter(amounts)))}]
+    held = before.get("starts_at") or old.get("day")
+    c.said.asked_far = H.to_local(datetime.fromisoformat(before["starts_at"])).date() if before.get("starts_at") else date.fromisoformat(old["day"]) if held else None
     c.said.own = {v for k, v in {**(c.profile or {}), **before}.items() if k in ("full_name", "phone", "owner_email") and v}
+    c.said.sure = "בטוח?" in previous and not re.match(r"\s*לא(?![א-ת])", latest)
     c.said.tried = {k: v for k, (v, heard) in old.get("tried", {}).items() if heard != _heard(c)}  # refused on an EARLIER turn
     c.said.refused = {}
     if "starts_at" in action.fields and not (late and not args.get("time")):  # "מאחר ... מחר": how much later, not a new time
@@ -455,8 +604,14 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
             c.said.remember()
             if c.said.day and c.said.at and not before.get("starts_at"):
                 raw["starts_at"] = {"date": None, "time": None}
+    if old.get("choices") or any(k in ("work_order_id", "appointment_id", "customer_id") for k, _ in old.get("missing", [])):
+        raw = {k: v for k, v in raw.items() if not before.get(k)}  # H6: answering "which one" changes nothing else
     new, asks = C.clean(raw, c.said, before)
+    if again:
+        new["starts_at"], asks = again["starts_at"], [x for x in asks if x[0] != "starts_at"]
     saved = await save_proposal(c, action, row, targets, new, asks, cid, which)
+    if name == "create_customer" and (rest := _unassigned(latest, saved["result"]["fields"])):  # kept on the card, offered after saving
+        saved = await store.change(c.sb, saved, saved["status"], {**saved["result"], "rest": rest, "extra": [*saved["result"].get("extra", []), ["עוד אמרתם", rest, False]]}) or saved
     items[:] = [i for i in items if i["id"] != saved["id"]] + [saved]
     c.touched[saved["id"]] = saved
     return saved, ""
@@ -468,7 +623,7 @@ async def _overview(c: Ctx, wo: dict) -> dict:
     f = flow.flow_of(wo["status"], appts, ags, (c.profile or {}).get("diagnosis_enabled") is not False, c.now)
     return {"work_order_id": wo["id"], "title": wo["title"], "status": wo["status"], "stage": f["stage"], "next_step": flow.next_step(wo["status"], f, appts, ags),
             "visits": [{"id": a["id"], "kind": a["kind"], "at": C.card_value("starts_at", a["starts_at"]), "status": a["status"]} for a in appts[-6:]],
-            "estimate": [{"status": a["status"], "total": a["total_amount"]} for a in ags[:3]],
+            "estimate": [{"status": a["status"], "total": a["total_amount"], "items": [{"description": i["description"], "amount": i.get("amount")} for i in a.get("items") or []]} for a in ags[:3]],
             "additions": [{"id": x["id"], "description": x["description"], "status": x["status"], "amount": x["additional_amount"]} for x in changes[:6]],
             "permissions": [{"status": x["status"], "up_to": x["maximum_amount"], "scope": x["permitted_scope"]} for x in perms[:4]],
             "questions": [u["question"] for u in updates if u.get("question")][:3]}
@@ -483,35 +638,33 @@ async def _read(c: Ctx, name: str, a: dict) -> dict:
             jobs = (await c.api.get("/work-orders?limit=100"))["items"]
             ids = dict.fromkeys(w["customer_id"] for w in jobs if w["status"] != "closed" and words & {v for t in H.tokens(w["title"]) for v in variants(t)})
             got = [x for x in [await c.api.maybe(f"/customers/{i}") for i in list(ids)[:6]] if x]
-        return {"customers": [{"customer_id": x["id"], "name": x["full_name"], "address": x.get("address"), "job": (x.get("active_work_order") or {}).get("title")} for x in got]}
+        return {"customers": [{"customer_id": x["id"], "name": x["full_name"], "address": x.get("address"), "phone": x.get("phone"), "job": (x.get("active_work_order") or {}).get("title")} for x in got]}
     if name == "customer_overview":
         cid = _uuid(a.get("customer_id"))
         cust = cid and await c.api.maybe(f"/customers/{cid}")
         if not cust:
             return {"error": "no such customer"}
-        if q := await _same_name(c, cid):
-            c.ask = q
-            return {"error": q}
         jobs = (await c.api.get(f"/customers/{cid}/history?limit=8"))["items"]
         open_ = [j for j in jobs if j["status"] != "closed"][:3]
         out = [await _overview(c, {"id": j["work_order_id"], "title": j["title"], "status": j["status"]}) for j in open_]
         c.navigate = C._u("customer", id=cid)
-        return {"name": cust["full_name"], "address": cust["address"], "open_jobs": out, "earlier_jobs": len(jobs) - len(open_)}
+        return {"name": cust["full_name"], "address": cust["address"], "phone": cust["phone"], "email": cust.get("email"), "open_jobs": out, "earlier_jobs": len(jobs) - len(open_)}
     if name == "job_overview":
         wid = _uuid(a.get("work_order_id"))
         wo = wid and await c.api.maybe(f"/work-orders/{wid}")
         if not wo:
             return {"error": "no such job"}
-        if wid != c.ids.get("work_order_id") and (q := await _same_name(c, wo["customer_id"])):
-            c.ask = q
-            return {"error": q}
         c.navigate = C._u("job", id=wid)
         return await _overview(c, wo)
     if name == "visits":
         start = H.from_local(datetime.combine(H.to_local(c.now).date(), datetime.min.time()))
         end = start + timedelta(days=1 if a.get("when") == "today" else 31)
         got = (await c.api.get(f"/appointments?from={quote(start.isoformat())}&to={quote(end.isoformat())}&limit=30"))["items"]
-        return {"visits": [{"customer": x["customer_name"], "customer_id": x["customer_id"], "work_order_id": x["work_order_id"], "kind": x["kind"],
+        later = (await c.api.get(f"/appointments?from={quote(c.now.isoformat())}&to={quote((c.now + timedelta(days=60)).isoformat())}&limit=30"))["items"]
+        ahead = next((x for x in sorted(later, key=lambda x: x["starts_at"]) if x["status"] not in ("cancelled", "declined")), None)
+        home = ahead and await c.api.maybe(f"/customers/{ahead['customer_id']}")
+        return {"next_visit": home and {"customer": ahead["customer_name"], "customer_id": ahead["customer_id"], "address": home.get("address"), "at": C.card_value("starts_at", ahead["starts_at"])},
+                "visits": [{"customer": x["customer_name"], "customer_id": x["customer_id"], "work_order_id": x["work_order_id"], "kind": x["kind"],
                             "job": x["work_order_title"], "at": C.card_value("starts_at", x["starts_at"]), "status": x["status"]} for x in got]}
     if name == "news":
         got = (await c.api.get("/customer-news"))["items"]
@@ -530,6 +683,9 @@ async def _read(c: Ctx, name: str, a: dict) -> dict:
                 if done and span[0] <= done < span[1] and jobs < 100:
                     total, jobs = total + Decimal(str((await c.api.get(f"/work-orders/{w['id']}/bill"))["grand_total"])), jobs + 1
         c.money_asked = True
+        if jobs and not total:
+            c.no_amounts = True
+            return {"total_billed_ils": None, "finished_jobs": jobs, "note": "לא רשומים סכומים"}
         return {"total_billed_ils": f"{total:.2f}", "finished_jobs": jobs}
     return {"error": "unknown tool"}
 
@@ -594,6 +750,10 @@ async def next_hint(c: Ctx, result: dict, page: str | None) -> str:
     """After something was saved: the one next step of that job."""
     if result["action"] == "set_profile" and result.get("title") == "הפרופיל שלכם":  # the first fill
         return "הפרופיל מוכן. הצעד הבא: לקוח ראשון. אמרו \"לקוח חדש\", שם, טלפון וכתובת."
+    if result["action"] == "cancel_visit":
+        return "לקבוע מועד חדש?"
+    if result["action"] == "create_customer" and result.get("rest"):
+        return f"לפתוח לו עבודה: \"{result['rest']}\"?"
     wid = result.get("work_order_id") or (page.split("id=")[1] if page and "job.html?id=" in page else None)
     try:  # only a hint: what was saved is saved, and a failure here must not say otherwise
         wo = wid and await c.api.maybe(f"/work-orders/{wid}")
@@ -649,7 +809,11 @@ def _website(heard: str) -> bool:
 def _safe(text: str, c: Ctx, heard: str) -> str:
     """The model's own words, checked: no claim that something was done, no unasked amounts, no long number it made up."""
     text = " ".join(text.split())[:400]
-    if CLAIMS.search(text):
+    claim = CLAIMS.search(text)
+    asked = ASKS.match(heard)
+    # an answer to a question tells what is saved: only "I did it" is a false claim there
+    question = asked or heard.endswith("?") and len(heard.split()) > 2
+    if claim and (claim[0].endswith("תי") or not question and ACTS.search(" | ".join(pick.subject(c)))):
         return "עוד לא שמרתי ולא שלחתי כלום. מה לעשות?"
     if not c.money_asked and not re.search(r"כמה|מחיר|סכום|עלות|שילם", heard):
         text = MONEY.sub("המחיר על המסך", text)
@@ -697,10 +861,19 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         wo = await c.api.maybe(f"/work-orders/{wid}")
         if wo:
             c.known.add(wo["customer_id"])
+    before_cards = {i["id"]: card_of(i) for i in items}
     out = {"say": "", "cards": [], "navigate": None, "after": None, "done": None, "fallback": False, "usage": {"input": 0, "output": 0, "calls": 0}}
     heard = next((t["text"] for t in reversed(c.turns) if t["who"] == "user"), "")
 
     def finish(say: str) -> dict:
+        previous = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
+        if not start and previous and previous.endswith(say):  # never the same answer twice in a row
+            card = out["cards"][0] if out["cards"] else None
+            if card and card["ready"]:
+                say = f"כן, זה כבר על המסך. נשאר רק ללחוץ על \"{card['button']}\"." if card["sensitive"] else "זה מה שרשמתי. לשמור?"
+        say = re.sub(r"(?<![0-9])(0[0-9]{2})([0-9]{3,7})(?![0-9])", r"\1-\2", say)
+        if "אמרתי" in heard:
+            say = f"סליחה. {say}"
         out["say"] = f"{NOT_KEPT} {say}" if HIDDEN in heard else say
         out["items"] = [summary(i) for i in items]
         return out
@@ -731,6 +904,11 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
                 return finish(f"נשמר: {done['title']}. נשאר: {spoken(out['cards'][0])}")
             return finish(f"נשמר: {done['title']}. {await next_hint(c, row['result'], done['page']) or 'מה עוד?'}")
 
+    if previous := re.match(r"\s*(מה\??|לא שמעתי|מה אמרת)[\s?.!]*(לא שמעתי)?[\s?.!]*$", heard) and next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), ""):
+        card = next((i for i in items if any(x["id"] == i["id"] for x in shown)), None)  # H17: again, and shorter
+        out["cards"] = [card_of(card)] if card else []
+        return finish(f"מחכה לאישור: {card['result']['title']}." if card else f"אמרתי: {re.split(r'(?<=[.?!]) ', previous)[0]}")
+
     if model is None:
         out["fallback"] = True
         return finish(FALLBACK)
@@ -738,7 +916,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     conversation = [{"role": "user" if t["who"] == "user" else "assistant", "content": t["text"]} for t in c.turns] or [{"role": "user", "content": "(שקט)"}]
     messages = [{"role": "developer", "content": _context(c, items, shown)}, *conversation]
     tools = TOOLS if c.profile else ONBOARDING
-    text, calls, dropped = "", 0, []
+    text, calls, dropped, retried = "", 0, [], ""
     try:
         async with asyncio.timeout(TURN_SECONDS):
             for _ in range(MAX_STEPS):
@@ -748,6 +926,11 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
                 wanted = [o for o in output if o["type"] == "function_call"]
                 text = " ".join(o["text"] for o in output if o["type"] == "message").strip() or text
                 if not wanted:
+                    asked = " | ".join(pick.subject(c))
+                    if not retried and not c.touched and "?" in text and ACTS.search(asked) and not ASKS.match(heard):
+                        retried, text = text, ""  # the model asked by itself: the server asks, after the item is handed over
+                        messages.append({"role": "developer", "content": PROPOSE_NOW})
+                        continue
                     break
                 for o in wanted:
                     calls += 1
@@ -763,9 +946,10 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         raise
     except Exception as e:  # provider down, timeout, malformed answer: the type only
         log.warning("agent model failed: %s", type(e).__name__)
-        if not c.touched:
+        if not c.touched and not retried:
             out["fallback"] = True
             return finish(FALLBACK)
+    text = text or retried  # it had nothing more to hand over: its own question stands
     out["navigate"] = c.navigate
     if c.touched:
         touched = list(c.touched.values())
@@ -773,9 +957,14 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         out["cards"] = [card_of(first)]
         page = first["result"].get("page") or ""
         out["navigate"] = c.navigate or (page if "?" in page or first["result"]["action"] == "set_profile" else None)
-        say = spoken(out["cards"][0])
+        say = spoken(out["cards"][0], " ".join(t["text"] for t in c.turns if t["who"] != "user"))
+        if was := before_cards.get(first["id"]):  # prices and e-mails are not read out: say that they changed
+            old_lines = {(x["label"], x["value"]) for x in was["lines"]}
+            quiet = [x["label"] for x in out["cards"][0]["lines"] if (x["money"] or x.get("type") in ("email", "items")) and (x["label"], x["value"]) not in old_lines]
+            if quiet:
+                say = f"עדכון בכרטיס: {', '.join(dict.fromkeys(quiet))}. {say}"
         if left := await _left_out(c, items):
-            say = f"עוד לא רשמתי את {left}, אמרו לי מה לעשות שם. {say}"
+            say = f"עוד לא רשמתי: {left}. אמרו לי מה לעשות שם. {say}"
         if _website(heard):
             say = f"{WEBSITE} {say}"
         if len(touched) > 1:
@@ -788,6 +977,11 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         return finish(WEBSITE)
     if dropped:
         return finish(f"ביטלתי את הנושא: {dropped[0]}." + (f" נשאר: {items[-1]['result']['title']}." if items else " מה עוד?"))
+    if text and (which := await _which_of(c, text)):
+        out["navigate"] = None
+        return finish(which)
+    if text and c.no_amounts and re.search(r"(?<![0-9.,])0(?:\.00)?\s*(?:₪|שקל|ש\"ח)|₪\s*0(?![0-9.])|המחיר על המסך", text):
+        text = "לא רשומים סכומים בעבודות שהסתיימו."
     if not text:
         out["fallback"] = True
     return finish(_safe(text, c, heard) if text else FALLBACK)

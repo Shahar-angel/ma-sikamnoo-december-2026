@@ -26,7 +26,7 @@ FIELDS = {
     "a11y_contact_email": ("email", "אימייל לנגישות", "מה האימייל לנגישות? הוא חובה. אפשר להגיד באנגלית או להקליד בכרטיס."),
     "vat_mode": ("choice:add,exempt", 'מע"מ', 'עוסק מורשה או עוסק פטור?'),
     "diagnosis_enabled": ("bool", "ביקורי אבחון", "עושים ביקורי אבחון לפני הצעת מחיר?"),
-    "notifications": ("bool", "התראות לטלפון", "לשלוח לכם התראה לטלפון כשלקוח עונה? כן או לא?"),
+    "notifications": ("bool", "התראות לטלפון", "לשלוח לכם התראה לטלפון כשלקוח עונה, כן או לא?"),
     "address": ("address", "כתובת", "מה הכתובת?"),
     "title": ("text", "העבודה", "מה צריך לעשות?"),
     "description": ("text", "פירוט", "מה לכתוב בפירוט?"),
@@ -102,6 +102,7 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
             v = said.email(str(v).strip()[:254])
         elif kind == "money":
             v = said.amount(v)
+            v = None if v is not None and Decimal(str(v)) == 0 else v
         elif kind == "int":
             v = said.number(v, hours=k == "hours_before")
         elif kind == "bool":
@@ -135,6 +136,9 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
                 prior = next((o for o in old.get("items", []) if o["description"] == d), None)
                 amt = i.get("amount")
                 amt = said.amount(amt) or (prior or {}).get("amount") if amt not in (None, "") else (prior or {}).get("amount")
+                latest = said.turns[-1] if said.turns else ""
+                if amt is not None and (Decimal(str(amt)) == 0 or re.search("כל אחד|כל אחת", latest)):
+                    amt = None  # zero, or a price per piece: the total is asked, never calculated by the model
                 rows.append({"kind": i.get("kind") if i.get("kind") in ITEM_HE else "other", "description": d, "amount": amt})
             v = rows or None
         else:
@@ -336,6 +340,12 @@ async def warnings(c, at: str | None, skip: str | None = None, job: str | None =
     when = datetime.fromisoformat(at)
     local = H.to_local(when)
     out = []
+    lo, hi = (quote((when + timedelta(hours=n)).isoformat()) for n in (-1, 1))
+    for x in (await c.api.get(f"/appointments?from={lo}&to={hi}&limit=10"))["items"]:
+        other = datetime.fromisoformat(x["starts_at"])
+        if x["id"] != skip and x["status"] not in ("cancelled", "declined") and abs(other - when) < timedelta(hours=1):
+            out.append(f"בשעה הזו כבר יש ביקור אצל {x['customer_name']} ב-{H.to_local(other):%H:%M}")
+            break
     if local.weekday() == 5 or local.weekday() == 4 and local.hour >= 15:
         out.append("המועד בשבת או בכניסתה")
     if not 7 <= local.hour < 21:
@@ -347,12 +357,6 @@ async def warnings(c, at: str | None, skip: str | None = None, job: str | None =
     said = _weekdays(c.said.tokens[-1] if c.said.tokens else [], set())[0]
     if said and local.weekday() not in said:
         out.append(f"נאמר יום אחר בשבוע: התאריך הוא {day_he(local.date())}")
-    lo, hi = (quote((when + timedelta(hours=n)).isoformat()) for n in (-1, 1))
-    for x in (await c.api.get(f"/appointments?from={lo}&to={hi}&limit=10"))["items"]:
-        other = datetime.fromisoformat(x["starts_at"])
-        if x["id"] != skip and x["status"] not in ("cancelled", "declined") and abs(other - when) < timedelta(hours=1):
-            out.append(f"בשעה הזו כבר יש ביקור אצל {x['customer_name']} ב-{H.to_local(other):%H:%M}")
-            break
     return [("שימו לב", w, False) for w in out]
 
 
@@ -414,6 +418,8 @@ async def _reminders(c, f):
     hours = f.get("hours_before", cur["hours_before"])
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
     missing = [] if "day_before" in f or "hours_before" in f else [("day_before", FIELDS["day_before"][2])]
+    if f.get("day_before") and datetime.fromisoformat(a["starts_at"]) - timedelta(days=1) <= c.now:
+        missing.append(("hours_before", "כבר מאוחר לתזכורת של יום לפני. אפשר כמה שעות לפני, כמה?"))
     return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות", extra=[("מועד הביקור", card_value("starts_at", a["starts_at"]), False)])
 
 
@@ -444,7 +450,8 @@ async def _draft(c, f):
         return _not_found("הצעת מחיר", "work_order_id")
     body = {"items": f.get("items"), "add_vat": f.get("add_vat", (c.profile or {}).get("vat_mode") != "exempt"), "is_estimate": True,
             **({"overrun_cap": f["overrun_cap"]} if f.get("overrun_cap") else {}), "terms": "הצעת מחיר"}
-    return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, False), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
+    # a price on every line before there is a button, unless they say to leave it out
+    return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, not any("בלי מחיר" in t for t in c.said.turns)), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
 
 
 async def _latest(c, wo_id, table, statuses, record_id=None):

@@ -118,6 +118,7 @@ const hooks = {
   },
   async saved(done, node, card) {
     forget(card.id);
+    if (cards.length) lastCard = cards.at(-1); // another card is still waiting: the frame shows it again once the screen has redrawn
     showSaid(done.say);
     if (call) tell(call, done.say, null); else turns.push({ who: "agent", text: done.say }); // in a call, its spoken transcript is the line
     if (done.after) { const box = messageBox(done.after); node.replaceWith(box); box.querySelector("button").focus(); announce(done.say); return; }

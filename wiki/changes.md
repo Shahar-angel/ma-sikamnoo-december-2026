@@ -2359,4 +2359,125 @@
 - עודכן: ` frontend/tests/package.json `
 - נוסף: ` supabase/migrations/20270102090000_customer_app.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+## [2027-01-01 11:05] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent_real_run.py `
+## [2027-01-01 11:00] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- נוסף: ` frontend/tests/agent-screens.e2e.mjs `
+- עודכן: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- נוסף: ` tools/agent-exam/scenarios2.py `
+- נוסף: ` tools/agent-exam/scenarios3.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:06] feature/agent-understanding
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` docs/images/demo-agent-card.png `
+- עודכן: ` docs/images/demo-ai-card.png `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` docs/images/demo-job.png `
+- עודכן: ` docs/images/demo-portal-estimate.png `
+- נוסף: ` frontend/tests/agent-screens.e2e.mjs `
+- עודכן: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- נוסף: ` tools/agent-exam/scenarios2.py `
+- נוסף: ` tools/agent-exam/scenarios3.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:18] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_real_run.py `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:28] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:04] feature/agent-understanding
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/tests/agent-screens.e2e.mjs `
+## [2027-01-01 11:41] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios3.py `
+- נוסף: ` tools/agent-exam/scenarios4.py `
+- נוסף: ` tools/agent-exam/scenarios5.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:20] feature/agent-understanding
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios3.py `
+- נוסף: ` tools/agent-exam/scenarios4.py `
+- נוסף: ` tools/agent-exam/scenarios5.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:37] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:53] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:05] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:44] feature/launch-round
+- עודכן: ` README.md `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_real_run.py `
+- נוסף: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` frontend/js/agentbar.js `
+- נוסף: ` frontend/tests/agent-screens.e2e.mjs `
+- עודכן: ` tools/agent-exam/deep.py `
+- נוסף: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- נוסף: ` tools/agent-exam/scenarios2.py `
+- נוסף: ` tools/agent-exam/scenarios3.py `
+- נוסף: ` tools/agent-exam/scenarios4.py `
+- נוסף: ` tools/agent-exam/scenarios5.py `
 - עודכן: ` wiki/log.md `
