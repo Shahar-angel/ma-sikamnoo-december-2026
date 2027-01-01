@@ -2022,3 +2022,10 @@
 - עודכן: ` tools/agent-exam/run.py `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 10:49] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- נוסף: ` backend/tests/test_agent_situations.py `
+- עודכן: ` wiki/log.md `

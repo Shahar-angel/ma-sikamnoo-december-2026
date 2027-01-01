@@ -3,12 +3,12 @@ class "internal": may be approved by saying "נכון". class "sensitive" (sendi
 only by a press on the card. The model can only PROPOSE: it never runs a step. A test (tests/test_agent.py) fails when a route that changes data
 has no action here and no reason in NOT_HERE."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
 from app.agents import hebrew as H
-from app.services.agent.spoken import Said, day_he, phone_ok
+from app.services.agent.spoken import Said, _weekdays, day_he, phone_ok
 
 KIND_HE = {"diagnosis": "ביקור אבחון", "work": "ביקור עבודה"}
 ITEM_HE = {"part": "חלק", "labor": "עבודה", "other": "אחר"}
@@ -329,6 +329,29 @@ async def _finish_job(c, f):
 
 
 # ---- visits ----
+async def warnings(c, at: str | None, skip: str | None = None) -> list[tuple]:
+    """What the professional should notice before approving a visit time. Nothing is blocked."""
+    if not at:
+        return []
+    when = datetime.fromisoformat(at)
+    local = H.to_local(when)
+    out = []
+    if local.weekday() == 5 or local.weekday() == 4 and local.hour >= 15:
+        out.append("המועד בשבת או בכניסתה")
+    if not 7 <= local.hour < 21:
+        out.append(f"השעה {local:%H:%M} היא מחוץ לשעות הרגילות")
+    said = _weekdays(c.said.tokens[-1] if c.said.tokens else [], set())[0]
+    if said and local.weekday() not in said:
+        out.append(f"נאמר יום אחר בשבוע: התאריך הוא {day_he(local.date())}")
+    lo, hi = (quote((when + timedelta(hours=n)).isoformat()) for n in (-1, 1))
+    for x in (await c.api.get(f"/appointments?from={lo}&to={hi}&limit=10"))["items"]:
+        other = datetime.fromisoformat(x["starts_at"])
+        if x["id"] != skip and x["status"] not in ("cancelled", "declined") and abs(other - when) < timedelta(hours=1):
+            out.append(f"בשעה הזו כבר יש ביקור אצל {x['customer_name']} ב-{H.to_local(other):%H:%M}")
+            break
+    return [("שימו לב", w, False) for w in out]
+
+
 @action("schedule_visit", "internal", "Set a diagnosis visit or a work visit for a job.", targets=("work_order_id",),
         fields=("visit_kind", "starts_at", "duration_minutes", "note", "fee", "add_vat"), required=("starts_at",))
 async def _schedule(c, f):
@@ -339,7 +362,7 @@ async def _schedule(c, f):
     body = {"kind": kind, "starts_at": f.get("starts_at"), **{k: f[k] for k in ("duration_minutes", "note") if f.get(k)},
             **({"net_amount": f["fee"], "add_vat": bool(f.get("add_vat"))} if f.get("fee") and kind == "diagnosis" else {})}
     return Plan(f"{KIND_HE[kind]} אצל {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/appointments", body)], _need(f, ("starts_at",)),
-                _u("job", id=wo["id"]), sensitive="net_amount" in body)
+                _u("job", id=wo["id"]), sensitive="net_amount" in body, extra=await warnings(c, f.get("starts_at")))
 
 
 @action("move_visit", "sensitive", "Move an existing visit to another time, or by some minutes when running late. The customer is told.",
@@ -350,10 +373,11 @@ async def _move_visit(c, f):
         return _none_there("שינוי מועד ביקור", wo, "אין ביקור קרוב בעבודה הזו.")
     at = f.get("starts_at")
     if not at and f.get("delay_minutes"):
-        from datetime import timedelta
         at = (datetime.fromisoformat(a["starts_at"]) + timedelta(minutes=f["delay_minutes"])).isoformat()
     body = {"version": a["version"], "starts_at": at}
     extra = [("מועד חדש", card_value("starts_at", at), False)] if at and not f.get("starts_at") else []
+    if at:
+        extra += [("המועד עד עכשיו", card_value("starts_at", a["starts_at"]), False), *await warnings(c, at, a["id"])]
     return Plan(f"שינוי מועד אצל {cust['full_name']}", [("POST", f"/appointments/{a['id']}/reschedule", body)], [] if at else _need(f, ("starts_at",)),
                 _u("job", id=wo["id"]), {"message": "reschedule", "work_order_id": wo["id"], "old": a["starts_at"]}, True, "שינוי המועד", extra)
 

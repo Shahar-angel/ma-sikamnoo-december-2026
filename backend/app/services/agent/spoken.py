@@ -153,6 +153,13 @@ def _durations(toks: list[str]) -> tuple[set[int], set[int]]:
     for i, t in enumerate(toks):
         half = 30 if toks[i + 1:i + 2] == ["וחצי"] else 15 if toks[i + 1:i + 2] == ["ורבע"] else 0
         prev = toks[i - 1] if i else ""
+        after = toks[i + 1] if i + 1 < len(toks) else ""
+        if t in ("ביום", "יום") and after not in H.WEEKDAYS and after not in H.LETTER_DAY:  # "תדחה ביום"
+            minutes.add(1440)
+        elif t == "ביומיים":
+            minutes.add(2880)
+        elif t == "בשבוע" and after != "הבא":
+            minutes.add(10080)
         if t.endswith("שעתיים") and len(t) <= 7:
             minutes.add(120 + half)
             hours.add(2)
@@ -280,7 +287,9 @@ class Said:
         if not isinstance(v, int):
             return None
         said = [_durations(toks) for toks in self.tokens]
-        if any(v in s[1 if hours else 0] for s in said) or Decimal(v) in self.numbers:
+        if v < 0 and not any(w in x for x in self.turns for w in ("קדים", "קדם", "לפני")):  # earlier only when said so
+            return None
+        if any(abs(v) in s[1 if hours else 0] for s in said) or Decimal(abs(v)) in self.numbers:
             return v
         return 0 if v == 0 and hours and {"בלי", "אפס", "תבטל", "לבטל", "בטל"} & {t for toks in self.tokens for t in toks} else None
 
