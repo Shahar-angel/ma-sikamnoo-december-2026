@@ -110,7 +110,9 @@ def app(client):
 
 def propose(app, t, words, action, **args):
     app.app.state.agent_model.add([call(f"propose_{action}", **args)])
-    return t.send(words)
+    out = t.send(words)
+    app.app.state.agent_model.steps.clear()  # some words are decided without the model
+    return out
 
 
 def test_the_owners_scenario_over_several_turns(app, fake, monkeypatch):

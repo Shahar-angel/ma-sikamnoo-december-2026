@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-1034-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-1121-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -26,7 +26,7 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2027-01-01 · גרסת האפליקציה בדמו: `d0f952b`
+עודכן לאחרונה: 2027-01-01 · גרסת האפליקציה בדמו: `9ad191e`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -305,19 +305,19 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | קבצי migration | 28 |
 | טבלאות במסד | 32 |
 | נקודות קצה ב-API | 103 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 911 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 998 |
 | בדיקות מסד נתונים | 123 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
-- `2027-01-01` כל דבר נאמר פעם אחת (הערות מסך של המתאם)
-- `2027-01-01` תיקוני סקירת האבטחה (M1, M2, L1 עד L4) ועדכון מסמכים
-- `2027-01-01` המסכים הם העיקר, הסוכן הוא המנטור; מבחן קבלה לכל השלבים
-- `2027-01-01` מבחן הסוכן: מדריך פעיל (LAUNCH\_ROUND חלק E)
-- `2027-01-01` בדיקות מלאות אחרי חלקים B, D, E
-- `2027-01-01` חלקים D ו-E: הסוכן מנהל ומדריך
+- `2027-01-01` מבחן הסוכן: תיקוני בוחן אחרי ריצה אמיתית 7
+- `2027-01-01` ריצה אמיתית 7 (P1-P7) וסקירת אבטחה (N1-N7)
+- `2027-01-01` מבחן הסוכן: ברכה אינה משפט, ותיקוני בוחן אחרי ריצה 6
+- `2027-01-01` פערי הריצה המלאה מול המודל האמיתי (M1-M14)
+- `2027-01-01` מבחן 549-598 מול הסוכן
+- `2027-01-01` מבחן הסוכן: נושאים שלא קשורים לאפליקציה ושם פרטי (549–598)
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

@@ -125,3 +125,172 @@ def test_a_whole_job_by_speech_alone_with_half_answers_and_a_jump(app):
     assert done["after"]["message"] == "estimate"
     board = app.get(f"{API}/customers/board", headers=hdr()).json()["items"][0]
     assert board["group"] == "customer", board
+
+
+# ---- findings J1-J13 of the real-model run of 1.1.2027, each with wordings that are not in the exam
+def visit(app, w, days, kind="diagnosis"):
+    from datetime import datetime, timedelta, timezone
+    at = (datetime.now(timezone.utc) + timedelta(days=days)).replace(second=0, microsecond=0).isoformat()
+    return app.post(f"{API}/work-orders/{w['id']}/appointments", json={"kind": kind, "starts_at": at}, headers=hdr()).json()
+
+
+def test_j1_on_a_job_screen_the_opening_is_about_that_job_and_waiting_is_said(app, fake):
+    w = job(app, customer(app))
+    visit(app, w, 3)
+    for screen, ids in (("job", {"work_order_id": w["id"]}), ("customer", {"customer_id": w["customer_id"]})):
+        say_ = Talk(app, screen=screen, ids=ids).send(start=True)["say"]
+        assert "דנה כהן" in say_ and "הכול מסודר" not in say_ and "לפתוח עבודה חדשה" not in say_, say_
+    home = line(app, screen="home")["text"]
+    assert "דנה כהן" in home and "הכול מסודר" not in home, home
+    for said in ("שכחתי משהו?", "מה מחכה לי"):
+        assert "דנה כהן" in say(app, Talk(app), said)["say"]
+    next(x for x in fake.tables["work_orders"] if x["id"] == w["id"]).update(status="closed")
+    closed = Talk(app, screen="job", ids={"work_order_id": w["id"]}).send(start=True)["say"]
+    assert "סגורה" in closed and "?" not in closed, closed
+
+
+def test_j2_a_finished_job_that_is_not_closed_offers_to_close_it(app, fake):
+    w = job(app, customer(app))
+    next(x for x in fake.tables["work_orders"] if x["id"] == w["id"]).update(status="completed")
+    t = Talk(app, screen="job", ids={"work_order_id": w["id"]})
+    first = t.send(start=True)["say"]
+    assert "לא נסגרה" in first and first.endswith("לסגור את העבודה?"), first
+
+
+def test_j3_the_guard_corrects_a_claim_and_keeps_the_answer(app):
+    for reply, kept, gone in (("את המע\"מ משנים בפרופיל. שמרתי את זה.", "בפרופיל", "שמרתי את זה"), ("ההצעה נשלחת בוואטסאפ מתיק העבודה.", "בוואטסאפ", "עוד לא שמרתי"),
+                              ("פתחתי לך את תיק העבודה.", "תיק העבודה", "עוד לא שמרתי")):
+        script(app).add(*([[call("open_screen", screen="profile", customer_id=None, work_order_id=None)]] if reply.startswith("פתחתי") else []), [text(reply)])
+        got = Talk(app).send("תסביר לי איפה משנים את זה")["say"]
+        assert kept in got and gone not in got, got
+
+
+def test_j4_the_knowledge_reaches_the_model_and_add_a_job_can_be_opened(app):
+    for heard, word in (("כמה זמן הקישור תקף?", "14 יום"), ("זה נשמר אצלכם, מה שאני אומר?", "לא מוקלטת"), ("ואיך ממשיכים מכאן?", "עבודה"), ("יש דרך לעשות את זה?", "השלבים")):
+        assert word in " ".join(appguide.relevant(heard, "home")), heard
+    script(app).add([call("open_screen", screen="open", customer_id=None, work_order_id=None)])
+    assert Talk(app).send("קח אותי למקום שפותחים בו עבודה")["navigate"] == "/pages/open.html"
+
+
+def test_j5_any_hello_is_the_guide_and_the_question_wins_over_finished(app):
+    job(app, customer(app))
+    for said in ("ערב טוב", "היי, מה קורה", "נו, גמרתי פה, מה לעשות?"):
+        got = say(app, Talk(app), said)["say"]
+        assert "דנה כהן" in got, (said, got)
+    assert not script(app).seen
+
+
+def test_j6_j8_j9_mixed_email_free_visit_and_no_address(app):
+    t = Talk(app)
+    script(app).add([call("propose_create_customer", full_name="רון", phone="050-4445555", email="רון@example.co")])
+    r = t.send("לקוח חדש רון 050-4445555 המייל רון שטרודל example נקודה co")
+    assert r["cards"][0]["ready"] and "אימייל" in r["say"] and "@" not in r["say"], r
+    assert t.press().status_code == 200  # no address, no visit: saved
+    w = app.get(f"{API}/customers?q=050-4445555", headers=hdr()).json()["items"][0]
+    assert w["address"] == ""
+    wo = job(app, customer(app))
+    for said in ("אבחון מחר בעשר, בלי תשלום", "אבחון מחרתיים בתשע, זה חינם"):
+        from datetime import datetime, timedelta, timezone
+        script(app).add([call("propose_schedule_visit", work_order_id=wo["id"], visit_kind="diagnosis", fee="0", starts_at=(datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d ") + ("10:00" if "עשר" in said else "09:00"))])
+        got = Talk(app).send(said)["say"]
+        assert "כמה עולה" not in got, got
+
+
+def test_j6_a_refused_save_names_the_field_and_cannot_be_pressed_again(app, monkeypatch):
+    from app.services.agent.api import Api
+    real = Api.call
+
+    async def spoiled(self, method, path, body=None):  # the screen's own rules refuse one value
+        return await real(self, method, path, {**body, "phone": "abc"} if path == "/customers" and method == "POST" else body)
+
+    t = Talk(app)
+    script(app).add([call("propose_create_customer", full_name="רון", phone="050-4445555")])
+    t.send("לקוח חדש רון 050-4445555")
+    monkeypatch.setattr(Api, "call", spoiled)
+    r = t.press()
+    assert r.status_code == 422 and "טלפון" in r.json()["error"]["message"], r.text
+    assert app.get(f"{API}/agent/items", headers=hdr()).json()["items"][0]["status"] == "needs_clarification"
+
+
+def test_j10_j11_no_visit_and_phone_calls(app):
+    w = job(app, customer(app))
+    t = Talk(app, screen="job", ids={"work_order_id": w["id"]})
+    for said in ("בלי אבחון", "לא, לא צריך ביקור"):
+        r = say(app, t, said)
+        assert "הצעה" in r["say"] and r["ask"]["key"] == "estimate_lines" and r["skip"], (said, r)
+    got = say(app, t, "תצלצלי לדנה שאני תקוע בפקק")["say"]
+    assert "להתקשר אני לא יכול" in got and "דנה כהן" in got
+    assert not script(app).seen
+
+
+def test_j12_the_sentences_end_properly(app):
+    job(app, customer(app))
+    got = line(app, screen="home")["text"]
+    assert ". " in got and "חסר:" not in got, got
+
+
+# ---- part D: the same whole job by speech and by the screens' own calls ends with the same data
+def shape(app, fake, customer_id):
+    wo = next(w for w in fake.tables["work_orders"] if w["customer_id"] == customer_id)
+    mine = lambda t: [r for r in fake.tables.get(t, []) if r.get("work_order_id") == wo["id"]]
+    c = next(c for c in fake.tables["customers"] if c["id"] == customer_id)
+    return {"customer": (c["phone"], c["address"]), "job": (wo["title"], wo["status"]), "visits": sorted((a["kind"], a["status"]) for a in mine("appointments")),
+            "estimates": sorted((a["status"], str(a.get("subtotal")), str(a.get("total_amount"))) for a in mine("work_agreements")), "additions": sorted((x["status"], str(x.get("subtotal"))) for x in mine("change_requests")),
+            "events": sorted(e["event_type"] for e in mine("work_events"))}
+
+
+def customer_says_yes(app, wo_id):
+    from tests.helpers import link, ptok, view
+    token = link(app, {"id": wo_id})
+    r = app.post(f"{API}/portal/answer", json={"decision": "approved", "hash": view(app, token)["request"]["hash"]}, headers=ptok(token))
+    assert r.status_code == 200, r.text
+
+
+def test_a_whole_job_by_speech_equals_the_same_job_by_buttons(app, fake):
+    from datetime import datetime, timedelta, timezone
+    at = (datetime.now(timezone.utc) + timedelta(days=3)).replace(hour=8, minute=0, second=0, microsecond=0)
+    local = at + timedelta(hours=2)
+    t = Talk(app)
+
+    def speak(tool, said, **args):
+        script(app).add([call(f"propose_{tool}", **args)])
+        t.send(said)
+        script(app).steps.clear()  # some of these are decided without the model
+        assert t.cards and t.cards[-1]["ready"], (said, t.last["say"])
+        done = t.press()
+        assert done.status_code == 200, done.text
+        t.cards = []
+
+    speak("open_job", "לקוח חדש דניאל רז 050-7654321 הגפן 3 חולון, נזילה בגג", customer_name="דניאל רז", customer_phone="050-7654321", address="הגפן 3 חולון", title="נזילה בגג")
+    spoken_c = next(c["id"] for c in fake.tables["customers"] if c["phone"] == "050-7654321")
+    w = next(x["id"] for x in fake.tables["work_orders"] if x["customer_id"] == spoken_c)
+    speak("schedule_visit", "ביקור עבודה בעוד שלושה ימים בעשר", work_order_id=w, visit_kind="work", starts_at=f"{local:%Y-%m-%d} 10:00")
+    speak("draft_estimate", "הצעה, עבודה שמונה מאות שקל", work_order_id=w, items=[{"kind": "labor", "description": "עבודה", "amount": "800"}])
+    speak("send_estimate", "תשלח לו", work_order_id=w)
+    customer_says_yes(app, w)
+    speak("start_work", "התחלתי לעבוד", work_order_id=w)
+    speak("finish_job", "סיימתי, הגג אטום", work_order_id=w, summary="הגג אטום")
+    speak("close_job", "תסגור את העבודה", work_order_id=w)
+
+    def press(path, body=None, method="post"):
+        r = getattr(app, method)(f"{API}{path}", json=body, headers=hdr())
+        assert r.status_code < 300, (path, r.text)
+        return r.json()
+
+    c = press("/customers", {"full_name": "דניאל רז", "phone": "050-1230000", "address": "הגפן 3 חולון"})
+    wo = press("/work-orders", {"customer_id": c["id"], "title": "נזילה בגג"})
+    press(f"/work-orders/{wo['id']}", {"status": "open"}, "patch")
+    iso = next(a["starts_at"] for a in fake.tables["appointments"] if a["work_order_id"] == w)
+    press(f"/work-orders/{wo['id']}/appointments", {"kind": "work", "starts_at": iso})
+    ag = press(f"/work-orders/{wo['id']}/agreements", {"items": [{"kind": "labor", "description": "עבודה", "amount": "800"}], "add_vat": True, "is_estimate": True, "terms": "הצעת מחיר"})
+    press(f"/agreements/{ag['id']}/submit", {"version": ag["version"]})
+    customer_says_yes(app, wo["id"])
+    press(f"/work-orders/{wo['id']}", {"status": "in_progress"}, "patch")
+    press(f"/work-orders/{wo['id']}/complete")
+    press(f"/work-orders/{wo['id']}/completion-summary", {"text": "הגג אטום"})
+    press(f"/work-orders/{wo['id']}", {"status": "closed"}, "patch")
+
+    said, pressed = shape(app, fake, spoken_c), shape(app, fake, c["id"])
+    said["customer"] = pressed["customer"] = said["customer"][1]  # two phones: two customers
+    assert said == pressed, (said, pressed)
+    assert said["job"] == ("נזילה בגג", "closed") and said["estimates"][0][0] == "approved"

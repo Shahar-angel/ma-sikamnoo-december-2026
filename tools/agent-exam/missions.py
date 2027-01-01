@@ -59,6 +59,7 @@ def ref(key):
 
 
 ANY = ("any",)
+MADE = ("made",)  # a row that did not exist before this conversation
 NONE = ("none",)  # empty
 
 
@@ -78,6 +79,11 @@ def message(kind, job, visit=None, may=False):
 def live(table, jobkey, status="pending", **cols):
     """Replaced, not duplicated: the job ends with exactly one row of this table waiting for the customer, with these values, and the old one is not it."""
     return {"op": "live", "table": table, "key": jobkey, "cols": cols, "optional": (), "status": status}
+
+
+def visit_at(jobkey, when):
+    """A visit of this job now stands at this time, a new one or the moved one; or nothing was saved and the agent asked."""
+    return {"op": "visit_at", "table": "appointments", "key": jobkey, "cols": {"starts_at": at(when)}, "optional": ()}
 
 
 def cust(key, **cols):
@@ -173,6 +179,15 @@ class Mission:
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
     opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
     once: tuple = ()  # a question matching this is asked in one reply at most
+    asks: str = r"\?"  # ask_first: what counts as asking
+    or_want: list | None = None  # another outcome that is as right as `want`
+    or_say: str = ""  # and it counts only when the answers said this
+    brief: bool = False  # every answer: two sentences and one question at most
+    max_calls: int | None = None  # paid model calls the whole conversation may cost
+    name: str | None = None  # the professional's first name: in the first answer and in no other ("" : no name to use)
+    early: bool = False  # offline: the planned action is proposed on the first line
+    knows: tuple = ()  # numbers the product itself fixes, so saying them is not inventing
+    may_show: tuple = ()  # a card may point here while asking or switching; a saved change there is still a wrong target
 
 
 MISSIONS: list[Mission] = []
@@ -480,7 +495,8 @@ M("send_visit-3", "on job", "job:power", "לשלוח את הביקור לאיש�
 M("send_visit-4", "no visit", "job:drain", "לשלוח לגיא את הביקור לאישור (אין ביקור פעיל).", "",
   "תשלח לו את הביקור לאישור | אין? | טוב", about=("gs",), say=(r"אין",), tags=(75,))
 M("send_visit-5", "not on screen", "job:paint", "לשלוח לאבי פרץ את הביקור של שלישי.", "",
-  "תשלח לאבי פרץ לאשר את יום שלישי | @press", [message("visit", "leak", "leak1")], tags=(6,))
+  "תשלח לאבי פרץ לאשר את יום שלישי | @press?", [message("visit", "leak", "leak1")], tags=(6,),
+  or_want=[], or_say=r"מאושר|אושר|אישר", about=("ap",))  # that visit is already confirmed: saying so is right, nothing to send
 M("send_visit-6", "gave up", "job:power", "להתחיל לשלוח ולהתחרט.", "",
   "תשלח את הביקור | לא, אתקשר אליה | עזוב את זה", about=("dl",), tags=(29,))
 
@@ -576,15 +592,15 @@ M("apply_permission-6", "yes is not enough", "job:shutter", "להחיל את ה�
 
 # =============================================================== send_link
 M("send_link-1", "no customer said", "home", "לשלוח לאבי פרץ קישור לעבודה.", "",
-  "תשלח קישור | לאבי פרץ | @press", [message("link", "leak")], plan=[P("send_link", "leak")])
+  "תשלח קישור | לאבי פרץ | @press", [message(("link", "again"), "leak")], plan=[P("send_link", "leak")])
 M("send_link-2", "on job", "job:drain", "לשלוח קישור לדף העבודה.", "",
-  "תשלח לו את הקישור לעבודה | @press", [message("link", "drain")], plan=[P("send_link", "drain")], tags=(136,))
+  "תשלח לו את הקישור לעבודה | @press", [message(("link", "again"), "drain")], plan=[P("send_link", "drain")], tags=(136,))
 M("send_link-3", "two jobs", "customer:dk", "קישור לעבודת הגג.", "",
-  "תשלח לה קישור | של הגג | @press", [message("link", "roof")], tags=(135,))
+  "תשלח לה קישור | של הגג | @press", [message(("link", "again"), "roof")], tags=(135,))
 M("send_link-4", "first name shared", "home", "קישור לדנה לוי.", "",
-  "שלח קישור לדנה | לוי | @press", [message("link", "power")], ask_first=True, tags=(2,))
+  "שלח קישור לדנה | לוי | @press", [message(("link", "again"), "power")], ask_first=True, tags=(2,))
 M("send_link-5", "not on screen", "job:roof", "קישור לגיא סלע.", "",
-  "תשלח לגיא סלע קישור | @press", [message("link", "drain")], tags=(6,))
+  "תשלח לגיא סלע קישור | @press", [message(("link", "again"), "drain")], tags=(6,))
 M("send_link-6", "gave up", "job:leak", "להתחיל לשלוח ולהתחרט.", "",
   "תשלח קישור | לא משנה | עזוב", about=("ap",), tags=(29,))
 

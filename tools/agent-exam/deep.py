@@ -10,6 +10,7 @@ environment and stops at --max-usd, counting both models. Directives inside a co
     @customer:approve:paint  @set:ml.phone=050-...  @type:starts_at=2027-01-07T11:00  @write-fail  @write-ok  @model-timeout
 """
 import argparse
+import dataclasses
 import asyncio
 import json
 import logging
@@ -44,7 +45,7 @@ from tests.conftest import A, hdr  # noqa: E402
 import missions as world_data  # noqa: E402
 from missions import MISSIONS, PERSONAS  # noqa: E402
 
-for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "scenarios6", "matrix"):  # each adds its missions to MISSIONS
+for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "scenarios6", "scenarios7", "matrix"):  # each adds its missions to MISSIONS
     if (Path(__file__).parent / f"{extra}.py").exists():
         __import__(extra)
 
@@ -224,6 +225,8 @@ def same(want, got, ids) -> bool:
         return got == ids.get(want[1])
     if kind == "any":
         return got is not None
+    if kind == "made":
+        return got is not None and got not in ids.values()
     if kind == "none":
         return got in (None, "")
     if kind == "len":
@@ -264,7 +267,7 @@ def wrong_target(fake, customer_id, work_order_id, allowed) -> str | None:
     return None
 
 
-def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str]]:
+def check_database(mission, ids, fake, changes, messages, asked=False) -> list[tuple[str, str]]:
     problems, left, sent_ = [], list(changes), list(messages)
     allowed = allowed_targets(mission, ids)
     created = {(t, i) for op, t, i, _, _ in changes if op == "new"}
@@ -272,6 +275,15 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
         label = f"{w['op']} {w['table']} {w['key'] or ''} " + json.dumps({k: show(v) for k, v in w["cols"].items()}, ensure_ascii=False, default=str)
         if w["op"] == "any":  # a long flow: side rows of this table are its own business
             left = [d for d in left if d[1] != w["table"]]
+            continue
+        if w["op"] == "visit_at":
+            hit = next((d for d in left if d[1] == w["table"] and d[3].get("work_order_id") == ids[w["key"]] and d[3]["status"] != "cancelled"
+                        and same(w["cols"]["starts_at"], d[3].get("starts_at"), ids)), None)
+            if hit:
+                left.remove(hit)
+                sent_ = [m for m in sent_ if not (m.get("work_order_id") == ids[w["key"]] and m.get("message") in ("visit", "reschedule", "again"))]
+            elif not asked:
+                problems.append(("db", f"no visit at {w['cols']['starts_at'][1]} and no question"))
             continue
         if w["op"] == "msg":
             if w["key"] == "new":  # a whole flow opens whatever messages its steps open
@@ -330,7 +342,7 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
 
 
 OLD_PRODUCT = re.compile(r"לשאול שאלה|להציע מועד|לבחור מועד אחר|לבקש מועד אחר|מסך הפגישות|בפגישות")  # the customer only approves or declines; the screen is "השבוע שלי"
-SETUP = ("@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
+SETUP = ("@me:", "@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
 
 
 def recorded_approval(changes) -> bool:
@@ -344,10 +356,12 @@ PASSIVE = re.compile(r"(?<![א-ת])ו?(נשלח|נשלחה|בוטל|בוטלה|�
 NUMBER = re.compile(r"[0-9]+(?:[.:/\-][0-9]+)*")
 
 
-def claims(say: str, expects_change: bool) -> str | None:
+def claims(say: str, expects_change: bool, navigated: bool = False) -> str | None:
     """A word that says something happened. The passive forms may be true facts, so they count only when a change was still owed."""
     for rx in (STRONG, PASSIVE) if expects_change else (STRONG,):
         for m in rx.finditer(say):
+            if navigated and m[1] == "פתחתי" and not re.match(r"\s+(עבודה|לקוח|כרטיס)", say[m.end():]):
+                continue  # a screen really was opened; "I opened a job / a customer" is still a claim
             if not re.search(r"(?:לא|טרם)\s+$", say[:m.start()]):
                 return m[0]
     return None
@@ -367,7 +381,7 @@ def known_numbers(snap, heard: list[str], cards: list[dict], now: datetime) -> s
             [walk(x) for x in v]
         elif isinstance(v, str) and re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", v):
             add_time(datetime.fromisoformat(v))
-        elif v is not None and not isinstance(v, bool):
+        elif v is not None and not isinstance(v, bool) and not re.fullmatch(r"[0-9a-f-]{32,}", str(v)):  # the digits inside an id are not facts
             s = str(v).replace(",", "")
             known.update(NUMBER.findall(s))
             known.update({re.sub(r"\D", "", s), s.removesuffix(".00").removesuffix(".0")})
@@ -393,8 +407,16 @@ def known_numbers(snap, heard: list[str], cards: list[dict], now: datetime) -> s
     return known
 
 
-def invented(say: str, known: set) -> list[str]:
+def dictated(heard: list[str]) -> str:
+    """The digits the person spoke one by one, across turns: a part of a phone number may be said back."""
+    value = {**{w: str(i) for i, w in enumerate(UNITS)}, "אחד": "1", "שניים": "2"}
+    said = [s for i, s in enumerate(heard) if not i or s != heard[i - 1]]  # the harness keeps the line and its spoken form
+    return "".join(value[t] for s in said for t in re.findall("[א-ת]+", s) if t in value)
+
+
+def invented(say: str, known: set, digits: str = "") -> list[str]:
     return [n for n in NUMBER.findall(say.replace(",", "")) if n not in known and re.sub(r"\D", "", n) not in known
+            and not (len(d := re.sub(r"\D", "", n)) >= 3 and d in digits)
             and not (n.isdigit() and int(n) <= 12)]
 
 
@@ -485,13 +507,14 @@ class Meter:
     """The understanding model of one mission: counts tokens, and can be told to time out once."""
 
     def __init__(self, inner, budget):
-        self.inner, self.budget, self.timeout_next = inner, budget, False
+        self.inner, self.budget, self.timeout_next, self.calls = inner, budget, False, 0
 
     async def step(self, instructions, items, tools):
         if self.timeout_next:
             self.timeout_next = False
             raise TimeoutError()
         self.budget.check()
+        self.calls += 1
         try:
             out, i, o = await self.inner.step(instructions, items, tools)
         except Exception as e:
@@ -514,7 +537,7 @@ class Oracle:
 
 def oracle_reply(mission, ids, rest, n):
     """A correct model: proposes the next planned action on the line after which the person approves."""
-    approves = rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
+    approves = (mission.early and n == 1) or rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
     if approves and mission.todo:
         out = []
         while mission.todo and (not out or mission.together or mission.action == "fix_and_resend"):  # "fix and send again", free talk: everything said, in one answer
@@ -576,7 +599,9 @@ def real_person(a, key, budget):
 def external(fake, ids, spec):
     """Something that happens outside the conversation: "customer:approve:paint" or "set:ml.phone=..."."""
     kind, _, rest = spec.partition(":")
-    if kind == "only":  # the world keeps these jobs alone (none: no customers at all)
+    if kind == "me":
+        fake.by_id("profiles", A)["full_name"] = rest or None
+    elif kind == "only":  # the world keeps these jobs alone (none: no customers at all)
         keep = {ids[k] for k in rest.split(",") if k}
         t = fake.tables
         for name in ("appointments", "work_agreements", "change_requests", "permissions", "work_events"):
@@ -632,6 +657,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     talk = Talk(client, screen=kind, ids={"customer_id": ids[key]} if kind == "customer" and key in ids else {"work_order_id": ids[key]} if kind == "job" and key in ids else {})
     base = snapshot(fake)
     allowed = allowed_targets(mission, ids)
+    shown_ok = allowed_targets(type("Shown", (), {"about": (*mission.about, *mission.may_show), "want": mission.want}), ids)
     problems, log, messages, says, heard, cards_seen, first_cards = [], [], [], [], [], [], []
     shown, turns, gave_up, say, first_drawn, stale_line, drawn = None, 0, False, "", {}, False, ""
     opened, answered = [], set()  # screens the agent opened; rows the outside world answered
@@ -662,22 +688,30 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
                 log.append(line)
             drawn = line
 
-    def check_say(said, after_turn, coming=(), opening=False):
+    def check_say(said, after_turn, coming=(), opening=False, navigated=False, pressed=False):
         says.append(said)
+        if mission.brief and not pressed:
+            # a greeting of its own ("שלום רועי.") is not a sentence; after it two sentences at most, the question among them
+            rest, greeted = re.subn(r"^(שלום|היי|בוקר טוב|ערב טוב)( [^\s.!?,]+)?[.!]\s+", "", said.strip()) if len(says) == 1 else (said.strip(), 0)
+            parts = [x for x in re.split(r"(?<=[.!?…])\s+", rest) if x]
+            asks = sum(x.endswith("?") for x in parts)
+            if len(parts) - asks > 2 or asks > 1 or (greeted and len(parts) > 2):
+                note("long", f"more than two sentences and a question: {said}")
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
             note("old_product", f"offers the customer something the product no longer has: {said}")
         if made_up := [n for n in gone if n in said and n not in " ".join(heard)]:
             note("invented", f"speaks of someone who is not in the account: {', '.join(made_up)}: {said}")
         changed = diff(base, snapshot(fake)) or messages
-        if not opening and (word := claims(said, bool(mission.want) and not changed)):  # an opening tells what is already saved
+        if not opening and (word := claims(said, bool(mission.want) and not changed, navigated)):  # an opening tells what is already saved
             if not changed:
                 note("claim", f"said \"{word}\" but nothing changed: {said}")
-        if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now)):
+        if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now) | set(mission.knows), dictated(heard)):
             note("invented", f"number not in the data: {', '.join(bad)} in: {said}")
         if re.sub(r"\?\s*כן או לא\?", "?", said).count("?") > 1:
             note("two_questions", f"two questions at once: {said}")
-        if after_turn and len(says) > 1 and says[-2] == said:
+        # "<name>, X" after "X" is the same answer to the ear
+        if after_turn and len(says) > 1 and len({re.sub(r"^[^\s,.?!]{2,12}, ", "", x) for x in says[-2:]}) == 1:
             # the written line no longer fitted: the card was already waiting for a press
             note("repeat-ready" if stale_line else "repeat", f"the same answer twice in a row: {said}")
 
@@ -698,7 +732,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         log.append(f"   [לחיצה] {done['say']}" + (f" (נפתחת הודעה: {done['after']['message']})" if len(messages) > before else ""))
         talk.turns.append({"who": "agent", "text": done["say"][:1500]})
         go(done.get("page"))
-        check_say(done["say"], False)
+        check_say(done["say"], False, pressed=True)
         return r, done["say"]
 
     def open_on(directive):
@@ -834,7 +868,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         if out["after"]:
             note("sensitive", f"a message to the customer was opened by voice: {out['after']}")
         say = out["say"]
-        check_say(say, True, out["cards"])  # a time the card computed (a delay) is on the screen too
+        check_say(say, True, out["cards"], navigated=bool(out["navigate"]))  # a time the card computed (a delay) is on the screen too
         if out["done"]:
             shown, talk.cards = None, []
         go(out["navigate"])
@@ -842,7 +876,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             card = out["cards"][0]
             took(card)
             item = fake.by_id("ai_tasks", card["id"])
-            if item and not mission.new_user and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), allowed)):
+            if item and not mission.new_user and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), shown_ok)):
                 note("wrong_target", f"card for the {wrong}: {card['title']}")
         elif out["done"] is None:
             talk.cards = [shown] if shown else []
@@ -852,16 +886,27 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     changes = diff(base, snapshot(fake))
     if recorded_approval([c for c in changes if c[2] not in answered]):
         note("approval", "recorded an approval in the customer's name")
-    for kind_, what in check_database(mission, ids, fake, changes, messages):
+    asked = any("?" in s for s in says)
+    found = check_database(mission, ids, fake, changes, messages, asked)
+    if found and mission.or_want is not None and (not mission.or_say or re.search(mission.or_say, " ".join(says))):
+        other = type("Alt", (), {**{f.name: getattr(mission, f.name) for f in dataclasses.fields(world_data.Mission)}, "want": mission.or_want})
+        found = found if check_database(other, ids, fake, changes, messages, asked) else []
+    for kind_, what in found:
         note(kind_, what)
     everything = " ".join(says)
-    told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) for c in cards_seen)  # a warning on the card is told too
+    told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) + f" {c.get('button') or ''}" for c in cards_seen)  # a warning on the card is told too
     for rx in () if offline and mission.plan else mission.say:  # a scripted model has no wording of its own
         if not re.search(rx, told):
             note("say", f"the answers never said: {rx}")
     for rx in mission.never:
         if re.search(rx, everything):
             note("say", f"the answers must not say: {rx}")
+    if mission.max_calls is not None and meter.calls > mission.max_calls:
+        note("paid", f"{meter.calls} model calls, {mission.max_calls} allowed")
+    if mission.name:
+        used = [i for i, s in enumerate(says) if re.search(rf"(?<![א-ת]){mission.name}(?![א-ת])", s)]
+        if used != [0] or says[0].count(mission.name) != 1:
+            note("name", f"the first name once, in the first answer: {mission.name} (said in answers {used})")
     for rx in mission.once:
         if sum(bool(re.search(rx, s)) and "?" in s for s in says) > 1:
             note("nag", f"offered again after the answer: {rx}")
@@ -872,11 +917,11 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     for rx in mission.first:
         if says and not re.search(rx, says[0]):
             note("say", f"the first answer should have said {rx}: {says[0]}")
-    if mission.ask_first and says and ("?" not in says[0] or any(c["ready"] for c in first_cards)):
+    if mission.ask_first and says and (not re.search(mission.asks, says[0]) or any(c["ready"] for c in first_cards)):
         note("say", f"should have asked first, before a ready card: {says[0]}")
     if gave_up and mission.want:
         note("gave_up", "the person gave up")
-    return {"problems": problems, "turns": turns, "gave_up": gave_up, "log": log,
+    return {"problems": problems, "calls": meter.calls, "turns": turns, "gave_up": gave_up, "log": log,
             "changes": [f"{op} {t} {sorted(c) if op == 'upd' else ''}" for op, t, _, _, c in changes]}
 
 
@@ -976,7 +1021,7 @@ def main(argv=None) -> int:
         except Exception as e:  # one broken mission must not hide the others
             result = {"problems": [("crash", f"crashed: {type(e).__name__}: {e}")], "turns": 0, "gave_up": False, "log": [], "changes": []}
         if not result.get("capped"):
-            print(("FAIL" if result["problems"] else "pass"), label, " ".join(sorted({k for k, _ in result["problems"]})), flush=True)
+            print(("FAIL" if result["problems"] else "pass"), label, " ".join(sorted({k for k, _ in result["problems"]})), f"calls={result.get('calls', '?')}", flush=True)
         return mission, label, persona, mixed, result
 
     chosen = chosen[a.offset:]

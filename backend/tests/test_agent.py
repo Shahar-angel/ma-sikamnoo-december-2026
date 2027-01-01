@@ -75,7 +75,7 @@ def test_first_entry_fills_the_profile_by_talking_and_asks_about_notifications(a
     script(app).add([call("propose_set_profile", full_name="אבי לוי", business_name=None)])
     r = t.send("קוראים לי אבי לוי")
     assert "טלפון" in r["say"] and not r["cards"][0]["ready"]
-    assert {x["name"] for x in script(app).seen[-1][2]} == {"propose_set_profile", "drop_item"}  # nothing else exists yet
+    assert {x["name"] for x in script(app).seen[-1][2]} == {"propose_set_profile", "drop_item", "off_topic"}  # nothing else exists yet
     script(app).add([call("propose_set_profile", phone="052-7654321", owner_email="avi@gmail.com")])
     r = t.send("אפס חמש שתיים שבע שש חמש ארבע שלוש שתיים אחת, והמייל avi@gmail.com")
     assert "התראה" in r["say"]
@@ -247,7 +247,7 @@ def test_provider_failure_falls_back_to_the_typed_screens(app, failure):
 
 def test_no_model_hostile_tool_calls_and_oversized_answers(app, fake):
     app.app.state.agent_model = None
-    assert Talk(app).send("שלום")["fallback"]
+    assert Talk(app).send("תעזור לי")["fallback"]
     app.app.state.agent_model = s = Script([call("delete_everything"), {"type": "function_call", "call_id": "1", "name": "propose_create_customer", "arguments": "{not json"},
                                             call("job_overview", work_order_id="../../x"), call("open_screen", screen="https://evil.example")], [text("א" * 5000)])
     r = Talk(app).send("בדיקה")
@@ -261,7 +261,7 @@ def test_no_model_hostile_tool_calls_and_oversized_answers(app, fake):
 def test_the_models_words_are_checked(app):
     for said, forbidden in (("שמרתי ושלחתי ללקוח.", "שמרתי ושלחתי"), ("הסכום הוא 4500 שקלים.", "4500"), ("הטלפון הוא 050-7654321.", "7654321")):
         script(app).add([text(said)])
-        assert forbidden not in Talk(app).send("מה נשמע")["say"]
+        assert forbidden not in Talk(app).send("ספר לי על ההצעה")["say"]
 
 
 def test_text_from_the_database_is_data(app, fake):
@@ -300,6 +300,7 @@ def test_whole_job_from_estimate_to_final_bill(app, fake):
     def ready(name, said, **args):
         script(app).add([call(f"propose_{name}", work_order_id=w["id"], **args)])
         r = t.send(said)
+        script(app).steps.clear()  # some of these are decided without the model
         assert r["cards"] and r["cards"][0]["ready"], (name, r["say"])
         d = t.press()
         assert d.status_code == 200, (name, d.text)

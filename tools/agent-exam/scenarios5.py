@@ -120,3 +120,10 @@ M("record_note-lead", "free talk on a job", "job:leak", "לספר מה קרה ב
   [note("leak", "סדוק"), estimate("leak", "400"), visit("leak", "2027-01-07 10:00")], together=True,
   plan=[P("record_note", "leak", text="הצינור סדוק, צריך להחליף"), P("draft_estimate", "leak", items=[{"kind": "labor", "description": "החלפת צינור", "amount": "400"}]),
         P("schedule_visit", "leak", starts_at="2027-01-07 10:00", visit_kind="work")])
+
+# ---- ending the customer's links: by press only; one is sent first, so there is something to end
+for n, screen, who, said, jobkey in ((1, "job:paint", "משה לוי", "תבטל את הקישור ששלחתי", "paint"), (2, "job:shutter", "משה לוי, התריס", "שלחתי לאדם הלא נכון, תבטל את הקישור", "shutter"),
+                                     (3, "job:boiler", "רונית אברהם", "תעצור את הקישור שלה", "boiler"), (4, "job:power", "דנה לוי", "שהקישור שלה יפסיק לעבוד", "power"),
+                                     (5, "job:paint", "'נכון' לא מבטל: צריך לחיצה", "תבטל את הקישור | נכון", "paint"), (6, "job:leak", "אבי פרץ", "מספר לא נכון, תבטל את הקישורים", "leak")):
+    M(f"stop_links-{n}", who, screen, "לבטל את הקישורים ששלחו ללקוח.", "", f"תשלח לו קישור | @press | {said} | @press",
+      [message("link", jobkey), {"op": "any", "table": "portal_tokens", "key": None, "cols": {}, "optional": ()}], plan=[P("send_link", jobkey), P("stop_links", jobkey)])

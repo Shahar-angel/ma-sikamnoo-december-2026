@@ -1,8 +1,16 @@
 """What the agent knows about the app (docs/LAUNCH_ROUND.md E4). VERSION changes with the screens. Only the entries that fit the question and
 the screen are given to the model. tests/test_agent_guide.py fails when a screen or an action has no entry."""
+import os
 import re
 
+from app.core.config import Settings
+from app.services.portal import AFTER_DONE_DAYS, APP_DAYS, MAX_LIVE_LINKS
+
 VERSION = "2027-01-01"
+
+LINK_DAYS = int(os.environ.get("PORTAL_TOKEN_DAYS") or Settings.portal_token_days)
+LINK_LIFE = (f"קישור תקף {LINK_DAYS} יום מהשליחה, ואחרי שהעבודה הסתיימה {AFTER_DONE_DAYS} יום לכל היותר. שליחה חוזרת יוצרת קישור חדש, "
+             f"ועד {MAX_LIVE_LINKS} קישורים פעילים לכל עבודה. לקוח ששמר את העבודה באפליקציה שלו: {APP_DAYS} יום מהשימוש האחרון כל עוד היא פתוחה.")
 
 SCREENS = {  # screen -> (its name, one line of what it is for, shown once)
     "home": ("בית", "כאן מדברים או כותבים עבודה חדשה, ורואים מה חדש מהלקוחות ומה מחכה לכם."),
@@ -26,23 +34,24 @@ ENTRIES = [
      "תוספת: בתיק העבודה, כפתור תוספת; הלקוח מאשר לפני שהיא נספרת. תוספת שמחכה אפשר לעדכן, לשלוח שוב או לבטל בכרטיס שלה. אפשר גם לבקש מראש רשות עד סכום."),
     (r"להתחיל|לסיים|סיום|לסגור|חשבון|הערה|תמונה|חתימה|מה היה", ("customer", "job"), ("start_work", "finish_job", "close_job", "record_note", "update_job"),
      "העבודה: התחלה אחרי שההצעה אושרה; בזמן העבודה הערות, תמונות ותוספות; בסיום כותבים מה נעשה ושולחים חשבון סופי. תמונה וחתימה רק בלחיצה בתיק העבודה."),
-    (r"וואטסאפ|שליחה|לשלוח|קישור|הודעה|sms|מייל ללקוח", ("customer", "job", "customers"), ("send_link", "send_again"),
-     "שליחה ללקוח: האפליקציה לא שולחת לבד, היא פותחת וואטסאפ עם הודעה מוכנה ולוחצים שליחה. בהודעה כל הפרטים וקישור אחד; הקישור תקף 14 יום, שליחה חוזרת יוצרת חדש."),
+    (r"וואטסאפ|שליחה|לשלוח|קישור|הודעה|sms|מייל ללקוח", ("customer", "job", "customers"), ("send_link", "send_again", "stop_links"),
+     "שליחה ללקוח: האפליקציה לא שולחת לבד, היא פותחת וואטסאפ עם הודעה מוכנה ולוחצים שליחה. בהודעה כל הפרטים וקישור אחד; " + LINK_LIFE + " קישור שהגיע לאדם הלא נכון: בתיק העבודה, \"עוד פעולות\" ואז \"ביטול הקישורים ללקוח\"."),
     (r"מה הלקוח|הלקוח רואה|אפליקציית הלקוח|העבודות שלי", (), (),
      "הלקוח רואה בדף שמהקישור את אותם פרטים ושני כפתורים: מאשר או לא. מי שרוצה שומר את העבודה באפליקציה שלו. הערות פנימיות הוא לא רואה."),
     (r"התראה|התראות|איך אדע|ענה|חדש מהלקוחות", ("home", "profile"), ("mark_news_seen",),
      "כשלקוח עונה זה מופיע במסך הבית תחת \"חדש מהלקוחות\". התראה לטלפון בוחרים בפרופיל, ובכל מכשיר לוחצים \"להפעיל במכשיר הזה\"; באייפון קודם מוסיפים למסך הבית."),
     (r"יומן|גוגל|google", ("appointments",), (), "יומן Google מחברים במסך \"השבוע שלי\"; אם החיבור פג לוחצים חיבור מחדש. לכל ביקור יש גם הוספה ליומן."),
-    (r"אבחון|למה אי אפשר|למה לא|חסום|שלב", ("customer", "job", "profile"), (),
+    (r"אבחון|למה אי אפשר|למה לא|חסום|שלב|מתקדם|ממשיך|הלאה", ("customer", "job", "profile"), (),
      "השלבים: פנייה, אבחון, הצעה, עבודה, סיום. עם ביקורי אבחון ההצעה נשלחת אחרי האבחון; מי שלא עושה אבחון מכבה בפרופיל. עבודה מתחילה אחרי הצעה שאושרה, ומסיימים כשאין תוספת פתוחה."),
     (r"פרופיל|הגדרות|שם העסק|אתר|נגישות|עוסק", ("profile",), ("set_profile",),
      "פרופיל: שם, עסק, טלפון, אימייל, אתר (בהקלדה), מע\"מ, ביקורי אבחון, התראות ואיש קשר לנגישות. הלקוחות רואים שם וטלפון."),
-    (r"פרטיות|מידע|נשמר|מקליט|מוחק|מחיקה", (), (),
+    (r"פרטיות|מידע|נשמר|מקליט|הקלט|שומר|מוחק|מחיקה", (), (),
      "פרטיות: השיחה לא מוקלטת ולא נשמרת; בזמן שיחה הקול והפרטים הנדרשים נשלחים ל-OpenAI. מדיניות הפרטיות בתחתית כל מסך. מחיקת חשבון: פונים למפעיל."),
     (r"איפה|איך|מסך|תפריט|רשימה|לקוחות|השבוע", ("home", "customers", "appointments"), (),
      "מסכים: בית, לקוחות (לשוניות לפי מצב וחיפוש), השבוע שלי (מה שאושר), פרופיל, איך זה עובד (בתפריט). אין באפליקציה: סליקה, חשבוניות מס, מלאי או עובדים; החשבון הסופי הוא סיכום ללקוח."),
 ]
-ASKS_APP = re.compile(r"^\s*ו?(איפה|איך|למה|מה זה|אפשר|האם|יש )|אי אפשר|לא מוצא|תסביר")
+ASKS_APP = re.compile(r"\?|^\s*ו?(איפה|איך|למה|מה זה|אפשר|האם|יש |כמה זמן|תיקח|קח אותי)|אי אפשר|לא מוצא|תסביר")
+OVERVIEW = ("איפה|מסך", "שלב")  # the screens and the way a job goes: given when nothing fits the words well
 
 
 def relevant(heard: str, screen: str) -> list[str]:
@@ -51,4 +60,7 @@ def relevant(heard: str, screen: str) -> list[str]:
     if not ASKS_APP.search(heard or ""):
         return out
     hits = [(bool(re.search(rx, heard, re.I)) * 2 + (screen in screens), text) for rx, screens, _, text in ENTRIES]
-    return out + [text for score, text in sorted(hits, key=lambda h: -h[0]) if score >= 2][:4]
+    best = [text for score, text in sorted(hits, key=lambda h: -h[0]) if score >= 2][:4]
+    if not best:
+        best = [text for rx, _, _, text in ENTRIES if any(word in rx for word in OVERVIEW)]
+    return out + best
