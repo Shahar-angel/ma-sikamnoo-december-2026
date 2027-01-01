@@ -164,10 +164,21 @@ await step('profile first login: welcome, validation, HTML kept as text, saves a
   await shot('home');
 });
 
+await step('first use: one short screen with four steps, shown once; the menu opens it again', async () => {
+  await page.waitForSelector('dialog[open] .intro');
+  eq(await page.$$eval('.intro li', (n) => n.length), 4, 'four steps'); has(await text('.intro'), 'ביקורי אבחון פעילים', 'diagnosis visits are on'); eq(await text('dialog .sheet-head button'), 'דילוג', 'a quiet way out'); eq((await active()).id, 'intro-go', 'focus on the start button');
+  await shot('intro');
+  await page.setViewport({ width: 320, height: 640 }); eq((await overflow()).h <= 0, true, '320px'); await shot('intro-320'); await page.setViewport({ width: 1280, height: 800 }); await shot('intro-desktop'); await page.setViewport(PHONE);
+  await page.click('#intro-go'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  await go('/pages/home.html'); await waitText('#h1', 'דנה'); await sleep(500); eq(await page.$('dialog'), null, 'only once');
+  await page.click('#menu-btn'); await page.click('#menu-how'); await page.waitForSelector('dialog[open] .intro'); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog'));
+  eq((await active()).id, 'menu-btn', 'focus back on the menu button');
+});
+
 await step('storage: session in sessionStorage only, no password, no tokens in localStorage', async () => {
   const s = await store();
   if (s.includes(PASS)) throw new Error('password found in storage');
-  eq(await page.evaluate(() => Object.keys(localStorage).length), 0, 'localStorage keys');
+  eq(await page.evaluate(() => Object.keys(localStorage).join()), 'ms.intro', 'localStorage keys: only "the first-use screen was shown"');
   has(s, 'refresh_token', 'session');
 });
 

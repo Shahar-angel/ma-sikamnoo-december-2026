@@ -60,9 +60,9 @@ function select(key, days) {
 function strip(days, of) {
   return el("div", { class: "wk-strip", role: "group", "aria-label": "בחירת יום" }, ...days.map((d) => {
     const n = of(d.key).length;
-    const b = el("button", { type: "button", "data-day": d.key, "aria-pressed": String(d.key === chosen), class: d.today ? "today" : "",
-      "aria-label": `יום ${DAY_NAMES[d.letter]} ${d.d}.${d.m}, ${n === 1 ? "ביקור אחד" : n ? `${n} ביקורים` : "אין ביקורים"}${d.today ? ", היום" : ""}` },
-      el("span", { class: "l" }, d.letter), el("span", { class: "d" }, String(d.d)), el("span", { class: "c" }, n ? String(n) : "·"));
+    const b = el("button", { type: "button", "data-day": d.key, "aria-pressed": String(d.key === chosen), class: d.today ? "today" : "" },
+      el("span", { class: "l" }, d.letter), " ", el("span", { class: "d" }, String(d.d)), " ", el("span", { class: "c", "aria-hidden": "true" }, n ? String(n) : "·"),
+      el("span", { class: "sr-only" }, ` יום ${DAY_NAMES[d.letter]}, ${n === 1 ? "ביקור אחד" : n ? `${n} ביקורים` : "אין ביקורים"}${d.today ? ", היום" : ""}`));
     b.addEventListener("click", () => select(d.key, days));
     return b;
   }));
@@ -95,15 +95,13 @@ function slotBody(a) {
 }
 
 function slot(a) {
-  const b = el("button", { type: "button", class: "wk-open", "aria-label": `${fmtT(a.starts_at)}, ${a.customer_name || "לקוח"}, ${kindWord(a.kind)}: פרטים ופעולות` }, ...slotBody(a));
-  b.setAttribute("aria-describedby", `tags-${a.id}`);
-  b.querySelector(".wk-tags").id = `tags-${a.id}`;
+  const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, ` בשעה ${fmtT(a.starts_at)}, פרטים ופעולות`));
   b.addEventListener("click", () => details(a, b));
   return el("li", { "data-id": a.id, class: "wk-slot" }, el("span", { class: "wk-time" }, bdi(fmtT(a.starts_at))), el("div", { class: "card wk-card st-border-ok" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
 }
 
 function nextCard(a) {
-  const b = el("button", { type: "button", class: "wk-open", "aria-label": `הבא בתור: ${a.customer_name || "לקוח"}, ${fmtDT(a.starts_at)}. פרטים ופעולות` }, ...slotBody(a));
+  const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, " פרטים ופעולות"));
   b.addEventListener("click", () => details(a, b));
   return el("div", { class: "card wk-next", role: "group", "aria-labelledby": "wk-next-h" }, el("h2", { id: "wk-next-h" }, "הבא בתור: ", until(a.starts_at)),
     el("p", { class: "wk-when" }, bdi(fmtT(a.starts_at)), dayKey(a.starts_at) === dayKey(new Date().toISOString()) ? "" : ` · ${fmtD(a.starts_at)}`), el("div", { class: "with-mic" }, b, agentMic(ids(a), a.customer_name || "לקוח")));

@@ -4,6 +4,7 @@ import { $, announce, clearAnnounce, el, focusHeading } from "./dom.js";
 import { EXAMPLES, mountVoice } from "./agent.js";
 import { agentOn, framed, homeItems, talkToAgent } from "./agentbar.js";
 import { notifyState } from "./notify.js";
+import { firstIntro } from "./intro.js";
 import { customerCard } from "./board.js";
 import { reconnectBox } from "./gcal.js";
 import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
@@ -38,6 +39,7 @@ async function load() {
   $("#content").replaceChildren(slot, cal, mine, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
   let waits = 0;
   api("/customers/board").then((b) => {
+    if (!framed) firstIntro(b.items.length); // the first time, with nothing here yet
     const list = b.items.filter((i) => i.group === "mine");
     waits = list.length;
     if (!waits) return;

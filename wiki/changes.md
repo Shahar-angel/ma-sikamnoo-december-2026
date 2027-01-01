@@ -2160,3 +2160,14 @@
 - עודכן: ` frontend/pages/profile.html `
 - עודכן: ` frontend/tests/e2e.mjs `
 - נוסף: ` frontend/tests/week.test.mjs `
+
+## [2027-01-01 13:03] feature/tester-round
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- עודכן: ` docs/images/demo-home.png `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/home.js `
+- נוסף: ` frontend/js/intro.js `
+- עודכן: ` frontend/js/menu.js `
+- עודכן: ` frontend/tests/e2e.mjs `
