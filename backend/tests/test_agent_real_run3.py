@@ -271,3 +271,13 @@ def test_h9_a_title_from_the_model_is_a_job(app):
 @pytest.mark.parametrize("said, value", [("העבודה בבנים שמונה", "הבנים 8"), ("זה ברחוב מהגפן שתים", "הגפן 2"), ("לאלון שבע", "האלון 7")])
 def test_h7_the_streets_real_form_from_the_model_is_accepted(said, value):
     assert Said([said], now()).address(value) == (value, False)
+
+
+def test_h3_the_answer_to_which_one_settles_it(app):
+    customer(app)
+    customer(app, "דנה לוי", "050-2222222")
+    customer(app, "משה לוי", "050-3333333")
+    script(app).add([text("עוד לא קבעתם.")], [text("אצל דנה לוי ביום שלישי בתשע.")])
+    t = Talk(app)
+    assert "למי הכוונה" in t.send("מתי אני אצל דנה?")["say"]
+    assert "בתשע" in t.send("לוי")["say"]

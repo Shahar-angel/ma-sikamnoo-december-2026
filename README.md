@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-971-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-972-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -305,19 +305,19 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | קבצי migration | 25 |
 | טבלאות במסד | 31 |
 | נקודות קצה ב-API | 92 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 852 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 853 |
 | בדיקות מסד נתונים | 119 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2027-01-01` "דנה" ואז "לוי" מזהים יחד
 - `2027-01-01` הסוכן: שבע נקודות המשך לפני המיזוג
 - `2027-01-01` הסוכן: H1-H19 מההרצה השלישית עם מודל אמיתי
 - `2027-01-01` מבחן הסוכן מותאם לסבב הנסיינים (שני חלקים)
 - `2027-01-01` הרצה מלאה של הסוכן
 - `2027-01-01` הבחינה העמוקה בלי מודל: 239 מתוך 239
-- `2027-01-01` הסוכן: F1-F6 ו-G1-G7
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

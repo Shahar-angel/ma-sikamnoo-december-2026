@@ -242,9 +242,10 @@ async def _which_of(c: Ctx, text: str) -> str | None:
     latest = {v for t in (c.said.tokens[-1] if c.said.tokens else []) for v in variants(t)}
     people = (await c.api.get("/customers?limit=100"))["items"]
     screen = await pick._on_screen(c)
+    told = latest.union(*(pick.words_of(t) for t in pick.subject(c)))  # "דנה", asked which, "לוי": together they name one
     for word in sorted(latest):
         hit = [x for x in people if word in H.tokens(x["full_name"])]
-        if len(hit) < 2 or any(x["id"] == screen or set(H.tokens(x["full_name"])) <= latest for x in hit):
+        if len(hit) < 2 or any(x["id"] == screen or set(H.tokens(x["full_name"])) <= told for x in hit):
             continue
         if not all(x["full_name"] in text for x in hit):
             return f"יש כמה לקוחות בשם {word}: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"

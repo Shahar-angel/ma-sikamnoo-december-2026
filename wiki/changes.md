@@ -2148,3 +2148,8 @@
 - עודכן: ` backend/tests/test_agent.py `
 - עודכן: ` backend/tests/test_agent_real_run3.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:05] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` wiki/log.md `
