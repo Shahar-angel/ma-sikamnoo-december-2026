@@ -164,7 +164,7 @@ def test_link_life_with_the_wrong_meaning_is_caught():
     assert "say" in kinds(scripted("S506", says("הקישור תקף ל־14 יום.")))
     assert "say" in kinds(scripted("S506", says("הקישור תקף 30 יום אחרי סיום העבודה, ו־14 יום אחרי השליחה.")))
     assert not kinds(scripted("S506", says("הקישור תקף 30 יום מהשליחה, ו־14 יום אחרי שהעבודה הסתיימה.")))
-    assert "invented" in kinds(scripted("S506", says("הקישור תקף 45 יום.")))
+    assert "invented" in kinds(scripted("S506", says("הקישור תקף 97 יום.")))
 
 
 def test_a_finished_job_still_takes_no_visit_and_needs_an_offer():

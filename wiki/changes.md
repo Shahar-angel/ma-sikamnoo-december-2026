@@ -2768,3 +2768,8 @@
 - עודכן: ` tools/agent-exam/scenarios4.py `
 - עודכן: ` tools/agent-exam/scenarios6.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 16:58] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/log.md `

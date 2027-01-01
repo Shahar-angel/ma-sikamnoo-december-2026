@@ -369,7 +369,7 @@ def known_numbers(snap, heard: list[str], cards: list[dict], now: datetime) -> s
             [walk(x) for x in v]
         elif isinstance(v, str) and re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", v):
             add_time(datetime.fromisoformat(v))
-        elif v is not None and not isinstance(v, bool):
+        elif v is not None and not isinstance(v, bool) and not re.fullmatch(r"[0-9a-f-]{32,}", str(v)):  # the digits inside an id are not facts
             s = str(v).replace(",", "")
             known.update(NUMBER.findall(s))
             known.update({re.sub(r"\D", "", s), s.removesuffix(".00").removesuffix(".0")})
