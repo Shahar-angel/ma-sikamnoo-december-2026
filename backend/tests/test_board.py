@@ -60,3 +60,16 @@ def test_the_board_route_orders_by_urgency_and_shows_only_my_customers(client):
     assert body["items"][0]["ids"]["work_order_id"] and "rank" not in body["items"][0]
     assert http.get(f"{API}/customers/board", headers=hdr(B)).json()["items"] == []
     assert http.get(f"{API}/customers/board").status_code == 401
+
+
+def test_each_slot_says_where_the_estimate_stands(client):
+    w = open_wo(client)
+    at = (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0)
+    post(client, f"/work-orders/{w['id']}/appointments", {"kind": "diagnosis", "starts_at": at.isoformat()}, A)
+    span = {"from": datetime.now(timezone.utc).isoformat()}
+    state = lambda: client.get(f"{API}/appointments", params=span, headers=hdr(A)).json()["items"][0]["estimate"]
+    assert state() == "after_diagnosis"
+    ag = post(client, f"/work-orders/{w['id']}/agreements", {"total_amount": "100.00", "terms": "הצעה"}, A).json()
+    assert state() == "after_diagnosis"  # a draft was not sent
+    post(client, f"/agreements/{ag['id']}/submit", {"version": ag["version"]}, A)
+    assert state() == "pending"

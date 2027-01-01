@@ -2131,3 +2131,32 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - נוסף: ` supabase/migrations/20270101100000_diagnosis_default_on.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+
+## [2027-01-01 12:56] feature/tester-round
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/tests/test_board.py `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/calendar-return.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/gcal.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/route.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/js/week.js `
+- עודכן: ` frontend/pages/about.html `
+- עודכן: ` frontend/pages/appointments.html `
+- עודכן: ` frontend/pages/calendar-return.html `
+- עודכן: ` frontend/pages/customer.html `
+- עודכן: ` frontend/pages/customers.html `
+- עודכן: ` frontend/pages/home.html `
+- עודכן: ` frontend/pages/job.html `
+- עודכן: ` frontend/pages/open.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/week.test.mjs `

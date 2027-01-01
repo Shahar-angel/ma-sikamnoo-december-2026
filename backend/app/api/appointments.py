@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.services.agent.flow import latest_estimate
 from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError
@@ -71,11 +72,17 @@ async def my_appointments(from_: datetime = Query(alias="from"), to: datetime | 
     rows = await sb.select("appointments", params)
     orders = {o["id"]: o for o in await sb.select("work_orders", {"id": any_ids({UUID(r["work_order_id"]) for r in rows})})} if rows else {}
     custs = {c["id"]: c for c in await sb.select("customers", {"id": any_ids({UUID(o["customer_id"]) for o in orders.values()})})} if orders else {}
+    ags = {}
+    if orders:
+        for g in await sb.select("work_agreements", {"work_order_id": any_ids({UUID(i) for i in orders}), "order": "created_at.asc,id.asc", "limit": "1000"}):
+            ags.setdefault(g["work_order_id"], []).append(g)
     items = []
     for r in rows:
         o = orders.get(r["work_order_id"], {})
         c = custs.get(o.get("customer_id"), {})
-        items.append(out({**r, "work_order_title": o.get("title"), "customer_id": c.get("id"), "customer_name": c.get("full_name"), "customer_phone": c.get("phone")},
+        ag = latest_estimate(ags.get(r["work_order_id"], []))
+        state = ag["status"] if ag and ag["status"] in ("approved", "pending", "rejected") else "after_diagnosis" if r["kind"] == "diagnosis" else None
+        items.append(out({**r, "work_order_title": o.get("title"), "customer_id": c.get("id"), "customer_name": c.get("full_name"), "customer_phone": c.get("phone"), "estimate": state},
                          MyAppointmentOut))
     return {"items": items, "limit": int(p["limit"]), "offset": int(p["offset"])}
 

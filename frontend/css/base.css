@@ -730,3 +730,46 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 .bc-actions .bc-wa{flex:2 1 0}
 .bc-extra:empty{display:none}
 .mine-card{background:none;border:0;box-shadow:none;padding:0}
+
+/* "השבוע שלי": what is next, a strip of seven days, the chosen day as a timeline; wide screens show the seven days side by side */
+.wk-waiting{display:flex;align-items:center;min-height:44px;font-weight:800;color:var(--wait)}
+.card.wk-next{border:2px solid var(--pri);background:var(--okbg);gap:4px}
+.wk-next h2{font-size:19px}
+.wk-when{font-size:22px;font-weight:900;line-height:1.2}
+.wk-open{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1;min-width:0;min-height:48px;background:none;border:0;padding:0;text-align:start;cursor:pointer;border-radius:8px}
+.wk-open .name{font-size:19px;font-weight:900;color:var(--pri);text-decoration:underline;text-underline-offset:3px}
+.wk-open .sub{color:var(--mut);font-size:16px}
+.wk-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.wk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.wk-bar .btn{min-height:48px;padding:4px 10px;font-size:16px}
+.wk-range{flex:1;text-align:center;font-weight:800}
+.wk-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.wk-strip button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:64px;min-width:0;padding:4px 0;border-radius:10px;border:1px solid var(--card-line);background:var(--sf);color:var(--ink);cursor:pointer;line-height:1.15}
+.wk-strip .l{font-size:14px}
+.wk-strip .d{font-size:18px;font-weight:900}
+.wk-strip .c{font-size:14px;font-weight:800;color:var(--pri)}
+.wk-strip button.today{border:2px solid var(--pri)}
+.wk-strip button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
+.wk-strip button[aria-pressed=true] .c{color:#fff}
+.wk-day{display:none;flex-direction:column;gap:8px;min-width:0}
+.wk-day.is-chosen{display:flex}
+.wk-day h2{font-size:18px}
+.wk-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wk-slot{display:grid;grid-template-columns:52px minmax(0,1fr);gap:6px;align-items:start}
+.wk-time{font-weight:900;font-size:17px;padding-top:12px}
+.card.wk-card{flex-direction:row;align-items:center;gap:6px;padding:10px}
+.wk-gcal{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;color:var(--mut);font-size:15px;border-top:1px solid var(--card-line);padding-top:8px;margin-top:8px}
+.wk-gcal h2{font-size:15px}
+@media (min-width:900px){
+  body[data-page=appointments] main,body[data-page=appointments] .site-header{max-width:1240px}
+  .wk-strip,.wk-none .btn{display:none}
+  .wk-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:start}
+  .wk-day{display:flex}
+  .wk-day h2{font-size:15px}
+  .wk-slot{grid-template-columns:minmax(0,1fr);gap:2px}
+  .wk-time{padding:0}
+  .card.wk-card{flex-direction:column;align-items:stretch;padding:8px}
+  .card.wk-card .mic-agent{align-self:flex-end}
+  .wk-open .name{font-size:16px}
+  .wk-open .sub{font-size:14px}
+}

@@ -87,6 +87,7 @@ class MyAppointmentOut(AppointmentOut):
     customer_id: UUID | None = None  # the card's link on the home page
     customer_name: str | None = None
     customer_phone: str | None = None
+    estimate: str | None = None  # the job's estimate as a slot shows it: approved / pending / rejected / after_diagnosis / None
 
 
 class Response(StrEnum):
