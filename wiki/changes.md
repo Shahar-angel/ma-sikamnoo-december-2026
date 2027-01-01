@@ -2800,3 +2800,7 @@
 ## [2027-01-01 17:14] feature/agent-understanding
 - עודכן: ` backend/app/services/agent/direct.py `
 - עודכן: ` backend/tests/test_agent_round5.py `
+
+## [2027-01-01 17:15] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_round5.py `
