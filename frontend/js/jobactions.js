@@ -1,7 +1,7 @@
 // What the professional does next in a job: a note on a visit that has passed, a price estimate, an addition, a new time for a visit, and the finish.
 // Every amount comes from the server (the AI routes propose, the normal routes save); a sheet only edits what was proposed. Speech is optional: typing always works.
 import { api } from "./api.js";
-import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
+import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { micFor } from "./openform.js";
 import { fmtDT, grp, money, row, stateTag } from "./ui.js";
 import { draft } from "./steps.js";
@@ -222,7 +222,7 @@ export function changeSheet({ w, cust, opener, saved, edit = null }) {
       if (wa.on) {
         try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => { const bill = await billOf(w); return msgAddition({ ...ch, items: ch.items || items, description, approved_total: bill.total, grand_total: bill.grand_total, approved: applied })(); } }); } catch (e) { failed = e.message; }
       }
-      out.replaceChildren(el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
+      put(out, el("p", { class: "tag" }, applied ? "✓ התוספת נוספה. הלקוח יראה אותה כעדכון בתוך החריגה." : `✓ התוספת נשלחה. ממתין לתשובה של ${cust.full_name}`),
         el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "סך התוספת כולל מע\"מ"), money(ch.additional_amount))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}`) : null, link ? waLinkNode(link) : null);
       announce(applied ? "✓ התוספת נוספה" : "✓ התוספת נשלחה ללקוח");
@@ -249,7 +249,7 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
     did = true;
     let link = null, failed = null;
     if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgReschedule({ ...moved, oldAt: appt.starts_at, newAt: moved.starts_at, address: moved.location || address }) }); } catch (e) { failed = e.message; } }
-    form.replaceChildren(el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
+    put(form, el("p", { class: "tag" }, `✓ המועד שונה ל-${fmtDT(moved.starts_at)}`),
       el("p", {}, link ? "וואטסאפ נפתח עם המועד החדש לאישור הלקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ המועד שונה");
   };
@@ -263,13 +263,29 @@ export function rescheduleSheet({ w, appt, cust, address, opener, saved }) {
   return dlg;
 }
 
+// the one detail of a job that no other sheet sets
+export function addressSheet({ w, opener, saved }) {
+  const input = el("input", { id: "ad-address", name: "address", type: "text", maxlength: 300, autocomplete: "street-address" });
+  const go = el("button", { type: "submit", class: "btn primary block", id: "ad-save" }, "שמירת הכתובת");
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, el("div", { class: "field" }, el("label", { for: input.id }, "כתובת העבודה"), input, el("span", { class: "error", id: "ad-address-err" })), go);
+  const dlg = openSheet("כתובת העבודה", form, opener);
+  press(go, async () => {
+    const address = input.value.trim();
+    if (!address) { showErrors([input], [{ input, message: "יש להזין כתובת" }]); return; }
+    await api(`/work-orders/${w.id}`, { method: "PATCH", body: { address } });
+    announce("✓ הכתובת נשמרה");
+    dlg.close(); saved();
+  });
+  return dlg;
+}
+
 // ---- finish: a short summary, the job done, the bill ----
 export function finishSheet({ w, cust, opener, saved }) {
   const t = talkBox("fi-say", "מה עשיתם? משפט או שניים", "", true);
   const calc = el("button", { type: "button", class: "btn primary block", id: "fi-calc" }, "ניסוח הסיכום");
   const out = el("div", {});
   const dlg = openSheet("סיום העבודה", el("div", { class: "form" }, t.node, calc, out), opener);
-  let did = false, completed = false;
+  let did = false, completed = w.status === "completed"; // a finished job that still lacks its summary
   dlg.addEventListener("close", () => { if (did) saved(); });
   press(calc, async () => {
     if (!needText(t)) return;
@@ -295,7 +311,7 @@ export function finishSheet({ w, cust, opener, saved }) {
       const bill = await api(`/work-orders/${w.id}/bill`);
       let link = null, failed = null;
       if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: msgCompletion({ bill, title: w.title }) }); } catch (e) { failed = e.message; } }
-      out.replaceChildren(el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
+      put(out, el("p", { class: "tag" }, "✓ העבודה הושלמה"), el("ul", { class: "receipt" }, el("li", { class: "rrow total" }, el("span", {}, "החשבון, סך הכול"), money(bill.total))),
         failed ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${failed}. אפשר לשלוח את הסיכום שוב מכרטיס הלקוח.`) : null, link ? waLinkNode(link) : null);
       announce("✓ העבודה הושלמה");
     });
@@ -316,7 +332,7 @@ export function startSheet({ w, cust, opener, saved }) {
     did = true;
     let link = null, failed = null;
     if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: async () => msgStarted({ bill: await billOf(w) })() }); } catch (e) { failed = e.message; } }
-    form.replaceChildren(el("p", { class: "tag" }, "✓ העבודה בביצוע"),
+    put(form, el("p", { class: "tag" }, "✓ העבודה בביצוע"),
       el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), link ? waLinkNode(link) : null);
     announce("✓ העבודה בביצוע");
   });
@@ -372,7 +388,7 @@ export function fixSheet({ w, cust, appt, est, opener, saved }) {
     }
     let link = null, failed = null;
     if (wa.on) { try { link = await sendWa({ woId: w.id, phone: cust.phone, name: cust.full_name, body: sentVisit ? msgVisit(sentVisit) : msgEstimate({ ...sentEst, revised: true }) }); } catch (e) { failed = e.message; } }
-    form.replaceChildren(el("p", { class: "tag" }, "✓ נשמר ומחכה לתשובת הלקוח"), el("p", {}, link ? "וואטסאפ נפתח עם ההודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), ...(link ? [waLinkNode(link)] : []));
+    put(form, el("p", { class: "tag" }, "✓ נשמר ומחכה לתשובת הלקוח"), el("p", {}, link ? "וואטסאפ נפתח עם ההודעה ללקוח." : failed ? `הקישור ללקוח לא נוצר: ${failed}` : "הלקוח עוד לא קיבל הודעה."), ...(link ? [waLinkNode(link)] : []));
     announce("✓ נשלח ללקוח");
   });
   return dlg;

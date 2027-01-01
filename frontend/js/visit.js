@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
-import { announce, clearAnnounce, el, openSheet, setError, showErrors } from "./dom.js";
+import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { fmtDT, fmtT, grp, ilDate, ilInstant, newWindow } from "./ui.js";
 import { LABEL, VISIT_KIND, fullText, msgVisit, withRequest } from "./messages.js";
 import { diagOn, loadProfile, vatMode } from "./wrap.js";
@@ -188,8 +188,10 @@ export function visitSheet({ woId, phone, name, address, opener, saved, kind = "
   kind = kind === "diagnosis" && !diagOn() ? "work" : kind;
   const f = visitFields({ none: false, id: "sv", only: kind }), wa = waOption({ phone, hasVisit: false, id: "sv-wa" });
   const fee = kind === "diagnosis" ? feeFields({ id: "sv-fee" }) : null;
+  const note = el("input", { id: "sv-note", name: "note", type: "text", maxlength: 300, autocomplete: "off", placeholder: "להביא סולם" });
+  const noteField = el("div", { class: "field" }, el("label", { for: note.id }, "הערה לביקור, למשל מה להביא (לא חובה)"), note);
   const go = el("button", { type: "submit", class: "btn primary block", id: "sv-go" }, kind === "diagnosis" ? "קביעת ביקור האבחון" : "קביעת המועד");
-  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, fee?.node, wa.node, go);
+  const form = el("form", { class: "form", novalidate: true, method: "post" }, f.node, fee?.node, noteField, wa.node, go);
   const dlg = openSheet(VISIT_BUTTON[kind], form, opener);
   let did = false, busy = false;
   const refresh = () => wa.update(f.hasTime);
@@ -206,11 +208,11 @@ export function visitSheet({ woId, phone, name, address, opener, saved, kind = "
     if (!pay) return;
     busy = true; go.setAttribute("aria-disabled", "true");
     try {
-      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at, ...(pay.net ? { net_amount: pay.net, add_vat: pay.vat } : {}) });
+      const appt = await post(`/work-orders/${woId}/appointments`, { kind: v.kind, starts_at: v.starts_at, ...(note.value.trim() ? { note: note.value.trim() } : {}), ...(pay.net ? { net_amount: pay.net, add_vat: pay.vat } : {}) });
       did = true;
       let link = null, failed = null;
       if (wa.on) { try { link = await sendForApproval({ woId, phone, name, appt, address }); } catch (e) { failed = e.message; } }
-      form.replaceChildren(el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${grp(appt.fee_total)}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
+      put(form, el("p", { class: "tag" }, `✓ ${VISIT_KIND[appt.kind]} נקבע ל-${fmtDT(appt.starts_at)}${appt.fee_total ? `, עלות הביקור ₪${grp(appt.fee_total)}${appt.add_vat ? " כולל מע\"מ" : ""}` : ""}`),
         el("p", {}, link ? "וואטסאפ נפתח עם הודעה ללקוח. הביקור ממתין לאישור שלו." : failed ? `הביקור נקבע, אבל הקישור ללקוח לא נוצר: ${failed}` : "הביקור נקבע. הלקוח עוד לא קיבל כלום."),
         link ? waLinkNode(link) : null);
       announce("✓ הביקור נקבע");

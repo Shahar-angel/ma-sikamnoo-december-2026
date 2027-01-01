@@ -29,8 +29,9 @@ async function load(silent = false) {
   const when = fmtD(w.completed_at || w.opened_at || w.created_at);
   const again = () => guard(content, load);
   const { parts, sum, events, appts, sig, bill, agreements, changes, permissions } = await jobParts(w, { open: true, cust, again });
-  if (silent && sig + w.status === lastSig) return;
-  lastSig = sig + w.status;
+  const now = sig + w.status + w.address + JSON.stringify(w.missing);
+  if (silent && now === lastSig) return;
+  lastSig = now;
   $("#h1").textContent = w.title;
   document.title = `${cust.full_name} – ${w.title} – ${when}`; // the PDF's file name
   const print = el("button", { type: "button", class: "btn secondary block noprint", id: "print" }, "הורדה כ-PDF / הדפסה");

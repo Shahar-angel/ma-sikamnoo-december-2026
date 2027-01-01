@@ -2520,3 +2520,21 @@
 - עודכן: ` backend/tests/test_agent_actions.py `
 - עודכן: ` backend/tests/test_customers.py `
 - נוסף: ` backend/tests/test_missing.py `
+
+## [2027-01-01 15:36] feature/launch-round
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/board.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/open.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/visit.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/e2e.mjs `
+- נוסף: ` frontend/tests/loop.e2e.mjs `
+- עודכן: ` wiki/log.md `

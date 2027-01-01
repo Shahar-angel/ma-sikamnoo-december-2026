@@ -791,6 +791,17 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 .vc-row .mic-agent{inline-size:48px;block-size:48px}
 .vc-row .mic-agent svg{fill:currentColor;stroke:none}
 body:has(.vc-row) .agent-bar.idle:has(#agent-problem[hidden]){display:none}
+/* empty it takes no room; the guide adds .vc-wait before it asks the server, so the line arrives into its place */
+.vc-guide{display:flex;flex-direction:column;gap:4px}
+.vc-guide.vc-wait,.vc-guide:has(>p:not(:empty)){min-block-size:96px;margin-block:0 12px;padding:6px 10px}
+.vc-guide:not(.vc-wait):has(>p:empty)>.vc-guide-act{display:none}
+.vc-guide[hidden],.vc-guide.vc-away{display:none}
+.vc-guide p{margin:0;font-size:15px;line-height:1.3}
+.vc-guide.vc-wait p{min-block-size:2.6em}
+.vc-guide-act{display:flex;align-items:center;gap:12px;min-block-size:44px}
+.vc-guide-act .btn{inline-size:auto;min-block-size:44px;padding-block:4px}
+.vc-guide-act .btn[hidden],.vc-guide-act .link[hidden]{display:none}
+.vc-guide-act .link{min-height:44px}
 /* the customer's answer: two buttons of one size, clearly apart */
 .portal-ask .answer{display:flex;flex-direction:column;gap:16px;margin-top:8px}
 .portal-ask .answer .btn{min-height:56px}
@@ -802,3 +813,14 @@ body:has(.vc-row) .agent-bar.idle:has(#agent-problem[hidden]){display:none}
 .cust-job .what{font-weight:800}
 .wk-note{font-weight:700}
 .wk-time small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
+
+/* one glance: who waits, who is waited for, the money */
+.sum-line{display:grid;grid-template-columns:1fr 1fr;gap:8px;list-style:none;padding:0;margin:0 0 12px}
+.sum-fig{display:flex;flex-direction:column;align-items:center;gap:2px;min-block-size:48px;padding:6px 8px;background:var(--sf);border-radius:var(--r);border:1px solid var(--card-line);text-align:center;text-decoration:none;color:inherit}
+a.sum-fig{color:var(--pri)}
+.sum-n{font-weight:700;font-size:1.25rem}
+.sum-l{font-size:.875rem}
+/* what is still missing: one quiet row after the stage's own buttons */
+.gaps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:8px}
+.gaps h2{font-size:1rem;margin:0}
+.gaps .btn{inline-size:auto;min-block-size:44px;padding-block:4px}

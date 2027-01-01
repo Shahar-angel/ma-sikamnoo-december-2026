@@ -281,11 +281,16 @@ export function mountVoice(slot, { page, examples, big = false, hide = () => {},
     mic.replaceChildren(micIcon());
     slot.replaceChildren(el("div", { class: "vc-row" }, mic, el("p", { class: "vc-eg", id: "mic-hint" }, "אפשר לומר: ", examples[0]), typing));
   };
+  // the guidance line under the microphone: this file only keeps its place (two lines and a 44px button, so nothing jumps when it arrives); the guide writes it or hides it
+  const guide = el("div", { class: "vc-guide", id: "agent-guide" }, el("p", { id: "agent-guide-text", "aria-live": "polite" }),
+    el("div", { class: "vc-guide-act" }, el("button", { type: "button", class: "btn primary", id: "agent-guide-do", hidden: true }), el("button", { type: "button", class: "link", id: "agent-guide-later", hidden: true }, "לא עכשיו")));
+  slot.after(guide);
   const draw = !big ? drawSlim : agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {
     hide(true);
+    guide.classList.add("vc-away");
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
-    back.addEventListener("click", () => { draw(); hide(false); ($("#mic") || $("#typing")).focus(); });
+    back.addEventListener("click", () => { draw(); hide(false); guide.classList.remove("vc-away"); ($("#mic") || $("#typing")).focus(); });
     talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
   mic.addEventListener("click", agent ? () => agent(open("mic")) : open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));

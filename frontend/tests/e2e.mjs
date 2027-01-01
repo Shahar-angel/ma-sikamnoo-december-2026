@@ -95,7 +95,8 @@ if (process.env.E2E_TRACE) { const T0 = Date.now(); const lg = (...a) => console
 const go = (path) => page.goto(base + path, { waitUntil: 'networkidle0' });
 const text = (sel) => page.$eval(sel, (n) => n.textContent.trim());
 // G-20: a binding answer on the customer's page (approve an estimate, an addition or a permission; decline a visit) asks once more inside the page
-const waitText = (sel, sub, ms = 8000 * SLOW) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub);
+const waitText = (sel, sub, ms = 8000 * SLOW) => page.waitForFunction((s, t) => document.querySelector(s)?.textContent.includes(t), { timeout: ms }, sel, sub)
+  .catch(async (e) => { throw new Error(`${e.message}: ${sel} never showed "${sub}": ${(await page.$eval(sel, (n) => n.textContent).catch(() => '')).slice(0, 900)}`); });
 const type = async (sel, v) => { // the value must be there before anything reads it: a lost keystroke (slow CI, focus) is filled in directly
   await page.$eval(sel, (n) => { n.value = ''; }); if (v) await page.type(sel, v);
   if (await page.$eval(sel, (n) => n.value) !== v) await page.$eval(sel, (n, x) => { n.value = x; n.dispatchEvent(new Event('input', { bubbles: true })); }, v);
@@ -185,7 +186,7 @@ await step('storage: session in sessionStorage only, no password, no tokens in l
 await step('no-scroll at 375x700 and no sideways scroll at 320 (home, profile)', async () => {
   for (const p of ['/pages/home.html', '/pages/profile.html']) {
     await go(p); await page.waitForSelector('#content:empty, #content p');
-    let o = await overflow(); if ((o.v > 0 && !p.includes('profile')) || o.h > 0) throw new Error(`${p} 375x700 overflow ${JSON.stringify(o)}`); // the profile gained the VAT choice: it may scroll down, never sideways
+    let o = await overflow(); if (o.h > 0) throw new Error(`${p} 375x700 sideways ${o.h}`); // both may scroll down (home leads with what waits), never sideways
     await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow();
     if (o.h > 0) throw new Error(`${p} 320 horizontal overflow ${o.h}`);
     await page.setViewport(PHONE);
@@ -334,6 +335,11 @@ await step('offline login: message, button works again after the network returns
 });
 
 // ---------- round 2: home, customers, history, job file, opening, appointments, profile by voice, e-mail links ----------
+const portalAnswer = (tok, p, body) => page.evaluate(async (tok, p, body) => { const r = await fetch('/api/v1' + p, { method: 'POST', headers: { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; }, tok, p, body);
+const portalGet = (tok) => page.evaluate(async (tok) => (await fetch('/api/v1/portal', { headers: { 'X-Portal-Token': tok } })).json(), tok);
+const portalAsk = async (tok, decision = 'approved') => portalAnswer(tok, '/portal/answer', { decision, hash: (await portalGet(tok)).request.hash });
+const linkOf = async (wo) => { const r = await apiPost(`/work-orders/${wo}/portal-link`); if (!r.body.url) throw new Error(`portal-link ${r.status} ${JSON.stringify(r.body)}`); return r.body.url.split("#")[1]; };
+const firstScreen = async () => { await page.waitForSelector('.sum-fig'); const low = await page.$$eval('#mic, .sum-fig, .mine-card li:first-child .bc-next', (n) => Math.max(...n.map((x) => x.getBoundingClientRect().bottom))); if (low > 700) throw new Error(`home: the first action ends at ${low}px of 700`); };
 const apiGet = (p) => page.evaluate(async (p) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { headers: { Authorization: 'Bearer ' + s.access_token } }); return r.json(); }, p);
 const count = async (t) => Number(await ctl('count', t));
 const fmt = (iso) => page.evaluate(async (i) => (await import('/js/ui.js')).fmtDT(i), iso);
@@ -371,7 +377,7 @@ await step('home: mic + type instead, "היום שלך" from the appointments ro
   await go('/pages/home.html'); await page.waitForSelector('#mic');
   has(await text('#content'), 'היום שלך', 'today'); if (!/^[א-ת]+, \d{1,2}\.\d{1,2}\.\d{4}$/.test(await text('#today-date'))) throw new Error('date line: ' + await text('#today-date')); has(await text('#content'), 'לקוחות שעוד לא ענו: 1', 'waiting');
   eq(await page.$eval('#mic', (n) => n.getAttribute('aria-label')), 'לדבר עם הסוכן', 'mic label'); has(await text('#typing'), 'להקליד במקום', 'typing');
-  let o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
+  await firstScreen(); let o = await overflow(); if (o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow(); if (o.h > 0) throw new Error('home 320 sideways ' + o.h); await page.setViewport(PHONE);
   await shot('home-today');
 });
@@ -872,12 +878,15 @@ await step('keyboard only: opening (radios, new customer fields), appointments s
   await say('יעל ברק, נזילה בברז. אבוא לאבחן מחר בעשר'); await waitCard(); await reach('#yes'); await nav(() => page.keyboard.press('Enter'));
   await reach('input[name=who]'); await page.keyboard.press('ArrowDown'); eq(await page.$eval('input[name=who]:checked', (n) => n.value), 'new', 'arrow selects "new"'); await page.waitForSelector('#new-fields:not([hidden])');
   await reach('#c-name'); await reach('#go1'); await page.keyboard.press('Enter'); await waitText('#c-phone-err', 'טלפון תקין');
-  { // one approved visit ahead, so that the week has something to open
-    const a = (await apiPost(`/work-orders/${S.current}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16) + ':00Z' })).body;
-    const tok = (await apiPost(`/work-orders/${S.current}/portal-link`)).body.url.split('#')[1];
-    eq(await page.evaluate(async (tok) => { const h = { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }; const v = await (await fetch('/api/v1/portal', { headers: h })).json();
-      return (await fetch('/api/v1/portal/answer', { method: 'POST', headers: h, body: JSON.stringify({ decision: 'approved', hash: v.request.hash }) })).status; }, tok), 200, `visit ${a.id} approved`);
-  }
+  // one approved visit ahead, so that the week has something to open
+  eq(await page.evaluate(async (wo) => {
+    const auth = { Authorization: 'Bearer ' + JSON.parse(sessionStorage['ms.session']).access_token, 'Content-Type': 'application/json' };
+    const post = async (p, body, headers = auth) => (await fetch('/api/v1' + p, { method: 'POST', headers, body: JSON.stringify(body || {}) }));
+    await post(`/work-orders/${wo}/appointments`, { kind: 'work', starts_at: new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16) + ':00Z' });
+    const tok = (await (await post(`/work-orders/${wo}/portal-link`)).json()).url.split('#')[1], h = { 'X-Portal-Token': tok, 'Content-Type': 'application/json' };
+    const v = await (await fetch('/api/v1/portal', { headers: h })).json();
+    return (await post('/portal/answer', { decision: 'approved', hash: v.request.hash }, h)).status;
+  }, S.current), 200, 'a visit approved');
   await go('/pages/appointments.html'); await page.waitForSelector('.wk-slot'); await reach('.wk-open'); await page.keyboard.press('Enter'); await page.waitForSelector('dialog[open]');
   for (let i = 0; i < 14; i++) { await page.keyboard.press('Tab'); if (!(await page.evaluate(() => !!document.activeElement.closest('dialog')))) throw new Error('focus left the sheet'); }
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('dialog')); eq(await page.evaluate(() => document.activeElement.classList.contains('wk-open')), true, 'focus back on the opener');
@@ -887,7 +896,7 @@ await step('no horizontal scroll at 320 and no vertical scroll at 375x700 on the
   for (const p of ['/pages/home.html', '/pages/customers.html', `/pages/customer.html?id=${S.dana}`, '/pages/appointments.html', '/pages/profile.html', '/pages/open.html']) {
     await go(p); await sleep(400); await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); const o = await overflow(); if (o.h > 0) throw new Error(`${p} 320 sideways ${o.h}`); await page.setViewport(PHONE);
   }
-  for (const p of ['/pages/home.html']) { await go(p); await sleep(500); const o = await overflow(); if (o.v > 0) throw new Error(`${p} 375x700 scrolls by ${o.v}`); }
+  await go('/pages/home.html'); await sleep(500); await firstScreen();
 });
 
 await step('profile page: no sideways scroll at 375 and 320 (a real phone viewport) with long unbroken values, with errors showing, with the recording notice and the dialog open', async () => {
@@ -926,7 +935,7 @@ await step('voice hint: the mic says what it does, announced (aria-describedby),
   await clearNews(); await go('/pages/home.html'); await page.waitForSelector('#mic');
   eq(await page.$eval('#mic', (n) => n.getAttribute('aria-describedby')), 'mic-hint', 'described by the hint');
   const hint = await text('#mic-hint'); for (const x of ['פתח עבודה', 'תראה לי את הלקוחות', 'מה השבוע שלי', 'מה המצב אצל דנה']) has(hint, x, 'example');
-  let o = await overflow(); if (o.v > 0 || o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
+  await firstScreen(); let o = await overflow(); if (o.h > 0) throw new Error('home overflow ' + JSON.stringify(o));
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 }); o = await overflow(); if (o.h > 0) throw new Error('home 320 sideways ' + o.h); await page.setViewport(PHONE);
   await shot('home-hint');
 });
@@ -1152,10 +1161,8 @@ await step('network loss while proposing: the message, the typed text stays, the
   await page.click('#say-go'); await waitCard();
 });
 
-await step('customers list says "אין מועד" for an open job with no future visit; the card says so too', async () => {
-  await go('/pages/customers.html'); await page.waitForSelector('#results li');
-  const li = await page.$$eval('#results li', (n) => n.map((x) => x.textContent)); const mine = li.find((t) => t.includes('אלדד גולן')); if (!mine) throw new Error('new customer not listed'); has(mine, 'אין מועד', 'marked');
-  eq(li.filter((t) => t.includes('אין מועד')).length < li.length, true, 'not everybody is marked');
+await step('the board finds the open job with no visit; its card says there is no visit', async () => {
+  await go(`/pages/customers.html?q=${encodeURIComponent('אלדד')}`); await waitText('#results', 'אלדד גולן');
   await go(`/pages/customer.html?id=${R3.customer}`); await page.waitForSelector('#set-visit'); has(await text('#content'), 'אין מועד לביקור', 'card'); await shot('card-no-visit');
 });
 
@@ -1179,7 +1186,7 @@ await step('portal page: one request, two buttons ("מאשר/ת" / "לא מאש�
   rules.abortApi = true; await page.click('#ans-ok'); await waitText('#alert', 'אין חיבור לרשת'); rules.abortApi = false; await page.waitForSelector('#ans-ok');
   await page.click('#ans-no'); await waitText('#status', 'התשובה נשלחה'); await waitText('#content', 'לא אישרתם');
   eq(await page.$('#ans-ok, #ans-no'), null, 'answered: no answer buttons any more');
-  eq((await apiGet(`/work-orders/${R3.wo}/appointments`)).items[0].status, 'declined', 'the database state');
+    eq((await apiGet(`/work-orders/${R3.wo}/appointments`)).items[0].status, 'declined', 'the database state');
   await go(`/pages/customer.html?id=${R3.customer}`); await waitText('#content', 'הלקוח לא אישר'); has(await page.$eval('#notice-wa', (a) => a.href), 'https://wa.me/972509991111', 'WhatsApp to the customer'); await shot('card-declined');
   await page.click('#fix-send'); await page.waitForSelector('dialog[open] #fx-date'); eq(await page.$eval('#fx-time', (n) => n.value), '15:00', 'filled with what was sent'); eq(await page.$('dialog #fx-save'), null, 'no estimate rows: none was sent'); await shot('fix-sheet');
   await page.click('#fx-send'); await waitText('dialog', '✓ נשמר ומחכה'); const w = waText(await opened()); has(w, 'ביקור אבחון', 'wa: the same visit again'); has(w, 'לאישור או דחייה', 'wa: asks'); await closeSheet();
@@ -1207,7 +1214,8 @@ await step('portal: the estimate (items, VAT, total, overrun) with approve bound
   if (t.includes('סודית')) throw new Error('internal note leaked'); eq(await page.$$eval('a[href^="tel:"]', (n) => n.length) > 0, true, 'phone link'); await shot('portal-estimate');
   { // approve and decline are one component; money never breaks; one press
     const r = await page.$$eval('#ans-ok,#ans-no', (b) => b.map((x) => { const c = getComputedStyle(x), q = x.getBoundingClientRect(); return [Math.round(q.width), c.backgroundColor, c.color, c.fontWeight, c.fontSize]; }));
-    eq(JSON.stringify(r[0]), JSON.stringify(r[1]), 'approve and decline: one width, colour and weight');
+    eq(JSON.stringify([r[0][0], r[0][3], r[0][4]]), JSON.stringify([r[1][0], r[1][3], r[1][4]]), 'approve and decline: one width, weight and size');
+    eq(JSON.stringify([r[0][1], r[0][2]]), JSON.stringify([r[1][2], r[1][1]]), 'approve is filled, decline is the same colour outlined');
     has(await text('#link-expiry'), 'הקישור בתוקף עד', 'the link expiry is on the page');
     await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 1 });
     eq(await page.$$eval('.rrow bdi', (n) => n.every((b) => b.getClientRects().length === 1)), true, '320px: no amount or date breaks across lines');
@@ -1267,7 +1275,7 @@ await step('menu: a button in the top band (opposite the logo) opens the list of
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'closed'); eq(await page.$eval('#menu', (n) => n.hidden), true, 'list hidden');
   await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); eq((await active()).id, 'menu-btn', 'reachable by keyboard (skip link, logo, menu)'); await page.keyboard.press('Enter');
   eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'true', 'open'); eq(await page.$eval('#menu', (n) => document.activeElement.closest('#menu') === n), true, 'focus moved into the list');
-  eq(await page.$$eval('#menu a', (n) => n.map((a) => a.textContent).join()), 'בית,לקוחות,פגישות,פרופיל', 'the pages'); eq(await page.$eval('#menu a[aria-current=page]', (n) => n.textContent), 'בית', 'the current page');
+  eq(await page.$$eval('#menu a', (n) => n.map((a) => a.textContent).join()), 'בית,לקוחות,השבוע שלי,פרופיל', 'the pages'); eq(await page.$eval('#menu a[aria-current=page]', (n) => n.textContent), 'בית', 'the current page');
   await page.keyboard.press('Escape'); eq(await page.$eval('#menu-btn', (n) => n.getAttribute('aria-expanded')), 'false', 'Escape closes'); eq((await active()).id, 'menu-btn', 'focus back on the button');
   await page.click('#menu-btn'); await nav(() => page.click('#menu a[href$="customers.html"]')); eq(path(), '/pages/customers.html', 'a page opens from the menu');
 });
@@ -1341,10 +1349,6 @@ await step('portal: an update waiting for "ראיתי" is not "all up to date"; 
 
 // ---------- flow focus: the stage line, "חדש מהלקוחות", the feedback, and the whole path as one customer ----------
 const F = {};
-const portalAnswer = (tok, p, body) => page.evaluate(async (tok, p, body) => { const r = await fetch('/api/v1' + p, { method: 'POST', headers: { 'X-Portal-Token': tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; }, tok, p, body);
-const portalGet = (tok) => page.evaluate(async (tok) => (await fetch('/api/v1/portal', { headers: { 'X-Portal-Token': tok } })).json(), tok);
-const portalAsk = async (tok, decision = 'approved') => portalAnswer(tok, '/portal/answer', { decision, hash: (await portalGet(tok)).request.hash });
-const linkOf = async (wo) => (await apiPost(`/work-orders/${wo}/portal-link`)).body.url.split('#')[1];
 const stageOn = async (customer) => { await go(`/pages/customer.html?id=${customer}`); await page.waitForSelector('ol.stages'); return page.$eval('ol.stages [aria-current=step]', (n) => n.textContent.trim()); };
 
 await step('card: the stage line (an ordered list, aria-current, a check on done stages) follows the job: פנייה, אבחון, הצעה, עבודה, סיום (5 with diagnosis visits)', async () => {
@@ -1671,8 +1675,12 @@ const clickAll = (sel) => `document.querySelector(${JSON.stringify(sel)}).click(
 const fill = (sel, v) => `{const n=document.querySelector(${JSON.stringify(sel)});n.value=${JSON.stringify(v)};}`;
 
 await step('a sent addition is seen, sent again, changed (the old version cannot be approved) and cancelled; a failure in the middle loses nothing; the microphone tells the agent which one', async () => {
+  // the step before leaves another account signed in
+  await page.evaluate(() => sessionStorage.clear()); await go('/pages/login.html'); await type('#email', EMAIL); await type('#password', PASS); await nav(() => page.click('#submit'));
   const c = (await apiPost('/customers', { full_name: 'תמר בדויה', phone: '050-4445556', address: 'הזית 3' })).body;
+  if (!c.id) throw new Error('customer: ' + JSON.stringify(c));
   const w = (await apiPost('/work-orders', { customer_id: c.id, title: 'ברז במטבח', address: 'הזית 3' })).body;
+  if (!w.id) throw new Error('job: ' + JSON.stringify(w));
   await apiCall('PATCH', `/work-orders/${w.id}`, { status: 'open' });
   const ch = (await apiPost(`/work-orders/${w.id}/changes`, { description: 'החלפת ברז', items: [{ kind: 'part', description: 'ברז', amount: '100.00' }], add_vat: true })).body;
   await apiPost(`/changes/${ch.id}/submit`, { version: ch.version });

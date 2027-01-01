@@ -5,9 +5,9 @@ import { EXAMPLES, mountVoice } from "./agent.js";
 import { agentOn, framed, homeItems, talkToAgent } from "./agentbar.js";
 import { notifyState } from "./notify.js";
 import { firstIntro } from "./intro.js";
-import { customerCard } from "./board.js";
+import { customerCard, overview } from "./board.js";
 import { reconnectBox } from "./gcal.js";
-import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, q, stateTag } from "./ui.js";
+import { boot, APPT_KIND, APPT_STATUS, TZ, bdi, dayStart, fmtDT, fmtT, guard, ilDate, liveRefresh, q, stateTag } from "./ui.js";
 
 if (boot("home")) guard($("#content"), load);
 
@@ -36,20 +36,28 @@ async function load() {
   const cal = el("div", { class: "card", role: "group", "aria-labelledby": "gcal-h", hidden: true }); // shown only when the calendar connection broke
   const open = el("div", { id: "open-items" }); // "עוד לא סיימנו": the agent's open subjects, only when there are any
   const mine = el("div", { class: "card mine-card", role: "group", "aria-labelledby": "mine-h", hidden: true }); // "מחכה לכם": the board's first group, most urgent first
-  $("#content").replaceChildren(slot, cal, mine, news.node, open, todayCard); // the mic first, then what needs him, then what is new, then the quiet "today" box
+  const glance = el("div", {}); // who waits, who is waited for, the money: filled with the board
+  // what comes first follows the state: a visit in the next three hours, then answers that arrived, then what waits for him. Decided when the page opens: nothing moves while he reads
+  const soon = today.some((a) => a.status !== "cancelled" && Date.parse(a.starts_at) - Date.now() < 3 * 3600000 && Date.parse(a.starts_at) + (a.duration_minutes || 60) * 60000 > Date.now());
+  $("#content").replaceChildren(slot, glance, cal, ...(soon ? [todayCard] : []), news.node, mine, open, ...(soon ? [] : [todayCard]));
   let waits = 0;
-  api("/customers/board").then((b) => {
-    if (!framed) firstIntro(b.items.length); // the first time, with nothing here yet
+  let seen = "";
+  const drawBoard = (b) => {
+    if (JSON.stringify(b) === seen) return;
+    seen = JSON.stringify(b);
     const list = b.items.filter((i) => i.group === "mine");
     waits = list.length;
-    if (!waits) return;
-    mine.append(el("h2", { id: "mine-h" }, `מחכה לכם (${waits})`), el("ul", { class: "list", "aria-label": "מחכה לכם" }, ...list.slice(0, 3).map(customerCard)),
+    if (b.items.length && b.money) { glance.replaceChildren(overview(b, { counts: true })); glance.hidden = todayCard.hidden; }
+    if (!waits) { mine.replaceChildren(); mine.hidden = true; return; }
+    mine.replaceChildren(el("h2", { id: "mine-h" }, `מחכה לכם (${waits})`), el("ul", { class: "list", "aria-label": "מחכה לכם" }, ...list.slice(0, 3).map(customerCard)),
       ...(waits > 3 ? [el("a", { class: "btn secondary block", id: "mine-all", href: "/pages/customers.html?tab=mine" }, "לכל מה שמחכה")] : []));
     mine.hidden = todayCard.hidden;
-  }).catch(() => {});
+  };
+  api("/customers/board").then((b) => { if (!framed) firstIntro(b.items.length); drawBoard(b); }).catch(() => {}); // the first time, with nothing here yet: the short explanation
+  liveRefresh(async () => drawBoard(await api("/customers/board"))); // an answer shows up when he comes back to the screen
   let broken = false;
   api("/calendar/google").then((s) => { if (s.status !== "needs_reconnect") return; broken = true; cal.append(el("h2", { id: "gcal-h" }, "יומן Google"), ...reconnectBox()); cal.hidden = todayCard.hidden; }).catch(() => {}); // the home screen never depends on it
-  const away = (h) => { mine.hidden = h || !waits; todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
+  const away = (h) => { glance.hidden = h; mine.hidden = h || !waits; todayCard.hidden = h; open.hidden = h; news.setAway(h); cal.hidden = h || !broken; };
   // in the agent's frame the home button presses the host's
   const agent = framed && window.MS_CONFIG.live ? () => window.top.document.querySelector("#agent-start")?.click() : agentOn() ? talkToAgent : null;
   mountVoice(slot, { page: "home", big: true, examples: EXAMPLES.home, hide: away, agent });

@@ -3,7 +3,7 @@
 import { el } from "./dom.js";
 import { press } from "./jobactions.js";
 import { msgAgain } from "./messages.js";
-import { agentMic, newWindow, q, stateTag } from "./ui.js";
+import { agentMic, money, newWindow, q, stateTag } from "./ui.js";
 import { sendWa, waLinkNode, waUrl } from "./visit.js";
 
 function step(i, id) {
@@ -17,6 +17,15 @@ function step(i, id) {
     const link = await sendWa({ woId: wo, phone: i.phone, name: i.full_name, body: msgAgain });
     b.closest("li").querySelector(".bc-extra").replaceChildren(waLinkNode(link));
   });
+}
+
+// the state of the business in one glance: home shows all four, the board only the money (its tabs already count the people)
+export function overview(b, { counts = false } = {}) {
+  const n = (k) => b.items.filter((i) => i.group === k).length;
+  const fig = (label, value, href) => el("li", {}, el(href ? "a" : "div", { class: "sum-fig", ...(href ? { href } : {}) }, el("span", { class: "sum-n" }, el("bdi", {}, value)), el("span", { class: "sum-l" }, label)));
+  return el("ul", { class: "sum-line", "aria-label": "תמונת מצב" },
+    ...(counts ? [fig("מחכים לכם", String(n("mine")), "/pages/customers.html?tab=mine"), fig("מחכים ללקוח", String(n("customer")), "/pages/customers.html?tab=customer")] : []),
+    ...[["אושר בעבודות פתוחות", b.money.approved], ["ממתין לאישור", b.money.waiting]].filter(([, v]) => Number(v)).map(([l, v]) => fig(l, money(v))));
 }
 
 export function customerCard(i) {

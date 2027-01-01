@@ -2,7 +2,7 @@
 // Step 1: who is the customer (a match, another one, or new: never chosen automatically). Step 2: the visit (diagnosis: paid / free / none; work: set / none) and the final button.
 // The final button creates, in order and idempotently: customer, job, "what was said" event, visit, DRAFT estimate; when the visit is sent for approval the estimate is submitted with it.
 import { api } from "./api.js";
-import { $, announce, clearAnnounce, el, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, showErrors, stateBox, put } from "./dom.js";
 import { talk, proposeFlow } from "./agent.js";
 import { APPT_KIND, boot, grp, q, row, bdi } from "./ui.js";
 import { msgOpened } from "./messages.js";
@@ -215,7 +215,7 @@ function done(made) {
   created = made.wo;
   base(() => toJob()); // the back button never returns to a form of a job that exists
   $("#h1").textContent = "העבודה נפתחה";
-  content.replaceChildren(el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
+  put(content, el("div", { class: "card" }, el("span", { class: "tag" }, "✓ נשמר"), el("p", {}, (made.appt ? "העבודה נפתחה והביקור נקבע. " : "העבודה נפתחה. ") + (made.est ? (made.submitted ? "הצעת המחיר נשלחה ללקוח לאישור. " : "הצעת המחיר נשמרה כטיוטה. ") : "") + (made.link ? "וואטסאפ נפתח עם הודעה ללקוח, והיא ממתינה לאישור שלו." : "הלקוח עוד לא רואה כלום.")),
     made.waError ? el("p", { class: "error" }, `הקישור ללקוח לא נוצר: ${made.waError}. אפשר לשלוח מכרטיס הלקוח.`) : null,
     made.appt ? null : el("p", { class: "warn" }, "לא נקבע מועד לביקור")),
     made.link ? waLinkNode(made.link) : null,

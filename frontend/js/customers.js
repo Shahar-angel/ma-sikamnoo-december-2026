@@ -3,9 +3,9 @@
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, setError, showErrors, stateBox } from "./dom.js";
 import { voiceOn } from "./agent.js";
-import { customerCard } from "./board.js";
+import { customerCard, overview } from "./board.js";
 import { micFor } from "./openform.js";
-import { boot, guard, q } from "./ui.js";
+import { boot, guard, liveRefresh, q } from "./ui.js";
 
 const EMPTY = { mine: "אין משהו שמחכה לכם.", customer: "אף לקוח לא צריך לענות כרגע.", work: "אין עבודות בביצוע או ביקורים קרובים.", done: "עוד אין עבודות שהסתיימו." };
 const PAGE = 10;
@@ -20,7 +20,8 @@ function init() {
     el("button", { type: "submit", class: "btn secondary" }, "חיפוש"));
   const tabs = el("div", { class: "btabs", role: "group", "aria-label": "סינון לפי מצב" });
   const results = el("div", { id: "results", tabindex: "-1" });
-  content.replaceChildren(form, tabs, results);
+  const glance = el("div", {});
+  content.replaceChildren(glance, form, tabs, results);
 
   let board = null;
   const load = async () => (board = await api("/customers/board"));
@@ -52,7 +53,8 @@ function init() {
       results.replaceChildren(stateBox("empty", "אין עדיין לקוחות. לקוח נוסף כשפותחים עבודה."), el("a", { class: "btn primary block", href: "/pages/open.html" }, "פתיחת עבודה ראשונה"));
       return;
     }
-    const asked = new URLSearchParams(location.search).get("tab");
+    if (board.money) glance.replaceChildren(overview(board));
+    const asked = tabs.querySelector("[aria-pressed=true]")?.dataset.tab || new URLSearchParams(location.search).get("tab");
     show(board.groups.find((g) => g.key === asked)?.key || board.groups.find((g) => board.items.some((i) => i.group === g.key)).key);
   }
 
@@ -77,6 +79,11 @@ function init() {
   });
   input.addEventListener("input", () => { if (!input.value && board) start(); }); // the search was cleared: back to the board
   voiceOn("customers");
+  liveRefresh(async () => { // an answer shows up when he comes back; never over a search
+    if (!board || input.value) return;
+    const before = JSON.stringify(board);
+    if (JSON.stringify(await load()) !== before) start();
+  });
   const term = new URLSearchParams(location.search).get("q"); // "חפש את משה" (voice) lands here with the search filled
   if (term && term.trim().length >= 2) { input.value = term.trim().slice(0, 60); form.requestSubmit(); }
   else guard(results, async () => { await load(); start(); });

@@ -3,7 +3,7 @@
 // The estimate is its own screen ("שליחת הצעת מחיר"): the current stage after a diagnosis visit, and reachable from the earlier stages as one history step (back returns).
 import { announce, el } from "./dom.js";
 import { approvals, det } from "./jobview.js";
-import { changeSheet, estimatePanel, finishSheet, fixSheet, lineRows, noteForm, rescheduleSheet, resendButton, startSheet, summaryMsg } from "./jobactions.js";
+import { addressSheet, changeSheet, estimatePanel, finishSheet, fixSheet, lineRows, noteForm, rescheduleSheet, resendButton, startSheet, summaryMsg } from "./jobactions.js";
 import { base, step } from "./steps.js";
 import { STAGE_NAMES, VISIT_BUTTON, visitKindFor } from "./stage.js";
 import { sendForApproval, visitSheet, waLinkNode, waUrl } from "./visit.js";
@@ -24,7 +24,7 @@ export const resetStage = () => { mounted = false; forced = false; };
 function draw() {
   const c = cur;
   if (!c) return;
-  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c), previous(c)];
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c), c.page === "job" ? gapLine(c) : null, previous(c)];
   c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
@@ -87,6 +87,29 @@ function notice(c) {
     : btn("new-time", "קביעת מועד חדש", "primary", (b) => rescheduleSheet({ w: c.w, cust: c.cust, appt: late, address: c.w.address || c.cust.address, opener: b, saved: c.again }));
   return el("div", { class: "card job-notice", role: "group", "aria-labelledby": "notice-h" }, el("h2", { id: "notice-h" }, head), el("p", {}, say),
     actions(withMic(next, { customer_id: c.w.customer_id, work_order_id: c.w.id, appointment_id: (declined || late).id }, c.cust.full_name), wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
+}
+
+// ---- what is still missing, after the stage's own button and never in its way: at most two, each opens its place. The list is the server's (services/missing.py) ----
+function gapLine(c) {
+  const seen = new Set(), items = (c.w.missing || []).filter((i) => !seen.has(i.where) && seen.add(i.where)).slice(0, 2); // one button for one place
+  if (!items.length) return null;
+  const open = (i, b) => {
+    const args = { w: c.w, cust: c.cust, opener: b, saved: c.again };
+    if (i.where === "visit") visitSheet({ woId: c.w.id, phone: c.cust.phone, name: c.cust.full_name, address: c.w.address || c.cust.address, opener: b, saved: c.again, kind: i.key === "work_time" ? "work" : "diagnosis" });
+    else if (i.where === "finish") finishSheet(args);
+    else if (i.where === "job") addressSheet(args);
+    else if (i.where === "estimate" && c.flow.key !== "estimate") openEstimate();
+    else {
+      const node = c.host.querySelector(i.where === "note" ? "[id^=nh-]" : i.where === "estimate" ? "#est-h" : ".waiting-card h2, #next-change");
+      if (!node) return changeSheet(args);
+      for (let d = node.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+      const target = i.where === "note" ? node.parentElement.querySelector("textarea, input") : node;
+      if (!target.matches("button, input, textarea")) target.tabIndex = -1;
+      target.focus(); target.scrollIntoView({ block: "center" });
+    }
+  };
+  return el("div", { class: "gaps noprint", role: "group", "aria-labelledby": "gaps-h" }, el("h2", { id: "gaps-h" }, "חסר להמשך"),
+    ...items.map((i) => btn(`gap-${i.key}`, i.label, "secondary", (b) => open(i, b))));
 }
 
 // ---- the screen of the current stage ----

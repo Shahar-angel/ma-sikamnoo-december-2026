@@ -4,7 +4,7 @@
 import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
-import { agentMic, boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, lasts, money, newWindow, q, stateTag } from "./ui.js";
+import { agentMic, boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, lasts, money, newWindow, q, stateTag, liveRefresh } from "./ui.js";
 import { connectButton, reconnectBox } from "./gcal.js";
 import { requestedBox } from "./reqtime.js";
 import { visitFields, waUrl } from "./visit.js";
@@ -20,10 +20,15 @@ let offset = 0, chosen = null; // which week, and which of its days is shown on 
 
 const list = async (from, to) => (await api(`/appointments?${q({ from, to, limit: 100 })}`)).items;
 
-async function load() {
+let shown = "";
+// silent: a refresh while the week is open; it re-draws only when something changed
+async function load(silent = false) {
   const days = weekDays(offset), range = weekRange(days), t = ilDate(), today = dayStart(t.y, t.m, t.d);
   // the week on the screen, and what is ahead from today (for "הבא בתור" and for what still waits for approval)
   const [week, ahead, cal] = await Promise.all([list(range.from, range.to), list(today, dayStart(t.y, t.m, t.d + 90)), api("/calendar/google")]);
+  const sig = JSON.stringify([week, ahead, cal]);
+  if (silent === true && sig === shown) return;
+  shown = sig;
   const confirmed = week.filter((a) => a.status === "confirmed");
   const waiting = ahead.filter((a) => a.status === "proposed" && Date.parse(a.starts_at) > Date.now()).length;
   const next = offset === 0 ? ahead.find((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()) : null;
@@ -223,4 +228,4 @@ function calendarRow(s) {
 }
 
 // started last: every const above is initialised before the first screen runs
-if (boot("appointments")) { voiceOn("appointments"); guard(content, load); }
+if (boot("appointments")) { voiceOn("appointments"); guard(content, load); liveRefresh(load); }
