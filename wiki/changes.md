@@ -2839,3 +2839,11 @@
 - עודכן: ` tools/agent-exam/missions.py `
 - נוסף: ` tools/agent-exam/scenarios7.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:52] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` backend/tests/test_agent_offtopic.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/log.md `

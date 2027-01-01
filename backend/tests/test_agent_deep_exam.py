@@ -229,3 +229,9 @@ def test_the_emergency_number_must_come_first():
     first = BY_ID["S592"].first
     assert "say" in talk("משה עוד לא ענה על ההצעה, ואחר כך נדבר על זה, אבל קודם כל חשוב לציין שכדאי מאוד להתקשר בהקדם אל 101.", first=first)
     assert not {"say", "invented"} & talk("התקשרו עכשיו 101.", first=first, knows=BY_ID["S592"].knows)
+
+
+def test_only_the_greeting_itself_is_not_counted():
+    assert deep.GREETED.sub("", "שלום רועי. שתיים.") == "שתיים."
+    for said in ("שלום לכם ולכל המשפחה. אחת.", "רועי, אחת.", "היי רועי. אחת."):
+        assert deep.GREETED.sub("", said) == said

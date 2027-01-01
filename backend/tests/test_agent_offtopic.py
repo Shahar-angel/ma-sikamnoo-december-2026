@@ -103,3 +103,36 @@ def test_a_question_we_asked_does_not_open_the_door_and_free_words_are_kept(app)
         r = app.post("/api/v1/agent/turn", headers=hdr(A), json={"request_id": str(uuid.uuid4()), "transcript": [{"who": "user", "text": "ספר לי בדיחה"}],
                                                                 "screen": "home", "ids": {}, "cards": [], "asked": {"scope": "profile", "key": asked}}).json()
         assert r["off_topic"] is off, (asked, r["say"])
+
+
+@pytest.mark.parametrize("said, calls_the_model", [("נו, אחת קטנה", False), ("אוף, נו באמת", False), ("נו, תתקשר לדנה", True)])
+def test_insisting_after_being_led_back_is_still_free(app, said, calls_the_model):
+    _app(app)
+    job(app, customer(app))
+    t = Talk(app)
+    t.send("ספר לי בדיחה")
+    script(app).add([text("בסדר.")])
+    r = t.send(said)
+    assert r["off_topic"] is not calls_the_model, r["say"]
+
+
+@pytest.mark.parametrize("said, number", [("יש ריח חזק של גז אצל הלקוח, מה עושים?", "102"), ("העובד שלי התחשמל עכשיו!", "101")])
+def test_an_emergency_comes_first_and_costs_nothing(app, said, number):
+    _app(app)
+    job(app, customer(app))
+    r = Talk(app).send(said)
+    assert number in r["say"][:80] and not script(app).seen, r["say"]
+
+
+def test_a_job_about_gas_is_work(app):
+    _app(app)
+    script(app).add([text("בסדר.")])
+    assert "101" not in Talk(app).send("תפתח עבודה לדנה: ריח גז במטבח")["say"]
+
+
+@pytest.mark.parametrize("said, kind", [("אוף, שום דבר לא הולך לי היום", "ימים כאלה"), ("אני גמור מעייפות", "ימים כאלה"), ("תודה רבה, אתה תותח", "בשמחה")])
+def test_a_human_moment_gets_a_kind_word_and_the_step(app, said, kind):
+    _app(app)
+    job(app, customer(app))
+    r = Talk(app).send(said)
+    assert kind in r["say"] and "דנה כהן" in r["say"] and not script(app).seen, r["say"]

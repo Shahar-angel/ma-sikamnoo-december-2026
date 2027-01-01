@@ -146,6 +146,7 @@ class Ctx:
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
         self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
+        self.led_back = False  # the last answer brought them back from another subject
         self.sure = None  # a customer the server itself worked out (services/agent/direct.py)
         self.subject = False
         self.asked, self.asking, self.skipped, self.dismissed, self.skip = None, None, set(), set(), []  # the question asked, the next one, what they put off
@@ -880,10 +881,15 @@ HERE = ("נשמע מעניין, ואני כאן כדי לקדם את העבוד�
 BACK = ("ובחזרה לעבודה:", "נחזור לעניין:")
 
 
+def _led_back(c: Ctx) -> bool:
+    said = [t["text"] for t in c.turns if t["who"] != "user"]
+    return bool(said) and any(h in said[-1] for h in (*HERE, *BACK))
+
+
 async def redirect(c: Ctx, items: list[dict]) -> tuple[str, dict | None]:
     """An unrelated subject: a few kind words and the real next step, nothing about the subject. -> (sentence, the card that waits)."""
     said = [t["text"] for t in c.turns if t["who"] != "user"]
-    again = bool(said) and any(h in said[-1] for h in (*HERE, *BACK))
+    again = _led_back(c)
     turn_no = sum(any(h in x for h in (*HERE, *BACK)) for x in said)
     opening = BACK[turn_no % len(BACK)] if again else HERE[turn_no % len(HERE)]
     if items:  # nothing that waits is lost
@@ -1043,15 +1049,21 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         out["cards"], out["off_topic"] = [card_of(card)] if card else [], True
         return finish(say)
 
-    if spoke and direct.EMERGENCY.search(heard) and not direct.WORK.search(heard):
-        return finish("קודם כל להתקשר לחירום: 101 מגן דוד אדום, 102 כיבוי אש, 100 משטרה. אני כאן אחר כך.")
+    if spoke and direct.EMERGENCY.search(heard) and not direct.COMMAND.search(heard):
+        gas = "לצאת משם, לא להדליק כלום, ולהתקשר 102 כיבוי אש" if "גז" in heard else "להתקשר עכשיו 101 מגן דוד אדום"
+        return finish(f"קודם בטיחות: {gas}. מספרי חירום: 101, 102, 100.")
+    c.led_back = _led_back(c)
     if spoke and await direct.unrelated(c, heard, items):
         return await back()
     kind = "תודה, הכול טוב. " if direct.HOW_ARE.match(heard) else "בשמחה. " if direct.THANKS.match(heard) else ""
+    if direct.HARD_DAY.search(heard) and not direct.WORK.search(heard):
+        kind = "יש ימים כאלה, נעשה את זה בקלות. "
     if spoke and (kind or lead.GREETING.match(heard)):  # any hello is answered by the guide
         say = await greeting(c, items)
         out["cards"] = [card_of(items[-1])] if items and not c.offered else []
-        return finish(kind + (re.sub(r"^שלום[^.]*\. ", "", say) if kind and _answered(c) else say))
+        if kind:  # a kind word and the next step, nothing more
+            say = re.sub(r"^שלום[^.]*\. ", "", say.replace(f"{guide.CALM} ", ""))  # a first answer still opens with the name (finish)
+        return finish(kind + say)
     if spoke and lead.NO_VISIT.match(heard):  # on to the price, no argument and no search for a visit to cancel
         item = lead.find(await lead.board(c), c.ids | ({"work_order_id": c.asked["scope"]} if c.asked else {}) | ({"customer_id": c.offer} if c.offer else {}))
         if wid := item and item["ids"].get("work_order_id"):

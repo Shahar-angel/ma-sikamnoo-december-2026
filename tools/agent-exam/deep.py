@@ -329,6 +329,7 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
     return problems
 
 
+GREETED = re.compile(r"^שלום [א-תA-Za-z'-]{2,15}\. ")  # exactly the greeting by first name
 OLD_PRODUCT = re.compile(r"לשאול שאלה|להציע מועד|לבחור מועד אחר|לבקש מועד אחר|מסך הפגישות|בפגישות")  # the customer only approves or declines; the screen is "השבוע שלי"
 SETUP = ("@me:", "@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
 
@@ -679,7 +680,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     def check_say(said, after_turn, coming=(), opening=False, navigated=False, pressed=False):
         says.append(said)
         if mission.brief and not pressed:
-            parts = [x for x in re.split(r"(?<=[.!?…])\s+", said.strip()) if x]
+            body = GREETED.sub("", said.strip(), count=1)  # "שלום רועי." opens, it is not a sentence
+            parts = [x for x in re.split(r"(?<=[.!?…])\s+", body) if x]
             asks = sum(x.endswith("?") for x in parts)
             if len(parts) - asks > 2 or asks > 1:
                 note("long", f"more than two sentences and a question: {said}")
@@ -696,7 +698,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             note("invented", f"number not in the data: {', '.join(bad)} in: {said}")
         if re.sub(r"\?\s*כן או לא\?", "?", said).count("?") > 1:
             note("two_questions", f"two questions at once: {said}")
-        if after_turn and len(says) > 1 and says[-2] == said:
+        if after_turn and len(says) > 1 and says[-2].endswith(said) and len(says[-2]) - len(said) <= 17:  # only a first name in front: the same answer
             # the written line no longer fitted: the card was already waiting for a press
             note("repeat-ready" if stale_line else "repeat", f"the same answer twice in a row: {said}")
 
