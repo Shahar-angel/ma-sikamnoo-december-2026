@@ -224,7 +224,7 @@ def test_portal_view_lists_every_status_with_hashes_only_where_acting(client, fa
     assert ia["awaiting_response"] and len(ia["view_hash"]) == 64 and ia["actions"] == ["confirm", "decline"]
     assert ia["fee"] == {"net_amount": "100.00", "vat_rate": "18.00", "total": "118.00"} and ib["fee"] is None
     assert not ic["awaiting_response"] and "view_hash" not in ic and ic["actions"] == []
-    assert set(ia) == {"id", "kind", "starts_at", "duration_minutes", "location", "note", "fee", "version", "status", "requested_starts_at",
+    assert set(ia) == {"id", "kind", "starts_at", "duration_minutes", "location", "fee", "version", "status", "requested_starts_at",
                        "response_note", "awaiting_response", "actions", "view_hash"}
     assert "owner_id" not in str(v["appointments"]) and "responded_by" not in str(v["appointments"])
     assert any(e["event_type"] == "appointment" for e in v["events"])
@@ -325,7 +325,7 @@ def test_stale_hash_changed_content_and_started(client, fake, w):
     # every figure and field is covered
     row = fake.tables["appointments"][0]
     base = item(client, tok, ap["id"])["view_hash"]
-    for col, val in (("vat_rate", "17.00"), ("fee_total", "100.00"), ("net_amount", "90"), ("duration_minutes", 30), ("location", "x"), ("note", "y"),
+    for col, val in (("vat_rate", "17.00"), ("fee_total", "100.00"), ("net_amount", "90"), ("duration_minutes", 30), ("location", "x"),  # not the note: never shown to the customer
                      ("kind", "work")):
         old = row[col]
         row[col] = val if col not in ("vat_rate", "fee_total", "net_amount") else __import__("decimal").Decimal(val)

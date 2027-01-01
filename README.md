@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-1032-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-1034-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -26,7 +26,7 @@
 [![promo video](docs/images/promo-poster.jpg)](https://shahar-angel.github.io/ma-sikamnoo-december-2026/video/ma-sikamnoo-promo.mp4)
 
 <!-- AUTO:demo -->
-עודכן לאחרונה: 2027-01-01 · גרסת האפליקציה בדמו: `f9b10b6`
+עודכן לאחרונה: 2027-01-01 · גרסת האפליקציה בדמו: `afb1e4a`
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
@@ -305,19 +305,19 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | קבצי migration | 28 |
 | טבלאות במסד | 32 |
 | נקודות קצה ב-API | 103 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 909 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 911 |
 | בדיקות מסד נתונים | 123 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2027-01-01` תיקוני סקירת האבטחה (M1, M2, L1 עד L4) ועדכון מסמכים
 - `2027-01-01` המסכים הם העיקר, הסוכן הוא המנטור; מבחן קבלה לכל השלבים
 - `2027-01-01` מבחן הסוכן: מדריך פעיל (LAUNCH\_ROUND חלק E)
 - `2027-01-01` בדיקות מלאות אחרי חלקים B, D, E
 - `2027-01-01` חלקים D ו-E: הסוכן מנהל ומדריך
 - `2027-01-01` מסכים לפי מצב, "חסר להמשך" ומבחן הלולאה המלאה
-- `2027-01-01` הסוכן מנהל את התהליך, המסכים מנהלים את המידע
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->

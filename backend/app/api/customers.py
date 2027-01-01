@@ -12,7 +12,7 @@ from app.core.errors import NOT_FOUND, AppError
 from app.models.records import AppointmentStatus, Status
 from app.models.work_order import WorkOrderStatus
 from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerListOut, CustomerOut, CustomerPatch
-from app.services import audit, ics, missing, nextstep, portal
+from app.services import audit, ics, missing, nextstep
 from app.services.ai_voice import find_rows
 from app.services.history import history
 from app.services.bill import money
@@ -193,6 +193,6 @@ async def patch_customer(customer_id: UUID, body: CustomerPatch, request: Reques
     if not rows:
         raise NOT_FOUND
     if before and before[0]["phone"] != rows[0]["phone"]:  # the old number may belong to someone else now: its links stop
-        for job in await sb.select("work_orders", {"customer_id": eq(customer_id)}):
-            await portal.revoke_links(request.app.state.sb, user.id, UUID(job["id"]))
+        # the links were revoked by the database in the same write (phone_revokes_links): here only the record of it
+        await audit.record(request.app.state.sb, user.id, None, "professional", "portal_link_revoked", {"customer_id": str(customer_id)})
     return rows[0]

@@ -2668,3 +2668,26 @@
 - נוסף: ` tools/agent-exam/scenarios6.py `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 16:12] feature/launch-round
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- עודכן: ` backend/tests/test_customer_app.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/pages/about.html `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/tests/loop.e2e.mjs `
+- עודכן: ` supabase/migrations/20270102090000_customer_app.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

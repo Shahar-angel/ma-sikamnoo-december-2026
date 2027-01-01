@@ -684,6 +684,22 @@ class FakeSupabase:
             raise Err(409, "23505")
         row.update({"disabled_at": None, **row})
 
+    def _after_update(self, table, old, row):
+        """The customer app's triggers: a dead or turned-off subscription goes; a new phone revokes that customer's links."""
+        gone = set()
+        if table == "portal_tokens" and row.get("revoked_at"):
+            gone.add(row["id"])
+        if table == "customer_push_subscriptions" and row.get("disabled_at"):
+            gone.add(row["token_id"])
+        if table == "customers" and old["phone"] != row["phone"]:
+            jobs = {w["id"] for w in self.tables["work_orders"] if w["customer_id"] == row["id"]}
+            for t in self.tables["portal_tokens"]:
+                if t["work_order_id"] in jobs and t["revoked_at"] is None:
+                    t["revoked_at"] = datetime.now(timezone.utc).isoformat()
+                    gone.add(t["id"])
+        if gone:
+            self.tables["customer_push_subscriptions"][:] = [s for s in self.tables["customer_push_subscriptions"] if s["token_id"] not in gone]
+
     def new_customer_push_subscriptions(self, row, role, sub):
         if not any(t["id"] == row["token_id"] for t in self.tables["portal_tokens"]):
             raise Err(409, "23503")
@@ -796,6 +812,7 @@ class FakeSupabase:
                 new["updated_at"] = now()
             before = dict(r)
             r.update(new)
+            self._after_update(table, before, r)
             if table == "appointments":
                 self.appt_log(before, r)
             if table == "appointment_reminder_prefs" and (before["day_before"], before["hours_before"]) != (r["day_before"], r["hours_before"]):

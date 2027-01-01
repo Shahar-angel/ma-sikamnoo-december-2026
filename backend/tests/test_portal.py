@@ -50,6 +50,15 @@ def test_link_created_once_only_hash_stored_url_format(client, fake):
     assert token not in json.dumps(fake.tables["audit_log"])
 
 
+def test_the_visit_note_never_reaches_the_customer(client, fake):
+    w = open_wo(client)
+    when = (datetime.now(timezone.utc) + timedelta(days=3)).replace(second=0, microsecond=0).isoformat()
+    assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": when, "note": "קוד לשער 4321"}).status_code == 201
+    t = link(client, w)
+    for r in (client.get(f"{API}/portal", headers=ptok(t)), client.get(f"{API}/work-orders/{w['id']}/request", headers=hdr())):
+        assert r.status_code == 200 and "4321" not in r.text
+
+
 def test_old_links_stay_until_revoked_and_a_new_phone_revokes_them(client, fake):
     w = open_wo(client)
     t1 = link(client, w)

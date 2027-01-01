@@ -203,45 +203,82 @@ def test_only_who_turned_it_on_is_told_and_only_the_business_name(client, fake, 
     assert subscribe(client, info["token"]).status_code == 201 and subscribe(client, info["token"]).status_code == 201  # twice: one row
     assert len(fake.tables["customer_push_subscriptions"]) == 1
     submit(client, "changes", mk(client, w, "changes"))
+    assert pushed == []  # saved is not sent
+    link(client, w)  # the send press
     assert pushed == [(ENDPOINT, {"title": "מה סיכמנו", "body": "אינסטלציה בדויה: מחכה לך תשובה",
                                   "url": f"/pages/portal.html?app={info['id']}", "tag": f"c-{w['id']}"})]
     assert not any(x in str(pushed) for x in ("נזילה", "הרצל", "1000", "100.00"))
 
 
-def test_every_kind_of_sending_moving_and_cancelling_tells(client, fake, pushed):
+def test_only_the_send_press_and_a_cancel_tell_one_notification_each(client, fake, pushed):
     w = open_wo(client)
     at = saved(client, w)["token"]
     subscribe(client, at)
+    link(client, w)
+    assert pushed == []  # nothing waits: a link alone says nothing
     submit(client, "permissions", mk(client, w, "permissions"))
     when = (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0)
     a = post(client, f"/work-orders/{w['id']}/appointments", {"kind": "work", "starts_at": when.isoformat()}).json()
     r = post(client, f"/appointments/{a['id']}/reschedule", {"version": a["version"], "starts_at": (when + timedelta(days=1)).isoformat()})
     assert r.status_code == 200, r.text
+    assert pushed == []  # creating, submitting and moving do not tell
+    link(client, w)
     r = post(client, f"/appointments/{a['id']}/cancel", {"version": r.json()["version"]})
     assert r.status_code == 200, r.text
-    assert [p["body"].split(": ")[1] for _, p in pushed] == ["מחכה לך תשובה", "מחכה לך תשובה", "מחכה לך תשובה", "יש עדכון"]
+    assert [p["body"].split(": ")[1] for _, p in pushed] == ["מחכה לך תשובה", "יש עדכון"]
 
 
 def test_ended_off_and_gone_are_not_sent_and_a_failure_never_fails_the_professional(client, fake, pushed):
     w = open_wo(client)
     at = saved(client, w)["token"]
+    subs = fake.tables["customer_push_subscriptions"]
+    submit(client, "changes", mk(client, w, "changes"))
     subscribe(client, at)
     client.post(f"{API}/portal/push/off", headers=ptok(at))
-    submit(client, "changes", mk(client, w, "changes"))
+    assert subs == []  # turned off: deleted
+    link(client, w)
     assert pushed == []
     subscribe(client, at)
+    client.post(f"{API}/portal/app/remove", headers=ptok(at))
+    assert subs == []  # removed from the phone: deleted
+    at = saved(client, w)["token"]
+    subscribe(client, at)
     client.delete(f"{API}/work-orders/{w['id']}/portal-link", headers=hdr(A))
-    submit(client, "changes", mk(client, w, "changes"))
+    assert subs == []
+    link(client, w)
     assert pushed == []  # the token ended: nothing is sent
     at = saved(client, w)["token"]
     subscribe(client, at)
     pushed.status = 410
-    submit(client, "changes", mk(client, w, "changes"))
-    assert len(pushed) == 1 and fake.tables["customer_push_subscriptions"][-1]["disabled_at"]
+    link(client, w)
+    assert len(pushed) == 1 and subs == []
 
     async def boom(*_):
         raise RuntimeError("x")
 
     subscribe(client, at)
     client.app.state.push.send = boom
-    submit(client, "changes", mk(client, w, "changes"))  # 200 although sending broke
+    link(client, w)  # 201 although sending broke
+
+
+def test_a_revoke_or_a_finish_while_the_app_token_is_made(client, fake):
+    w = open_wo(client)
+    lt = link(client, w)
+    real = fake.new_portal_tokens
+
+    def during(change):
+        def hook(row, role, sub):
+            real(row, role, sub)
+            if row.get("kind") == "app":
+                change()
+        fake.new_portal_tokens = hook
+
+    link_row = fake.tables["portal_tokens"][-1]
+    during(lambda: fake.tables["work_orders"][-1].update(status="completed"))
+    r = save(client, lt)
+    assert r.status_code == 201, r.text
+    assert r.json()["expires_at"] == link_row["expires_at"] == rows(fake)[-1]["expires_at"]
+
+    during(lambda: link_row.update(revoked_at=datetime.now(timezone.utc).isoformat()))
+    assert save(client, lt).status_code == 404
+    assert rows(fake)[-1]["revoked_at"]

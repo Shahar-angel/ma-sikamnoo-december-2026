@@ -266,7 +266,7 @@ def _t(v) -> str:
 def _appt_content(r: dict) -> dict:
     fee = None if r["fee_total"] is None else {"net_amount": _opt(r["net_amount"]), "vat_rate": _opt(r["vat_rate"]), "total": _opt(r["fee_total"])}
     return {"kind": r["kind"], "starts_at": _t(r["starts_at"]), "duration_minutes": r["duration_minutes"], "location": r["location"],
-            "note": r["note"], "fee": fee, "version": r["version"], "status": r["status"]}
+            "fee": fee, "version": r["version"], "status": r["status"]}  # never the note: it is the professional's own
 
 
 def _actions(r: dict, wo: dict) -> tuple[str, ...]:
@@ -565,6 +565,15 @@ async def app_create(request) -> dict:
     expires = (datetime.now(timezone.utc) + timedelta(days=APP_DAYS)).isoformat() if wo[0]["status"] in OPEN_WO else t["expires_at"]
     row = await sv.insert("portal_tokens", {"owner_id": t["owner_id"], "work_order_id": t["work_order_id"], "kind": "app",
                                             "token_hash": hash_token(token), "expires_at": expires})
+    # again, after the insert: a revoke or a finish that ran in between did not see this row
+    link = await sv.select("portal_tokens", {"id": eq(UUID(t["id"]))})
+    if not link or link[0]["revoked_at"] is not None:
+        await sv.update("portal_tokens", {"id": eq(UUID(row["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
+        raise NOT_FOUND
+    wo = await sv.select("work_orders", _wo(t))
+    if not wo or wo[0]["status"] not in OPEN_WO:
+        expires = link[0]["expires_at"]
+        await sv.update("portal_tokens", {"id": eq(UUID(row["id"]))}, {"expires_at": expires})
     await _cap(sv, owner, job, "app", MAX_APP_TOKENS)
     await audit.record(request.app.state.sb, owner, job, "customer", "app_saved", {})
     return {"token": token, "id": row["id"], "job": t["work_order_id"], "expires_at": expires}

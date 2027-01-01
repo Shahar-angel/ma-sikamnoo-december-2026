@@ -226,8 +226,13 @@ await step('variant: nothing was answered and the link expired: the customer is 
   await go(pro, `/pages/job.html?id=${w2.id}`); await click(pro, '#resend-estimate'); const m = await sent(pro);
   await ctl('expire', w2.id);
   await go(cust, '/pages/my.html?list=1'); await go(cust, '/pages/portal.html#' + m.token); await waitText(cust, 'פג תוקף');
-  await go(pro, `/pages/job.html?id=${w2.id}`); await click(pro, '#resend-estimate'); await opens((await sent(pro)).token);
+  await go(pro, `/pages/job.html?id=${w2.id}`); await click(pro, '#resend-estimate'); const again = (await sent(pro)).token; await opens(again);
   has(await text(cust), '472', 'the new link works');
+  // the professional ends every link from the job page: the customer's page stops
+  await go(pro, `/pages/job.html?id=${w2.id}`);
+  await pro.waitForSelector('#stop-links'); await pro.$eval('#stop-links', (b) => { b.closest('details').open = true; });
+  await click(pro, '#stop-links'); await click(pro, '#stop-links-yes'); await waitText(pro, 'הקישורים בוטלו', '#status');
+  await go(cust, '/pages/my.html?list=1'); await go(cust, '/pages/portal.html#' + again); await waitText(cust, 'פג תוקף');
 });
 
 console.log('\n| שלב | מה הלקוח קיבל | התשובה חזרה | מה המסך שם ראשון | שורת ההנחיה |\n|---|---|---|---|---|');

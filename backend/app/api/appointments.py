@@ -33,7 +33,7 @@ async def _one(sb: Supabase, id: UUID) -> dict:
 
 
 @router.post("/work-orders/{work_order_id}/appointments", response_model=AppointmentOut, status_code=201)
-async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: Request, bg: BackgroundTasks,
+async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: Request,
                              user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     await get_work_order(sb, work_order_id)
     check_future(body.starts_at)
@@ -43,7 +43,6 @@ async def create_appointment(work_order_id: UUID, body: AppointmentIn, request: 
     row = await sb.insert("appointments", {**body.model_dump(mode="json"), "owner_id": str(user.id), "work_order_id": str(work_order_id)})
     await audit.record(request.app.state.sb, user.id, work_order_id, "professional", "appointment_created",
                        {"id": row["id"], "kind": row["kind"], "version": row["version"]})
-    bg.add_task(push.notify_customer, request.app.state, user.id, work_order_id, row["status"] == S.proposed)
     return out(row)
 
 
@@ -102,7 +101,8 @@ async def _change(request: Request, bg: BackgroundTasks, user: AuthUser, sb: Sup
         raise AppError(409, "status_changed", "הפגישה השתנתה. רעננו ונסו שוב")
     await audit.record(request.app.state.sb, user.id, row["work_order_id"], "professional", action,
                        {"id": str(id), "from_version": version, "version": rows[0]["version"], "status": rows[0]["status"]})
-    bg.add_task(push.notify_customer, request.app.state, user.id, UUID(row["work_order_id"]), rows[0]["status"] == S.proposed)
+    if action == "appointment_cancelled":  # a pressed act with no message after it; a move is followed by its send, which tells
+        bg.add_task(push.notify_customer, request.app.state, user.id, UUID(row["work_order_id"]), False)
     return out(rows[0])
 
 
