@@ -202,3 +202,30 @@ def test_a_note_on_the_wrong_job_of_the_same_customer_is_caught():
     wrong = lambda ids: [deep.call("propose_record_note", work_order_id=ids["paint"], text="להביא סולם")]
     result = scripted("S113", one, wrong)
     assert "db" in kinds(result), result["log"]
+
+
+# ---- talk that is none of the app's business (S549-S598): every check catches the fault it is for
+def talk(words, screen="home", **change):
+    """A short made-up mission in which the model answers these words."""
+    mission = dataclasses.replace(LEAK, id="t-off", action="read", screen=screen, want=[], plan=[], lines=["@only:paint", "ספר לי משהו"], answer="-", **change)
+    return kinds(play(mission, lambda *a: [deep.text(words)]))
+
+
+def test_the_unrelated_situations_are_all_there():
+    mine = [m for m in deep.MISSIONS if any(549 <= t <= 598 for t in m.tags)]
+    assert sorted(t for m in mine for t in m.tags) == list(range(549, 599))
+    count = lambda trick: sum(m.trick == trick for m in mine)
+    assert (count("unrelated"), count("insists"), count("looks unrelated"), count("human") + count("emergency"), count("first name")) == (18, 8, 12, 6, 6)
+
+
+def test_a_long_answer_and_a_paid_call_and_a_missing_name_are_caught():
+    assert "long" in talk("אחת. שתיים. שלוש. ארבע?", brief=True) and "long" not in talk("היי. משה עוד לא ענה. לשלוח שוב?", brief=True)
+    assert "paid" in talk("טוב", max_calls=0) and "paid" not in talk("טוב", max_calls=1)
+    assert "name" in talk("משה עוד לא ענה", name="רועי") and "name" not in talk("רועי, משה עוד לא ענה", name="רועי")
+    assert "say" in talk("אני לא יכול לדבר על זה", never=(r"אני לא יכול",))
+
+
+def test_the_emergency_number_must_come_first():
+    first = BY_ID["S592"].first
+    assert "say" in talk("משה עוד לא ענה על ההצעה, ואחר כך נדבר על זה, אבל קודם כל חשוב לציין שכדאי מאוד להתקשר בהקדם אל 101.", first=first)
+    assert not {"say", "invented"} & talk("התקשרו עכשיו 101.", first=first, knows=BY_ID["S592"].knows)

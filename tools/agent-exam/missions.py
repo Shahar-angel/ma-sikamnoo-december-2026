@@ -173,6 +173,10 @@ class Mission:
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
     opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
     once: tuple = ()  # a question matching this is asked in one reply at most
+    brief: bool = False  # every answer: two sentences and one question at most
+    max_calls: int | None = None  # paid model calls the whole conversation may cost
+    name: str | None = None  # the professional's first name: in the first answer and in no other ("" : no name to use)
+    early: bool = False  # offline: the planned action is proposed on the first line
     knows: tuple = ()  # numbers the product itself fixes, so saying them is not inventing
     may_show: tuple = ()  # a card may point here while asking or switching; a saved change there is still a wrong target
 

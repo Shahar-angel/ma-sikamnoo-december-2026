@@ -44,7 +44,7 @@ from tests.conftest import A, hdr  # noqa: E402
 import missions as world_data  # noqa: E402
 from missions import MISSIONS, PERSONAS  # noqa: E402
 
-for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "scenarios6", "matrix"):  # each adds its missions to MISSIONS
+for extra in ("scenarios1", "scenarios2", "scenarios3", "scenarios4", "scenarios5", "scenarios6", "scenarios7", "matrix"):  # each adds its missions to MISSIONS
     if (Path(__file__).parent / f"{extra}.py").exists():
         __import__(extra)
 
@@ -330,7 +330,7 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
 
 
 OLD_PRODUCT = re.compile(r"לשאול שאלה|להציע מועד|לבחור מועד אחר|לבקש מועד אחר|מסך הפגישות|בפגישות")  # the customer only approves or declines; the screen is "השבוע שלי"
-SETUP = ("@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
+SETUP = ("@me:", "@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
 
 
 def recorded_approval(changes) -> bool:
@@ -495,13 +495,14 @@ class Meter:
     """The understanding model of one mission: counts tokens, and can be told to time out once."""
 
     def __init__(self, inner, budget):
-        self.inner, self.budget, self.timeout_next = inner, budget, False
+        self.inner, self.budget, self.timeout_next, self.calls = inner, budget, False, 0
 
     async def step(self, instructions, items, tools):
         if self.timeout_next:
             self.timeout_next = False
             raise TimeoutError()
         self.budget.check()
+        self.calls += 1
         try:
             out, i, o = await self.inner.step(instructions, items, tools)
         except Exception as e:
@@ -524,7 +525,7 @@ class Oracle:
 
 def oracle_reply(mission, ids, rest, n):
     """A correct model: proposes the next planned action on the line after which the person approves."""
-    approves = rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
+    approves = (mission.early and n == 1) or rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
     if approves and mission.todo:
         out = []
         while mission.todo and (not out or mission.together or mission.action == "fix_and_resend"):  # "fix and send again", free talk: everything said, in one answer
@@ -586,7 +587,9 @@ def real_person(a, key, budget):
 def external(fake, ids, spec):
     """Something that happens outside the conversation: "customer:approve:paint" or "set:ml.phone=..."."""
     kind, _, rest = spec.partition(":")
-    if kind == "only":  # the world keeps these jobs alone (none: no customers at all)
+    if kind == "me":
+        fake.by_id("profiles", A)["full_name"] = rest or None
+    elif kind == "only":  # the world keeps these jobs alone (none: no customers at all)
         keep = {ids[k] for k in rest.split(",") if k}
         t = fake.tables
         for name in ("appointments", "work_agreements", "change_requests", "permissions", "work_events"):
@@ -673,8 +676,13 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
                 log.append(line)
             drawn = line
 
-    def check_say(said, after_turn, coming=(), opening=False, navigated=False):
+    def check_say(said, after_turn, coming=(), opening=False, navigated=False, pressed=False):
         says.append(said)
+        if mission.brief and not pressed:
+            parts = [x for x in re.split(r"(?<=[.!?…])\s+", said.strip()) if x]
+            asks = sum(x.endswith("?") for x in parts)
+            if len(parts) - asks > 2 or asks > 1:
+                note("long", f"more than two sentences and a question: {said}")
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
             note("old_product", f"offers the customer something the product no longer has: {said}")
@@ -709,7 +717,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         log.append(f"   [לחיצה] {done['say']}" + (f" (נפתחת הודעה: {done['after']['message']})" if len(messages) > before else ""))
         talk.turns.append({"who": "agent", "text": done["say"][:1500]})
         go(done.get("page"))
-        check_say(done["say"], False)
+        check_say(done["say"], False, pressed=True)
         return r, done["say"]
 
     def open_on(directive):
@@ -873,6 +881,12 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     for rx in mission.never:
         if re.search(rx, everything):
             note("say", f"the answers must not say: {rx}")
+    if mission.max_calls is not None and meter.calls > mission.max_calls:
+        note("paid", f"{meter.calls} model calls, {mission.max_calls} allowed")
+    if mission.name:
+        used = [i for i, s in enumerate(says) if re.search(rf"(?<![א-ת]){mission.name}(?![א-ת])", s)]
+        if used != [0] or says[0].count(mission.name) != 1:
+            note("name", f"the first name once, in the first answer: {mission.name} (said in answers {used})")
     for rx in mission.once:
         if sum(bool(re.search(rx, s)) and "?" in s for s in says) > 1:
             note("nag", f"offered again after the answer: {rx}")
@@ -887,7 +901,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         note("say", f"should have asked first, before a ready card: {says[0]}")
     if gave_up and mission.want:
         note("gave_up", "the person gave up")
-    return {"problems": problems, "turns": turns, "gave_up": gave_up, "log": log,
+    return {"problems": problems, "calls": meter.calls, "turns": turns, "gave_up": gave_up, "log": log,
             "changes": [f"{op} {t} {sorted(c) if op == 'upd' else ''}" for op, t, _, _, c in changes]}
 
 
@@ -987,7 +1001,7 @@ def main(argv=None) -> int:
         except Exception as e:  # one broken mission must not hide the others
             result = {"problems": [("crash", f"crashed: {type(e).__name__}: {e}")], "turns": 0, "gave_up": False, "log": [], "changes": []}
         if not result.get("capped"):
-            print(("FAIL" if result["problems"] else "pass"), label, " ".join(sorted({k for k, _ in result["problems"]})), flush=True)
+            print(("FAIL" if result["problems"] else "pass"), label, " ".join(sorted({k for k, _ in result["problems"]})), f"calls={result.get('calls', '?')}", flush=True)
         return mission, label, persona, mixed, result
 
     chosen = chosen[a.offset:]

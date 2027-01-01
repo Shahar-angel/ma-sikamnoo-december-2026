@@ -2804,3 +2804,11 @@
 ## [2027-01-01 17:15] feature/agent-understanding
 - עודכן: ` backend/app/services/agent/direct.py `
 - עודכן: ` backend/tests/test_agent_round5.py `
+
+## [2027-01-01 17:26] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios7.py `
+- עודכן: ` wiki/log.md `
