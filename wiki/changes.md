@@ -2591,4 +2591,18 @@
 
 ## [2027-01-01 15:30] feature/agent-understanding
 - עודכן: ` frontend/tests/live.e2e.mjs `
+## [2027-01-01 14:42] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios6.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 15:34] feature/agent-understanding
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios6.py `
 - עודכן: ` wiki/log.md `

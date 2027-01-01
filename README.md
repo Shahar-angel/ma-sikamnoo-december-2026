@@ -6,7 +6,7 @@
 
 ![status](https://img.shields.io/badge/status-working%20MVP%20%C2%B7%20live%20demo-brightgreen)
 <!-- AUTO:badge -->
-![tests](https://img.shields.io/badge/test%20functions-1030-brightgreen)
+![tests](https://img.shields.io/badge/test%20functions-1032-brightgreen)
 <!-- /AUTO:badge -->
 ![stack](https://img.shields.io/badge/stack-FastAPI%20%C2%B7%20Supabase%20Postgres%20%C2%B7%20vanilla%20JS-0b6e4f)
 ![RTL](https://img.shields.io/badge/UI-Hebrew%20RTL-5b3fa0)
@@ -305,19 +305,19 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 | קבצי migration | 28 |
 | טבלאות במסד | 32 |
 | נקודות קצה ב-API | 103 |
-| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 907 |
+| פונקציות בדיקה בבקאנד (בלי הבדיקות החיות; עם הפרמטרים רצות יותר מ-1,200 בדיקות) | 909 |
 | בדיקות מסד נתונים | 123 |
 <!-- /AUTO:numbers -->
 
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2027-01-01` מבחן הסוכן: מדריך פעיל (LAUNCH\_ROUND חלק E)
 - `2027-01-01` בדיקות מלאות אחרי חלקים B, D, E
 - `2027-01-01` חלקים D ו-E: הסוכן מנהל ומדריך
 - `2027-01-01` הסוכן מנהל את התהליך, המסכים מנהלים את המידע
 - `2027-01-01` סבב השקה, חלק B: הסוכן מוביל
 - `2027-01-01` "דנה" ואז "לוי" מזהים יחד
-- `2027-01-01` הסוכן: שבע נקודות המשך לפני המיזוג
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
