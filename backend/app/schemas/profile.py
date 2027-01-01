@@ -29,3 +29,4 @@ class ProfileOut(Stamped):
     a11y_contact_email: str | None = None
     website: str | None = None
     owner_email: str | None = None
+    missing: list[dict] = []  # services/missing.py

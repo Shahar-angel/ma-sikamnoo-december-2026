@@ -2509,3 +2509,14 @@
 - עודכן: ` frontend/tests/customer.e2e.mjs `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 14:31] feature/launch-round
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/schemas/work_order.py `
+- נוסף: ` backend/app/services/missing.py `
+- עודכן: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_customers.py `
+- נוסף: ` backend/tests/test_missing.py `
