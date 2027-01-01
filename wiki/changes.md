@@ -2520,3 +2520,9 @@
 - עודכן: ` backend/tests/test_agent_actions.py `
 - עודכן: ` backend/tests/test_customers.py `
 - נוסף: ` backend/tests/test_missing.py `
+
+## [2027-01-01 14:36] feature/launch-docs
+- עודכן: ` CLAUDE.md `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
