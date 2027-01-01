@@ -2131,3 +2131,6 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - נוסף: ` supabase/migrations/20270101100000_diagnosis_default_on.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+
+## [2027-01-01 12:59] feature/customer-app
+- נוסף: ` docs/CUSTOMER_APP.md `
