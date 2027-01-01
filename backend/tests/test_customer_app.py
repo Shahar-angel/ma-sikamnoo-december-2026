@@ -73,9 +73,10 @@ def test_junk_tokens_get_the_single_404(client, token):
 def test_the_card_says_what_waits_and_nothing_of_another_job(client, fake):
     w = open_wo(client, title="<b>נזילה</b> במטבח")
     at = saved(client, w)["token"]
-    assert card(client, at).json() == {"job": w["id"], "business": "x", "title": "<b>נזילה</b> במטבח", "state": "open", "visit_at": None}
+    assert card(client, at).json() == {"job": w["id"], "business": "x", "title": "<b>נזילה</b> במטבח", "state": "open", "visit_at": None, "asks": []}
     submit(client, "agreements", mk(client, w, "agreements"))
-    assert card(client, at).json()["state"] == "waiting"
+    out = card(client, at).json()
+    assert out["state"] == "waiting" and out["asks"] == ["agreement"]
     other = open_wo(client, B, title="של אחר")
     bt = saved(client, other, B)["token"]
     assert card(client, bt).json()["title"] == "של אחר" and "של אחר" not in card(client, at).text

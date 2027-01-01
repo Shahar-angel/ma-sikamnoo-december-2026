@@ -583,7 +583,8 @@ async def app_card(request) -> dict:
     state = ("finished" if status in (WorkOrderStatus.completed, WorkOrderStatus.closed) else "waiting" if req and not req["expired"]
              else "work" if status == WorkOrderStatus.in_progress else "visit" if visit else "open")
     return {"job": t["work_order_id"], "business": prof.get("business_name") or prof.get("full_name") or "", "title": v["wo"]["title"],
-            "state": state, "visit_at": visit.isoformat() if visit and state == "visit" else None}
+            "state": state, "visit_at": visit.isoformat() if visit and state == "visit" else None,
+            "asks": list(dict.fromkeys(p["type"] for p in req["parts"])) if state == "waiting" else []}  # kinds only: the sums are on the job's page
 
 
 async def app_remove(request) -> dict:

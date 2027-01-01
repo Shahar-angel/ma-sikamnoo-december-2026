@@ -91,7 +91,8 @@ def build(port: int):
     if os.getenv("E2E_PUSH"):
         k = ec.generate_private_key(ec.SECP256R1())
         push_keys = {"vapid_private_key": b64e(k.private_numbers().private_value.to_bytes(32, "big")), "vapid_subject": "mailto:e2e@example.test",
-                     "vapid_public_key": b64e(k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint))}
+                     "vapid_public_key": b64e(k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)),
+                     "portal_rate_limit_per_minute": 100_000}  # the customer run sends hundreds a minute from one address; the real limit has its own tests
     live_on = bool(os.getenv("E2E_LIVE"))  # frontend/tests/live.e2e.mjs: the conversation with a scripted provider
     s = settings(rate_limit_per_minute=100_000, customer_email=True, **push_keys, **({"live_voice": True, "openai_api_key": "sk-e2e-fake"} if live_on else {}))  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())

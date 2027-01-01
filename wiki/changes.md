@@ -2148,3 +2148,29 @@
 - עודכן: ` backend/tests/test_run_local.py `
 - נוסף: ` supabase/migrations/20270102090000_customer_app.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
+
+## [2027-01-01 13:18] feature/customer-app
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_customer_app.py `
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/index.html `
+- עודכן: ` demo/landing.js `
+- עודכן: ` demo/mock.js `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/auth.js `
+- נוסף: ` frontend/js/custpush.js `
+- נוסף: ` frontend/js/device.js `
+- נוסף: ` frontend/js/link.js `
+- נוסף: ` frontend/js/my.js `
+- עודכן: ` frontend/js/notify.js `
+- עודכן: ` frontend/js/portal.js `
+- נוסף: ` frontend/js/start.js `
+- עודכן: ` frontend/manifest.webmanifest `
+- עודכן: ` frontend/pages/login.html `
+- נוסף: ` frontend/pages/my.html `
+- עודכן: ` frontend/pages/privacy.html `
+- נוסף: ` frontend/pages/start.html `
+- נוסף: ` frontend/tests/customer.e2e.mjs `
+- נוסף: ` frontend/tests/link.test.mjs `
+- עודכן: ` frontend/tests/package.json `
