@@ -21,3 +21,10 @@
 
 ## C. Joint
 Full suites, real-model sample within the budget, independent security review, dev deploy.
+
+## D. The agent manages the process (owner, 1.1.2027)
+One server rule, beside `nextstep.py`: `missing(stage, job, ...)` returns ordered items `{key, label, question, required, where}` of what this job (and the profile) still lacks at its current stage. Agent and screens both read it; no second list anywhere.
+- New job: name, phone (both required), what the job is (required), job address, when. Diagnosis visit: time, visit fee (or none), what to bring. After the visit: what was found. Estimate: lines and prices (required), VAT known from the profile. Work: time, length; during: additions, notes. Finish: summary, unclosed additions. Profile: business name, phone, VAT mode, e-mail.
+- Agent (B): one question at a time, required first; several answers in one breath are taken together; never asks what is known or was just declined ("אין לי", "אחר כך" → noted as missing for this job, asked again only at the stage that really needs it). When a stage is complete: says so in few words and offers the next step once. Overload or a change of subject always wins over the questions.
+- Screens (A): on the job page one compact line/card "חסר להמשך" with at most the two most important items, each opens its field; gone when complete. Never a wall of warnings, never in the way of the main button.
+- Tests: a whole job from a first sentence to closing by speech alone, with half-answers, "אין לי" and jumps; the same job by pressing alone; both end with the same data and the same screens.

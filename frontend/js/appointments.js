@@ -4,7 +4,7 @@
 import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
-import { agentMic, boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, newWindow, q, stateTag } from "./ui.js";
+import { agentMic, boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, lasts, money, newWindow, q, stateTag } from "./ui.js";
 import { connectButton, reconnectBox } from "./gcal.js";
 import { requestedBox } from "./reqtime.js";
 import { visitFields, waUrl } from "./visit.js";
@@ -91,13 +91,15 @@ const address = (a) => a.location || a.address || "";
 function slotBody(a) {
   return [el("span", { class: "name" }, a.customer_name || "לקוח"), address(a) ? el("span", { class: "sub" }, address(a)) : null,
     el("span", { class: "sub" }, [kindWord(a.kind), a.work_order_title].filter(Boolean).join(" · ")),
+    a.note ? el("span", { class: "wk-note" }, "הערה: ", a.note) : null,
+    a.fee_total ? el("span", { class: "sub" }, "ביקור בתשלום: ", money(a.fee_total)) : null,
     el("span", { class: "wk-tags" }, stateTag("ok", "מועד אושר"), estimateTag(a))];
 }
 
 function slot(a) {
   const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, ` בשעה ${fmtT(a.starts_at)}, פרטים ופעולות`));
   b.addEventListener("click", () => details(a, b));
-  return el("li", { "data-id": a.id, class: "wk-slot" }, el("span", { class: "wk-time" }, bdi(fmtT(a.starts_at))), el("div", { class: "card wk-card st-border-ok" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
+  return el("li", { "data-id": a.id, class: "wk-slot" }, el("span", { class: "wk-time" }, bdi(fmtT(a.starts_at)), el("small", {}, "עד ", bdi(fmtT(new Date(Date.parse(a.starts_at) + a.duration_minutes * 60000).toISOString())))), el("div", { class: "card wk-card st-border-ok" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
 }
 
 function nextCard(a) {
@@ -113,7 +115,7 @@ function details(a, opener) {
   const ics = el("button", { type: "button", class: "btn secondary block", id: "d-ics" }, "הורדת קובץ יומן");
   const wa = waUrl(a.customer_phone, `שלום ${a.customer_name || ""}, `);
   const dlg = openSheet(a.customer_name || "ביקור", el("div", { class: "form" },
-    el("p", {}, `${APPT_KIND[a.kind] || a.kind}, `, bdi(fmtDT(a.starts_at))), address(a) ? el("p", {}, address(a)) : null,
+    el("p", {}, `${APPT_KIND[a.kind] || a.kind}, `, bdi(fmtDT(a.starts_at)), `, משך: ${lasts(a.duration_minutes)}`), a.note ? el("p", {}, "הערה: ", a.note) : null, address(a) ? el("p", {}, address(a)) : null,
     a.work_order_title ? el("p", { class: "mut" }, a.work_order_title) : null,
     link("d-job", "לתיק העבודה", `/pages/job.html?${q({ id: a.work_order_id })}`),
     address(a) ? link("d-nav", "ניווט", `https://www.google.com/maps/search/?${q({ api: 1, query: address(a) })}`, true) : null,

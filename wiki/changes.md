@@ -2490,3 +2490,22 @@
 - עודכן: ` backend/app/services/nextstep.py `
 - עודכן: ` backend/tests/test_board.py `
 - עודכן: ` frontend/js/board.js `
+
+## [2027-01-01 14:07] feature/launch-round
+- עודכן: ` CLAUDE.md `
+- עודכן: ` backend/tests/test_appointments.py `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agent.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/custpush.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/my.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/customer.e2e.mjs `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `

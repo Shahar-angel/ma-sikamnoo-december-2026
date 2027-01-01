@@ -4,13 +4,13 @@
 // Its words and their order come from messages.js, the same source as the WhatsApp message. Updates inside the overrun ("ראיתי") and the final bill follow.
 // The answer is bound to the hash of the exact parts that were shown. The internal note and the internal events never come from the server.
 import { ApiError, MSG, readJson, send } from "./api.js";
-import { $, announce, clearAnnounce, el, focusHeading, showErrors, stateBox } from "./dom.js";
+import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
 import { billList, hasBill } from "./billview.js";
 import { bdi, fmtD, fmtDT, grp, guard, money, newWindow, row } from "./ui.js";
 import { det } from "./disc.js";
 import { approval, requestNote, requestParts, sh } from "./messages.js";
 import { safeHref } from "./profilefields.js";
-import { forget, jobs, role, saveJob, setRole } from "./device.js";
+import { forget, jobs, portalCall, role, saveJob, setRole } from "./device.js";
 import { cover, pushBlock } from "./custpush.js";
 import { ios, standalone } from "./notify.js";
 
@@ -116,8 +116,9 @@ async function load(message) {
       site ? el("p", {}, "אתר: ", el("a", { href: site, target: "_blank", rel: "noopener noreferrer", dir: "ltr" }, site.replace(/^https?:\/\//, "")), newWindow()) : null, // only an http(s) address becomes a link
       el("p", { class: "mut" }, [v.work_order?.title, v.work_order?.address].filter(Boolean).join(" · "))),
     ...cards,
-    ...(cards.length ? [] : [stateBox("empty", "אין כרגע ביקורים או הצעות להצגה.")]),
-    ...(appId ? [pushBlock()] : [keepLine()]),
+    ...(cards.length ? [] : [stateBox("empty", "כאן יופיע מה שבעל המקצוע ישלח לכם. אין כרגע מה לאשר.")]),
+    ...(appId ? (req && !req.expired ? [] : [pushBlock()]) : [keepLine()]), // nothing competes with an answer that waits
+    ...(appId ? [removeLine(biz, v.work_order?.title)] : []),
     ...(v.expires_at && !appId ? [el("p", { class: "mut noprint", id: "link-expiry" }, "הקישור בתוקף עד ", bdi(fmtD(v.expires_at)))] : []),
     ...(prof.a11y_contact_name || prof.a11y_contact_phone || prof.a11y_contact_email ? [a11y(prof)] : []));
   const foot = document.querySelector(".site-footer a"); // the statement shows THIS professional's contact: the token goes in the hash, which is never sent anywhere
@@ -127,9 +128,30 @@ async function load(message) {
   if (message) announce(message);
 }
 
-const btn = (id, text) => el("button", { type: "button", class: "btn block", id }, text); // approve and decline: the same component (UX.md)
+const btn = (id, cls, text) => el("button", { type: "button", class: `btn ${cls} block`, id }, text); // approve filled, decline outlined, the same size (UX.md)
 const rows = (list, cls) => list.map(([label, value]) => row(label, value, cls));
 const receipt = (...kids) => el("ul", { class: "receipt" }, ...kids.flat());
+
+// a saved job leaves the phone from inside its page: small, and asked first
+function removeLine(biz, title) {
+  const open = el("button", { type: "button", class: "link", id: "rm" }, "הסרה מהטלפון");
+  open.addEventListener("click", () => {
+    const yes = el("button", { type: "button", class: "btn primary block", id: "rm-yes" }, "כן, להסיר");
+    const no = el("button", { type: "button", class: "btn secondary block", id: "rm-no" }, "לא, להשאיר");
+    const dlg = openSheet("להסיר מהטלפון?", el("div", { class: "form" }, el("p", {}, [biz, title].filter(Boolean).join(" · ")),
+      el("p", { class: "mut" }, "העבודה עצמה לא משתנה. כדי להחזיר אותה מדביקים שוב את הקישור מהוואטסאפ."), yes, no), open);
+    no.addEventListener("click", () => dlg.close());
+    yes.addEventListener("click", async () => {
+      yes.setAttribute("aria-disabled", "true");
+      try { await portalCall(token, "/portal/app/remove", "POST"); }
+      catch (e) { if (!e.gone) { yes.removeAttribute("aria-disabled"); announce(e.message, { error: true }); return; } } // not removed on the server: kept here, press again
+      forget(appId);
+      try { sessionStorage.setItem("ms.cust.removed", "1"); } catch { /* no line */ }
+      location.assign("/pages/my.html?list=1");
+    });
+  });
+  return el("p", { class: "links noprint" }, open);
+}
 
 // one part of the request, in the words and the order of the WhatsApp message
 const part = ({ type, id, p }) => el("div", { class: "part", id: `part-${type}-${id}` }, el("h3", {}, p.title), ...p.lead.map((t) => el("p", {}, t)),
@@ -152,7 +174,7 @@ function request(v) {
   const card = el("div", { class: "card portal-ask", role: "group", "aria-labelledby": "ask-h" }, el("h2", { id: "ask-h" }, req.expired ? "מחכים למועד חדש" : "מחכה לאישור שלכם"),
     ...requestParts(req, v).map(part), req.estimate_after_diagnosis ? el("p", { class: "note" }, requestNote) : null);
   if (req.expired) { card.append(el("p", { class: "tag", id: "ask-expired" }, "המועד כבר עבר. בעל המקצוע ישלח מועד חדש, ואז אפשר יהיה לאשר.")); return card; }
-  const ok = btn("ans-ok", approveLabel(req.parts, v)), no = btn("ans-no", "לא מאשר/ת");
+  const ok = btn("ans-ok", "primary", approveLabel(req.parts, v)), no = btn("ans-no", "secondary", "לא מאשר/ת");
   let busy = false;
   const run = async (decision) => {
     if (busy) return;

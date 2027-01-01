@@ -126,7 +126,7 @@ def test_my_appointments_range_paging_isolation(client, fake, w):
     n = len(fake.log)
     get(limit=100)
     gets = [(t) for m, t, *_ in fake.log[n:] if m == "GET"]
-    assert gets == ["appointments", "work_orders", "customers"]  # joined in three queries, not one per row
+    assert gets == ["appointments", "work_orders", "customers", "work_agreements"]  # joined in one query per table, not one per row
     # limits
     assert client.get(f"{_API}/appointments", headers=hdr()).status_code == 422  # from is required: no tz data to compute "today in Israel"
     for q in ({"from": "2030-01-01T00:00:00"}, {"from": z(lo), "to": "2030-01-01T00:00:00"}, {"to": z(lo + timedelta(days=93))},

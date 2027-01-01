@@ -57,6 +57,9 @@ export function agentMic(ids, name) {
 export const withMic = (button, ids, name) => el("div", { class: "with-mic" }, button, agentMic(ids, name));
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
+// how long a visit takes, in words
+export const lasts = (min) => (min === 60 ? "שעה" : min === 90 ? "שעה וחצי" : min === 120 ? "שעתיים" : min % 60 === 0 ? `${min / 60} שעות` : `${min} דקות`);
+
 // ---- Israel time ----
 export const TZ = "Asia/Jerusalem";
 const dtf = new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

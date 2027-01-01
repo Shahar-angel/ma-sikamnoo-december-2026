@@ -26,7 +26,7 @@ async function card(silent = false) {
   document.title = `${c.full_name} – מה סיכמנו`;
   const prof = await loadProfile();
   const chat = waUrl(c.phone, wrapText("רציתי לעדכן אותך.", c.full_name, prof));
-  const head = el("div", { class: "cust-head" }, el("p", { class: "mut" }, c.address),
+  const head = el("div", { class: "cust-head" }, el("p", { class: "mut" }, c.address), c.email ? el("p", { class: "mut" }, "אימייל: ", bdi(c.email)) : null,
     el("div", { class: "row" }, el("a", { class: "btn secondary", id: "call", href: `tel:${c.phone.replace(/[^0-9+]/g, "")}`, dir: "ltr" }, c.phone),
       chat ? el("a", { class: "btn secondary", id: "chat", href: chat, target: "_blank", rel: "noopener" }, "וואטסאפ", newWindow()) : null));
   const prev = el("p", { class: "text-links" }, el("a", { id: "prev-link", href: here("history") }, s.previous_count ? `עבודות קודמות (${s.previous_count})` : "עבודות קודמות"));
@@ -35,7 +35,7 @@ async function card(silent = false) {
   if (!w) {
     if (silent && JSON.stringify(s) === lastSig) return;
     lastSig = JSON.stringify(s);
-    content.replaceChildren(head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), prev, ...(mail ? [mail] : [])); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
+    content.replaceChildren(head, stateBox("empty", "אין עבודה פעילה ללקוח הזה."), el("a", { class: "btn primary block", id: "open-job", href: `/pages/open.html?${q({ customer: c.id })}` }, "עבודה חדשה"), prev, ...(mail ? [mail] : [])); // no job yet: the first step is on home ("לקוח חדש") and the job is opened from there
     return;
   }
   const full = await api(`/work-orders/${w.id}`);

@@ -781,3 +781,24 @@ body[data-page=home] .agent-bar.idle:has(#agent-problem[hidden]){display:none}
   .wk-open .name{font-size:16px}
   .wk-open .sub{font-size:14px}
 }
+
+/* away from home the agent is one slim row; its microphone is filled, a field's microphone stays outlined */
+.voice-compact:has(>.vc-row){padding:6px 10px}
+.vc-row{display:flex;align-items:center;gap:10px}
+.vc-eg{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.25;color:var(--mut)}
+.vc-row .link{min-height:44px;padding:0 4px}
+.mic-agent{background:var(--pri);color:#fff;border:3px solid var(--amber-soft)}
+.vc-row .mic-agent{inline-size:48px;block-size:48px}
+.vc-row .mic-agent svg{fill:currentColor;stroke:none}
+body:has(.vc-row) .agent-bar.idle:has(#agent-problem[hidden]){display:none}
+/* the customer's answer: two buttons of one size, clearly apart */
+.portal-ask .answer{display:flex;flex-direction:column;gap:16px;margin-top:8px}
+.portal-ask .answer .btn{min-height:56px}
+.cust-push{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 8px;font-size:15px;color:var(--mut)}
+.cust-push[hidden]{display:none}
+.cust-push p{margin:0}
+.cust-push .link{min-height:44px}
+.cust-job.waiting>.item{border:2px solid var(--wait);background:var(--sf)}
+.cust-job .what{font-weight:800}
+.wk-note{font-weight:700}
+.wk-time small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
