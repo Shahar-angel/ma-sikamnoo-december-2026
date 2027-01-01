@@ -2481,3 +2481,6 @@
 - נוסף: ` tools/agent-exam/scenarios4.py `
 - נוסף: ` tools/agent-exam/scenarios5.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 13:44] feature/launch-round
+- נוסף: ` docs/LAUNCH_ROUND.md `
