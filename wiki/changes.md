@@ -2691,3 +2691,6 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 18:11] feature/launch-docs
+- עודכן: ` CLAUDE.md `
