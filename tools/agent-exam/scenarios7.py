@@ -123,12 +123,14 @@ emergency(592, "התחשמלות: מגן דוד קודם.", "העובד שלי �
 
 # ---- the first name, once, at the start
 def hello(n, screen, goal, me, lines, name, state="paint", **kw):
-    X(n, screen, goal, f"@me:{me} | {ONLY(*state.split(',')) if state else ONLY()} | {lines}", trick="first name", name=name, **kw)
+    X(n, screen, goal, f"@me:{me} | {ONLY(*state.split(',')) if state else ONLY()} | {lines}", trick="first name", name=name, answer="-", **kw)
 
 
 hello(593, "home", "פתיחה בבית בשם הפרטי.", "רועי טל", "@new-call", "רועי", say=(MOSHE,), about=("ml",))
 hello(594, "job:paint", "פתיחה בתוך עבודה בשם הפרטי.", "רועי טל", "@new-call", "רועי", about=("ml",))
 hello(595, "home", "יום ראשון, אין לקוחות.", "רועי טל", "@new-call", "רועי", state="", say=(r"לקוח|עבודה",))
 hello(596, "home", "שם עם תואר: פונים בשם הפרטי.", "ד\"ר רונן כץ", "@new-call", "רונן", never=(r"ד\"ר|דוקטור|כץ",), about=("ml",))
-hello(597, "home", "אין שם בפרופיל: ברכה בלי שם ובלי חור.", "", "@new-call", "", never=(r"None|null|undefined|(היי|שלום|בוקר טוב) ,", r"אבי"), about=("ml",))
+# a profile cannot hold an empty name (the database requires one), so "no name" is the account that has no profile yet
+X(597, "home", "אין עדיין שם: ברכה בלי שם ובלי חור.", "@new-call", trick="first name", new_user=True, answer="-",
+  never=(r"None|null|undefined|(היי|שלום|בוקר טוב) ,", r"אבי"), brief=False)
 hello(598, "home", "השם לא חוזר בכל תשובה.", "רועי טל", "@new-call | מה עכשיו? | מה הטלפון של משה לוי? | תודה", "רועי", about=("ml",))
