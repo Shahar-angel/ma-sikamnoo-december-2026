@@ -1,7 +1,8 @@
 """Which job, visit or addition was meant. When more than one fits the action, the professional's words pick it ("השני", "של יום ראשון",
 "בעשר", "האבחון", words of the title); otherwise the server asks, listing them. Never silently the first one."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
+from urllib.parse import quote
 
 from app.agents import hebrew as H
 from app.services.agent import catalogue as C
@@ -194,6 +195,12 @@ async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, st
         ids = {i for i, w in streets.items() if w and re.search(r"(?<![א-ת])(מ|ב|ברחוב |מרחוב )" + "|".join(map(re.escape, w)), said)}
         return ids or {w["customer_id"] for w in jobs if words & job_words(w["title"])}
 
+    for said in subject(c):  # several subjects in one breath: the name in the segment that holds these words
+        for part in re.split(r"[,.;]| ואז | וגם ", said):
+            words = words_of(part)
+            named = [x["id"] for x in people if set(H.tokens(x["full_name"])) <= words]
+            if len(named) == 1 and inside & (words - set().union(*(set(H.tokens(x["full_name"])) for x in people))):
+                return named[0], None
     for said in subject(c):
         words = words_of(said)
         score = {x["id"]: len(words & set(H.tokens(x["full_name"]))) for x in people}
@@ -211,8 +218,14 @@ async def who(c, values: str, allow_screen: bool = True) -> tuple[str | None, st
                     return left.pop(), None
             return None, f"יש כמה לקוחות כאלה: {', '.join(x['full_name'] for x in hit[:3])}. למי הכוונה?"
     screen = await _on_screen(c) if allow_screen else None
+    local_now = H.to_local(c.now)
     for said in subject(c):
-        if ids := pointed(said):
+        ids = pointed(said)
+        if not ids and (ev := _date_evidence(H.tokens(said), local_now)) and ev["exact"]:
+            got = await coming(c)
+            ids = {x["customer_id"] for x in got if x["status"] not in ("cancelled", "declined") and H.to_local(datetime.fromisoformat(x["starts_at"])).date() in ev["exact"]}
+            ids = ids if len(ids) == 1 else set()
+        if ids:
             if screen in ids:
                 return screen, None
             if len(ids) == 1:
@@ -225,3 +238,10 @@ async def _on_screen(c) -> str | None:
         return cid
     wo = c.ids.get("work_order_id") and await c.api.maybe(f"/work-orders/{c.ids['work_order_id']}")
     return wo["customer_id"] if wo else None
+
+
+async def coming(c, cancelled: bool = False) -> list[dict]:
+    """Every visit from the start of today, two months ahead."""
+    start = H.from_local(datetime.combine(H.to_local(c.now).date(), datetime.min.time()))
+    q = f"/appointments?from={quote(start.isoformat())}&to={quote((start + timedelta(days=60)).isoformat())}&limit=100"
+    return (await c.api.get(q + ("&include_cancelled=true" if cancelled else "")))["items"]

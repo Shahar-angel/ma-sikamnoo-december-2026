@@ -170,6 +170,7 @@ def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int
     """None: no time in the text. A question string: there is one but it is not clear. Else (hour, minute) on a 24h clock.
     `skip`: token indexes that are a date ("ב-20 בדצמבר", "בעשרים לחודש"): the day number is never an hour."""
     am, pm = day_half(toks)
+    night = "בלילה" in toks or "לפנות" in toks and "בוקר" in toks
     for i, t in enumerate(toks):
         h = m = None
         j = i + 1
@@ -227,6 +228,8 @@ def find_time(toks: list[str], skip: frozenset | set = frozenset()) -> tuple[int
             return HOUR_QUESTION
         if clock or h >= 13 or h == 0:
             return h, m
+        if night:  # "שלוש בלילה" is 03:00, "אחת עשרה בלילה" 23:00
+            return (h + 12 if 7 <= h < 12 else h), m
         if h == 7 and not (am or pm):
             return "בשבע בבוקר או בערב?"
         if pm and h < 12 or (not am and not pm and h <= 6):

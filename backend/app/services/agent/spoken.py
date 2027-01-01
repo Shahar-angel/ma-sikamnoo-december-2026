@@ -44,6 +44,8 @@ def _weekdays(toks: list[str], skip: set) -> tuple[set[int], set[int]]:
             days.add(H.WEEKDAYS[t] if t in H.WEEKDAYS else H.LETTER_DAY[t])
         elif t[:1] in ("ב", "ל") and t[1:] in H.BARE_DAY:
             days.add(H.BARE_DAY[t[1:]])
+        elif t == "שני" and (n := toks[i + 1:i + 2]) and n[0].startswith("ה") and H._ordinal(n[0]):  # "שני העשירי"
+            days.add(0)
         elif t in H.BARE_DAY and toks[i + 1:i + 2] != ["לציון"]:  # "ראשון בעשר", not the town
             days.add(H.BARE_DAY[t])
         else:
@@ -207,6 +209,7 @@ class Said:
         self.tried = {}  # values refused on an earlier turn: a text, name, address or date the model repeats is accepted
         self.refused = {}  # values refused now
         self.asked_far = None  # a far date the item already holds
+        self.sure = False  # they were asked about a night hour and answered
         self.own = set()  # the professional's own saved details: "אני" as the accessibility contact
         self.tokens = [_tokens(t) for t in turns]
         # each turn, cut where it was corrected
@@ -257,7 +260,7 @@ class Said:
         words = [t for i, t in enumerate(toks) if i not in number_at and t[0].isalpha() and len(t) > 1 and t not in STREET_WORDS]
         if not any(variants(t) & self.words or self._word(t) for t in words):
             return None, False
-        bad = [a for a in spans if a["value"] not in self.numbers]
+        bad = [a for a in spans if a["value"] not in self.numbers and not set(toks[a["start"]:a["end"]]) <= self.words]
         for a in reversed(bad):
             v = v[:found[a["start"]].start()] + v[found[a["end"] - 1].end():]
         return " ".join(v.split()).strip(" ,-"), bool(bad)
@@ -341,13 +344,16 @@ class Said:
 
     def _hours(self, local_now: datetime) -> list[tuple]:
         """(turn, tokens, the rules' reading, said am/pm, tokens that are a date, refused), latest first. "בשמונה בערב, בעצם בתשע" stays in the evening."""
-        out = []
+        out, later = [], []  # "בערב" said on its own, after the hour was asked about, belongs to that hour
+        alone = [[w for toks in turn for w in toks if w in ("בבוקר", "בערב", "בלילה", 'אחה"צ')]
+                 if not any(isinstance(H.find_time(toks), tuple) for toks in turn) else [] for turn in self.parts]
         for n, (text, turn) in enumerate(zip(self.turns, self.parts)):
-            half, rows = [], []
+            later = [w for words in alone[n + 1:] for w in words]
+            half, rows = later[-1:], []
             for toks in turn:
                 used = H.find_date(toks, local_now)[1].union(*(u for *_, u, _ in H.explicit_dates(toks)))
                 used |= _weekdays(toks, used)[1] | _from_hour(toks)
-                own = [w for w in ("בבוקר", "בערב", 'אחה"צ') if w in toks] or (["אחרי", "הצהריים"] if H.day_half(toks)[1] else [])
+                own = [w for w in ("בבוקר", "בערב", "בלילה", 'אחה"צ') if w in toks] or (["אחרי", "הצהריים"] if H.day_half(toks)[1] else [])
                 t = H.find_time(toks if own else toks + half, used)
                 half = own or half
                 rows.append((n, toks + ([] if own else half), t, bool(half), used))
@@ -367,7 +373,7 @@ class Said:
                 return None, H.HOUR_QUESTION
             if isinstance(t, tuple):
                 # the model's reading wins when the words support it; a said morning or evening is read by the rules
-                if supported and (t[0] % 12 != mt.hour % 12 or t[1] != mt.minute or not half):
+                if supported and (t[0] % 12 != mt.hour % 12 or t[1] != mt.minute):
                     return mt, None
                 return time(*t), None
             if isinstance(t, str):
@@ -383,6 +389,8 @@ class Said:
     def remember(self):
         """The model gave no date or hour: what the latest words say is still kept ("מחר" survives a cut call until the hour is said)."""
         local_now = H.to_local(self.now)
+        if self.parts and any(w in toks for toks in self.parts[-1] for w in ("בבוקר", "בערב", "בלילה", 'אחה"צ')):
+            self.at = self._hour(None, None)[0] or self.at
         for toks in self.parts[-1] if self.parts else []:
             d, used = H.find_date(toks, local_now)
             skip = _from_hour(toks)
@@ -420,6 +428,14 @@ class Said:
             return None, f"{day_he(day)} זה בעוד כמעט שנה. אם התאריך כבר עבר, אמרו תאריך אחר; ואם התכוונתם אליו, אמרו גם את השנה."
         if at is None:
             return None, f"{day_he(day)}. {question}"
+        if at.hour < 6 and not self.sure:
+            return None, f"{day_he(day)} ב-{at:%H:%M} בלילה, בטוח?"
+        for toks in self.parts[-1] if self.parts else []:
+            ev = _date_evidence(toks, local_now)
+            if ev and ev["explicit"] and ev["weekdays"] and day.weekday() not in ev["weekdays"]:
+                other = " או ".join(f"יום {DAY_NAMES[w]}" for w in sorted(ev["weekdays"]))
+                self.day = None
+                return None, f"{day_he(day)} הוא לא {other}. לאיזה תאריך התכוונתם?"
         utc = H.from_local(datetime.combine(day, at))
         if utc is None or utc <= self.now:
             self.at = None
