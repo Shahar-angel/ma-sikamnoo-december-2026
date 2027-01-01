@@ -95,7 +95,9 @@ const row = async (stage, got, back, p = pro) => table.push([stage, got, back, a
 
 await step('inquiry: the job page says what is missing and offers the visit; nothing went to the customer', async () => {
   await go(pro, jobPage); await pro.waitForSelector('#set-visit');
-  has(await text(pro), 'חסר להמשך', 'gaps'); has(await text(pro), 'מועד לביקור', 'the visit is missing');
+  // said once: the visit is the card's own button, so no "missing" line repeats it; and no "earlier stages" on the first one
+  if ((await text(pro)).includes('חסר להמשך')) throw new Error('the gap line repeats the main button');
+  if (await pro.$('#prev-stages')) throw new Error('earlier stages on the first stage');
   await shot(pro, 'loop-inquiry');
   await row('פנייה', 'כלום (עוד לא נשלח)', '-');
 });
@@ -130,6 +132,13 @@ await step('estimate: lines, VAT and total are sent; the customer declines; the 
   has(await text(desk, '.sum-line'), '590', 'home: money that waits');
   await answers(false); await comeBack(pro); await waitText(pro, 'לא אישר');
   await comeBack(desk); await waitText(desk, 'דנה כהן', '#content');
+  // the refusal is said once at home: in "מחכה לכם", above the news, which does not repeat it, nor a message on top
+  if ((await text(desk, '#status')).includes('דחה')) throw new Error('the refusal is written again on top');
+  await desk.waitForFunction(() => { const m = document.querySelector('.mine-card'), n = document.querySelector('.card.news'); return m && !m.hidden && m.textContent.includes('דנה כהן') && (!n || n.hidden); });
+  if (!(await desk.$eval('#content', (c) => Boolean(c.querySelector('.sum-line').compareDocumentPosition(c.querySelector('.mine-card')) & 4 && c.querySelector('.mine-card').compareDocumentPosition(c.querySelector('.card.news')) & 4)))) throw new Error('order: counters, what waits, news');
+  if (!(await pro.$eval('#es-edit', (e) => Boolean(e.compareDocumentPosition(document.querySelector('#es-send')) & 4)))) throw new Error('the main button is not first');
+  // one way to write money and VAT, on both sides
+  for (const [pg, who] of [[pro, 'professional'], [cust, 'customer']]) { const t = await text(pg); if (/\d\.00(?!\d)/.test(t)) throw new Error(`${who}: .00 in ${t.match(/.{0,100}\d\.00(?!\d).{0,40}/)[0]}`); has(t, '18%', who + ' vat'); }
   await shot(pro, 'loop-estimate-declined'); await shot(desk, 'loop-home-declined');
   await row('הצעה: נדחתה', 'הודעה ודף: שורות, מע"מ, סה"כ', 'לא אושר; בתיק ובבית בלי רענון');
   await click(pro, '#es-send'); m = await sent(pro);
@@ -213,7 +222,7 @@ await step('variants: diagnosis visits off goes straight to the estimate; a seco
   await go(pro, `/pages/job.html?id=${w2.id}`); await pro.waitForSelector('#next-estimate');
   const t = await text(pro);
   if (t.includes('ביקור אבחון')) throw new Error('a diagnosis visit is offered though it is off');
-  has(t, 'שורות ומחירים', 'what is missing: the estimate');
+  if (t.includes('שורות ומחירים')) throw new Error('the estimate is the main button, not said again');
   await row('בלי אבחון, לפני הצעה', 'כלום', '-');
   const a = await call('POST', `/work-orders/${w2.id}/agreements`, { items: [{ kind: 'labor', description: 'דוד', amount: '400.00' }], add_vat: true, is_estimate: true, terms: 'דוד' });
   await go(pro, `/pages/job.html?id=${w2.id}`); await click(pro, '#next-estimate').catch(() => {}); await click(pro, '#es-send');

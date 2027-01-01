@@ -5,7 +5,7 @@ import { announce, el } from "./dom.js";
 import { det } from "./disc.js";
 import { rescheduleSheet } from "./jobactions.js";
 import { billList, hasBill } from "./billview.js";
-import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag, lasts } from "./ui.js";
+import { APPT_KIND, APPT_STATUS, bdi, fmtD, fmtDT, money, row, stateTag, lasts, rate, grp } from "./ui.js";
 import { VISIT_KIND } from "./visit.js";
 
 const KIND = { part: "חלק", labor: "עבודה", other: "אחר" };
@@ -22,8 +22,8 @@ export function approvals(bill, agreements = []) {
 
 export { det };
 
-// the database writes "סכום 1392.40 ILS" into approval events: shown as ₪1,392.40
-const shekel = (t) => t.replace(/(\d+(?:\.\d+)?) ILS\b/g, (_, n) => new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS" }).format(+n));
+// the database writes "סכום 1392.40 ILS" and "עלות ביקור 118.00" into its events: shown as ₪1,392.40 and ₪118
+const shekel = (t) => t.replace(/(\d+(?:\.\d+)?) ILS\b/g, (_, n) => `₪${grp(n)}`).replace(/(עלות ביקור )(\d+(?:\.\d+)?)/, (_, w, n) => `${w}₪${grp(n)}`);
 export function eventLine(e) {
   if (e.source_reference === "opening") return "נפתחה העבודה";
   if (e.source_reference?.startsWith("visit_note:")) return `מה היה בביקור${e.visibility === "internal" ? " (פנימי)" : ""}: ${e.description}`;
@@ -43,7 +43,7 @@ function openingPart(w, ev, agreements, appts, open) {
   if (visit) rows.push(row(APPT_KIND[visit.kind] || "פגישה", bdi(`${fmtDT(visit.starts_at)} · ${APPT_STATUS[visit.status] || visit.status}`)));
   if (a && a.status !== "approved") { // once approved, the one bill below carries these lines
     for (const i of a.items || []) rows.push(row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null ? "עוד לא ידוע" : money(i.amount)));
-    if (a.add_vat) rows.push(row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount)));
+    if (a.add_vat) rows.push(row(`מע"מ ${rate(a.vat_rate)}%`, money(a.vat_amount)));
     if (a.overrun_cap) rows.push(row("חריגה מוסכמת עד", money(a.overrun_cap)));
     rows.push(row("סך הכול", money(a.total_amount), "total"));
   }
@@ -62,7 +62,9 @@ const VSTATUS = { proposed: ["hold", "ממתין לאישור הלקוח"], conf
 export function visitBlocks(w, appts, events, { cust = null, again = null } = {}) {
   const canMove = (a) => !!(cust && again) && a.status !== "cancelled" && Date.parse(a.starts_at) > Date.now() && !["completed", "closed"].includes(w.status);
   const pick = (kind) => { // the next live visit of this kind, else the last one held
-    const live = appts.filter((a) => a.kind === kind && a.status !== "cancelled").sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at));
+    // a "no" that a newer visit answers is history (sent again at the same hour, the two tie and the old one could win)
+    const answered = (a) => a.status === "declined" && appts.some((b) => b.kind === kind && b.status !== "cancelled" && b.status !== "declined" && Date.parse(b.created_at) > Date.parse(a.created_at));
+    const live = appts.filter((a) => a.kind === kind && a.status !== "cancelled" && !answered(a)).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at));
     const noted = (a) => events.some((e) => e.source_reference === `visit_note:${a.id}`);
     return live.find((a) => Date.parse(a.starts_at) > Date.now()) || live.filter((a) => !noted(a)).at(-1) || live.at(-1) || null; // a visit held without a note comes first: its note is due
   };

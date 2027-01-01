@@ -306,11 +306,11 @@ await step('notifications allowed: sent when something waits; off; a job added l
   F.g = await A.job('גבס'); await go('/pages/start.html?as=customer'); await paste(await A.link(F.g)); await waitPath('/pages/portal.html'); await page.waitForSelector('#cpush', { visible: true });
   await shot('push-off'); await click('#cpush'); await waitText('#status', 'ההתראות פועלות'); await shot('push-on'); has(await text('#cpush'), 'לכבות', 'switch');
   await axe('push card', undefined);
-  await A.estimate(F.g); await sleep(700); eq(await pushed(), 1, 'one push');
-  await list(); await page.waitForSelector('#cpush', { visible: true }); await click('#cpush'); await waitText('#status', 'כבויות'); await A.change(F.g); await sleep(700); eq(await pushed(), 1, 'off: nothing');
+  await A.estimate(F.g); await sleep(300); eq(await pushed(), 0, 'saved is not sent'); await A.link(F.g); await sleep(700); eq(await pushed(), 1, 'one push on the send press');
+  await list(); await page.waitForSelector('#cpush', { visible: true }); await click('#cpush'); await waitText('#status', 'כבויות'); await A.change(F.g); await A.link(F.g); await sleep(700); eq(await pushed(), 1, 'off: nothing');
   await click('#cpush'); await waitText('#status', 'ההתראות פועלות');
-  F.h = await B.job('תאורה'); await paste(await B.link(F.h)); await waitText('#status', 'העבודה נוספה'); await B.change(F.h); await sleep(700); eq(await pushed(), 2, 'the new job is covered');
-  await B.call('DELETE', `/work-orders/${F.h.id}/portal-link`); await B.change(F.h); await sleep(700); eq(await pushed(), 2, 'ended: nothing');
+  F.h = await B.job('תאורה'); await paste(await B.link(F.h)); await waitText('#status', 'העבודה נוספה'); await B.change(F.h); await B.link(F.h); await sleep(700); eq(await pushed(), 2, 'the new job is covered');
+  await B.call('DELETE', `/work-orders/${F.h.id}/portal-link`); await B.change(F.h); await B.link(F.h); await sleep(700); eq(await pushed(), 2, 'ended: nothing');
   await page.browserContext().close(); page = first;
 });
 

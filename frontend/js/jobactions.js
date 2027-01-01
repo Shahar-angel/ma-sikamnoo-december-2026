@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { micFor } from "./openform.js";
-import { fmtDT, grp, money, row, stateTag } from "./ui.js";
+import { fmtDT, grp, money, row, stateTag, rate } from "./ui.js";
 import { draft } from "./steps.js";
 import { itemsEditor, amt } from "./itemsedit.js";
 import { msgAddition, msgCompletion, msgEstimate, msgReschedule, msgStarted, msgVisit } from "./messages.js";
@@ -73,7 +73,7 @@ export function noteForm({ w, appt, kindName, saved }) {
 // The screen opens PREFILLED from it: send it as it is, or change lines by voice or typing (the editor and the correction box), then send it to the customer
 // for approval over WhatsApp. A draft in progress is kept in sessionStorage, so back / reload bring the same rows.
 export const lineRows = (a) => [...(a.items || []).map((i) => row(`${KIND[i.kind] || i.kind}: ${i.description}`, i.amount === null || i.amount === undefined ? "עוד לא ידוע" : money(i.amount))),
-  ...(a.add_vat ? [row(`מע"מ ${a.vat_rate}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
+  ...(a.add_vat ? [row(`מע"מ ${rate(a.vat_rate)}%`, money(a.vat_amount))] : []), row("סך הכול", money(a.total_amount), "total")];
 
 // revised: an earlier estimate was rejected, so the one that goes out is "הצעת מחיר מעודכנת" (in the message and on the customer's page)
 export function estimatePanel({ w, cust, est, saved, revised = false }) {
@@ -108,7 +108,7 @@ export function estimatePanel({ w, cust, est, saved, revised = false }) {
     });
     edit.addEventListener("click", () => editor(fromEst(a)));
     done([el("p", { class: rejected ? "warn" : "mut" }, rejected ? `${cust.full_name} לא אישר/ה את ההצעה. אפשר לערוך אותה ולשלוח שוב.` : "ההצעה מהשיחה הראשונה. עוד לא נשלחה ללקוח."),
-      el("ul", { class: "receipt" }, ...lineRows(a)), wa.node, go, edit]);
+      el("ul", { class: "receipt" }, ...lineRows(a)), wa.node, ...(rejected ? [edit, go] : [go, edit])]);
   }
 
   // the estimate is out: wait for the customer; send again, or change it (it is withdrawn, then a new one is sent)

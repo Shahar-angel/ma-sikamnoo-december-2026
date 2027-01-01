@@ -2691,3 +2691,23 @@
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:55] feature/launch-round
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/billview.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/jobactions.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/stageview.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/tests/customer.e2e.mjs `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` frontend/tests/loop.e2e.mjs `
+- עודכן: ` frontend/tests/messages.test.mjs `
+- עודכן: ` wiki/log.md `

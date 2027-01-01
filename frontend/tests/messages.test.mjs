@@ -62,7 +62,7 @@ assert.ok(msgOpened({ title: "נזילה", visit: { kind: "diagnosis", starts_at
 for (const k of ["opened", "visit", "estimate", "addition", "permission", "reschedule"]) assert.equal(full(k).split("\n").at(-2), "לאישור או דחייה, לחיצה אחת:", k);
 for (const k of ["started", "additionApproved", "completion"]) assert.ok(!full(k).includes("לאישור או דחייה"), `${k} asks nothing`);
 // G-01: thousands are grouped, in the screens and in the messages
-assert.deepEqual(["12360.00", "1234567", "999", "-1500.5", "0.00", "1000"].map(grp), ["12,360.00", "1,234,567", "999", "-1,500.5", "0.00", "1,000"]);
+assert.deepEqual(["12360.00", "1234567", "999", "-1500.5", "0.00", "1000"].map(grp), ["12,360", "1,234,567", "999", "-1,500.5", "0", "1,000"]);
 assert.ok(msgEstimate({ items: [{ kind: "labor", description: "עבודה", amount: "10000.00" }], total_amount: "12360.00" })(prof).body.includes("₪12,360"));
 // G-33: one wording for the two visits
 assert.deepEqual(VISIT_KIND, { diagnosis: "ביקור אבחון", work: "ביקור לעבודה" });

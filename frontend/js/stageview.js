@@ -24,8 +24,13 @@ export const resetStage = () => { mounted = false; forced = false; };
 function draw() {
   const c = cur;
   if (!c) return;
-  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c), c.page === "job" ? gapLine(c) : null, previous(c)];
-  c.host.replaceChildren(...c.top, ...body.filter(Boolean), ...c.bottom);
+  const body = forced ? [stageLine(c.flow, "estimate"), backLink(), estimatePanel({ w: c.w, cust: c.cust, est: c.est, saved: leaveEstimate, revised: hasRejected(c) })] : [stageLine(c.flow), notice(c), ...waitingCards(c), ...panel(c)];
+  const parts = body.filter(Boolean);
+  if (!forced) parts.push(...[c.page === "job" ? gapLine(c, parts) : null, previous(c)].filter(Boolean));
+  c.host.replaceChildren(...c.top, ...parts, ...c.bottom);
+  // the agent's one-line hint (the slim row) fits the stage of the job on the screen
+  const eg = document.querySelector(".vc-eg");
+  if (eg) eg.textContent = `אפשר לומר: "${HINT[forced ? "estimate" : c.flow.key === "work" && c.w.status !== "in_progress" ? "ready" : c.flow.key]}"`;
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
 function leaveEstimate() {
@@ -39,6 +44,8 @@ function backLink() {
   b.addEventListener("click", () => history.back());
   return b;
 }
+
+const HINT = { inquiry: "ביקור אבחון מחר בעשר", diagnosis: "הצעה 500 שקל", estimate: "הצעה 500 שקל", ready: "מחר בעשר", work: "יש תוספת", done: "סיימתי" };
 
 // ---- the stage line ----
 export function stageLine(flow, at = flow.key) {
@@ -90,8 +97,11 @@ function notice(c) {
 }
 
 // ---- what is still missing, after the stage's own button and never in its way: at most two, each opens its place. The list is the server's (services/missing.py) ----
-function gapLine(c) {
-  const seen = new Set(), items = (c.w.missing || []).filter((i) => !seen.has(i.where) && seen.add(i.where)).slice(0, 2); // one button for one place
+function gapLine(c, shown) {
+  // what the card's own main button already does is not said again
+  const main = shown.map((n) => n.querySelector?.(".btn.primary")?.id).find(Boolean);
+  const done = new Set([{ "set-visit": "visit", "new-time": "visit", "next-estimate": "estimate", "es-send": "estimate", "es-calc": "estimate", "es-save": "estimate", "next-finish": "finish" }[main], c.flow.key === "estimate" ? "estimate" : null]);
+  const seen = new Set(), items = (c.w.missing || []).filter((i) => !done.has(i.where) && !seen.has(i.where) && seen.add(i.where)).slice(0, 2); // one button for one place
   if (!items.length) return null;
   const open = (i, b) => {
     const args = { w: c.w, cust: c.cust, opener: b, saved: c.again };
@@ -175,6 +185,8 @@ const note = (c, appt) => (appt && Date.parse(appt.starts_at) < Date.now() && !c
 // ---- earlier stages: closed, each openable ----
 function previous(c) {
   const f = c.flow, before = f.keys.slice(0, f.index);
+  // the first stage has nothing before it: only what happened, if anything did
+  if (!before.length) return c.page === "job" && c.events.length ? c.parts.timeline : null;
   const inner = [];
   for (const k of before) {
     if (k === "inquiry") inner.push(c.parts.opening);

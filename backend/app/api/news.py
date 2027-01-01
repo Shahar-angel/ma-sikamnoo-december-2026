@@ -33,7 +33,7 @@ AMOUNT_ILS = re.compile(r"(\d+(?:\.\d+)?) ILS\b")
 
 def shekel_text(text: str) -> str:
     """The database writes "סכום 1392.40 ILS" into the event text; the professional reads "סכום ₪1,392.40" (Israeli grouping, symbol, no code)."""
-    return AMOUNT_ILS.sub(lambda m: "₪" + (f"{int(m.group(1).split('.')[0]):,}" + ("." + m.group(1).split(".")[1] if "." in m.group(1) else "")), text)
+    return AMOUNT_ILS.sub(lambda m: "₪" + (f"{int(m.group(1).split('.')[0]):,}" + ("." + m.group(1).split(".")[1] if "." in m.group(1) and not m.group(1).endswith(".00") else "")), text)
 
 
 APPT_REF = re.compile(r"^appointment ([0-9a-f-]{36}) v([0-9]{1,9})$")

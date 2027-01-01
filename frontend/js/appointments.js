@@ -40,7 +40,7 @@ async function load(silent = false) {
     weekBar(days),
     strip(days, of),
     next ? nextCard(next) : null,
-    el("div", { class: "wk-days" }, ...days.map((d) => dayColumn(d, of(d.key), days, of))),
+    el("div", { class: "wk-days" }, ...days.map((d) => dayColumn(d, of(d.key), days, of, next))),
     confirmed.length ? null : el("div", { class: "form", id: "wk-empty" }, stateBox("empty", "אין ביקורים מאושרים בשבוע הזה."), el("a", { class: "btn secondary block", href: "/pages/customers.html" }, "ללקוחות, לקביעת מועד")),
     calendarRow(cal)].filter(Boolean));
 }
@@ -60,6 +60,8 @@ function select(key, days) {
   chosen = key; load.picked = true;
   for (const b of content.querySelectorAll(".wk-strip button")) b.setAttribute("aria-pressed", String(b.dataset.day === key));
   for (const c of content.querySelectorAll(".wk-day")) c.classList.toggle("is-chosen", c.dataset.day === key);
+  const n = content.querySelector(".wk-next");
+  n?.classList.toggle("dup", n.dataset.day === key);
 }
 
 function strip(days, of) {
@@ -73,7 +75,7 @@ function strip(days, of) {
   }));
 }
 
-function dayColumn(d, visits, days, of) {
+function dayColumn(d, visits, days, of, next) {
   const title = `${d.today ? "היום, " : ""}יום ${DAY_NAMES[d.letter]} ${d.d}.${d.m}`;
   const later = days.find((x) => x.key > d.key && of(x.key).length);
   let empty = null;
@@ -86,7 +88,7 @@ function dayColumn(d, visits, days, of) {
     }
   }
   return el("section", { class: `wk-day${d.key === chosen ? " is-chosen" : ""}`, "data-day": d.key, "aria-labelledby": `day-${d.key}` }, el("h2", { id: `day-${d.key}`, class: d.today ? "today" : "" }, title),
-    visits.length ? el("ol", { class: "wk-list", "aria-label": `הביקורים של ${title}` }, ...visits.map(slot)) : empty);
+    visits.length ? el("ol", { class: "wk-list", "aria-label": `הביקורים של ${title}` }, ...visits.map((a) => slot(a, next))) : empty);
 }
 
 const estimateTag = (a) => (ESTIMATE[a.estimate] ? stateTag(...ESTIMATE[a.estimate]) : null);
@@ -101,8 +103,9 @@ function slotBody(a) {
     el("span", { class: "wk-tags" }, stateTag("ok", "מועד אושר"), estimateTag(a))];
 }
 
-function slot(a) {
-  const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, ` בשעה ${fmtT(a.starts_at)}, פרטים ופעולות`));
+function slot(a, next) {
+  // on the day that is open the next visit is this row itself, so the card above is not shown (css)
+  const b = el("button", { type: "button", class: "wk-open" }, a.id === next?.id ? el("strong", { class: "wk-soon" }, "הבא בתור: ", until(a.starts_at)) : null, ...slotBody(a), el("span", { class: "sr-only" }, ` בשעה ${fmtT(a.starts_at)}, פרטים ופעולות`));
   b.addEventListener("click", () => details(a, b));
   return el("li", { "data-id": a.id, class: "wk-slot" }, el("span", { class: "wk-time" }, bdi(fmtT(a.starts_at)), el("small", {}, "עד ", bdi(fmtT(new Date(Date.parse(a.starts_at) + a.duration_minutes * 60000).toISOString())))), el("div", { class: "card wk-card st-border-ok" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
 }
@@ -110,7 +113,8 @@ function slot(a) {
 function nextCard(a) {
   const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, " פרטים ופעולות"));
   b.addEventListener("click", () => details(a, b));
-  return el("div", { class: "card wk-next", role: "group", "aria-labelledby": "wk-next-h" }, el("h2", { id: "wk-next-h" }, "הבא בתור: ", until(a.starts_at)),
+  const day = dayKey(a.starts_at), inWeek = weekDays(offset).some((d) => d.key === day);
+  return el("div", { class: `card wk-next${day === chosen ? " dup" : ""}${inWeek ? " in-week" : ""}`, "data-day": day, role: "group", "aria-labelledby": "wk-next-h" }, el("h2", { id: "wk-next-h" }, "הבא בתור: ", until(a.starts_at)),
     el("p", { class: "wk-when" }, bdi(fmtT(a.starts_at)), dayKey(a.starts_at) === dayKey(new Date().toISOString()) ? "" : ` · ${fmtD(a.starts_at)}`), el("div", { class: "with-mic" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
 }
 

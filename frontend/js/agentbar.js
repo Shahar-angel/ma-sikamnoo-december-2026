@@ -74,6 +74,7 @@ async function drawGuide() {
     el("div", { class: "row" }, el("a", { class: "btn secondary", href: g.href }, g.label), later));
   later.addEventListener("click", () => { keep("ms.later", [g.sig]); node.remove(); say("בסדר, לא אזכיר את זה"); });
   const slot = d.querySelector("[data-agent-guide]"), content = d.querySelector("#content");
+  if ((slot?.dataset.shown || "").split(" ").some((id) => id && g.href.includes(id))) { slot.replaceChildren(); slot.classList.remove("vc-wait"); return; } // its card is already on this screen
   if (slot) slot.replaceChildren(node); else if (content) content.before(node); else main.prepend(node);
 }
 

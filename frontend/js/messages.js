@@ -7,13 +7,14 @@ const VISIT = VISIT_KIND;
 const dtf = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const wd = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long" });
 export const when = (iso) => `${wd.format(new Date(iso))}, ${dtf.format(new Date(iso)).replace(/,\s*/, " ב-").replace(/\s+/g, " ")}`;
-export const grp = (v) => String(v).replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ",")); // 12360.00 -> 12,360.00 (he-IL grouping, no float)
-export const sh = (v) => `₪${grp(String(v).replace(/\.00$/, ""))}`;
+export const rate = (v) => String(v).replace(/\.00$/, ""); // 18.00 -> 18, 590.00 -> 590; agorot stay
+export const grp = (v) => rate(v).replace(/^-?\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ",")); // 12360.00 -> 12,360.00 (he-IL grouping, no float)
+export const sh = (v) => `₪${grp(v)}`;
 const unknown = (v) => v === null || v === undefined;
 const itemRow = (i) => [`${KIND[i.kind] || i.kind}: ${i.description}`, unknown(i.amount) ? "עוד לא ידוע" : sh(i.amount)];
 const lineOf = (i) => `• ${itemRow(i).join(" – ")}`;
 const itemLines = (items) => (items || []).map(lineOf);
-const pct = (rate) => (unknown(rate) ? "" : ` ${String(rate).replace(/\.00$/, "")}%`);
+const pct = (r) => (unknown(r) ? "" : ` ${rate(r)}%`);
 const vatLine = (rate, amount) => (amount && Number(amount) ? `מע"מ${pct(rate)}: ${sh(amount)}` : null);
 const cents = (v) => Math.round(Number(v) * 100); // display only: the stored figures are the database's
 const plus = (a, b) => ((cents(a) + cents(b)) / 100).toFixed(2);

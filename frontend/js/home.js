@@ -39,7 +39,7 @@ async function load() {
   const glance = el("div", {}); // who waits, who is waited for, the money: filled with the board
   // what comes first follows the state: a visit in the next three hours, then answers that arrived, then what waits for him. Decided when the page opens: nothing moves while he reads
   const soon = today.some((a) => a.status !== "cancelled" && Date.parse(a.starts_at) - Date.now() < 3 * 3600000 && Date.parse(a.starts_at) + (a.duration_minutes || 60) * 60000 > Date.now());
-  $("#content").replaceChildren(slot, glance, cal, ...(soon ? [todayCard] : []), news.node, mine, open, ...(soon ? [] : [todayCard]));
+  $("#content").replaceChildren(slot, glance, mine, ...(soon ? [todayCard] : []), cal, news.node, open, ...(soon ? [] : [todayCard]));
   let waits = 0;
   let seen = "";
   const drawBoard = (b) => {
@@ -47,6 +47,11 @@ async function load() {
     seen = JSON.stringify(b);
     const list = b.items.filter((i) => i.group === "mine");
     waits = list.length;
+    // what has its card here is not said again by the news or by the guide's line
+    const here = list.slice(0, 3).flatMap((i) => [i.id, i.ids.work_order_id]).filter(Boolean);
+    news.skip(new Set(here));
+    const line = slot.parentElement?.querySelector("[data-agent-guide]");
+    if (line) { line.dataset.shown = here.join(" "); if (here.some((id) => line.querySelector("a")?.href.includes(id))) line.replaceChildren(); }
     if (b.items.length && b.money) { glance.replaceChildren(overview(b, { counts: true })); glance.hidden = todayCard.hidden; }
     if (!waits) { mine.replaceChildren(); mine.hidden = true; return; }
     mine.replaceChildren(el("h2", { id: "mine-h" }, `מחכה לכם (${waits})`), el("ul", { class: "list", "aria-label": "מחכה לכם" }, ...list.slice(0, 3).map(customerCard)),
@@ -74,11 +79,14 @@ function newsBox(wanted) {
   let inPage = false; // the app itself shows a notification while open: only when the account said "yes", this device allows it and Web Push is not doing it
   if (wanted) notifyState().then((st) => { inPage = st.mode === "page" && st.on; }).catch(() => {});
   const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn));
-  let items = [], known = null, busy = false, away = false;
-  const sync = () => { node.hidden = away || !items.length; }; // the card shows only while there is news
+  let items = [], known = null, busy = false, away = false, skip = new Set();
+  const shown = () => items.filter((n) => n.kind === "feedback" || !skip.has(n.work_order_id));
+  const sync = () => { node.hidden = away || !shown().length; }; // the card shows only while there is news
+  const quiet = el("p", { class: "sr-only", role: "status" });
+  document.body.append(quiet);
   const tag = (n) => n.kind === "feedback" ? stateTag("ok", "משוב") : n.handled ? stateTag("ok", "טופל") : n.needs_action ? stateTag("act", "דרושה תגובה שלך") : stateTag("ok", "הלקוח ענה");
   const render = () => {
-    list.replaceChildren(...items.map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}`, "data-news": n.id },
+    list.replaceChildren(...shown().map((n) => el("li", {}, el("a", { class: "item", href: `/pages/customer.html?${q({ id: n.customer_id })}`, "data-news": n.id },
       el("span", { class: "name" }, n.customer_name), el("span", {}, n.text), el("span", { class: "sub" }, bdi(fmtDT(n.created_at)), " ", tag(n))))));
     sync();
   };
@@ -91,7 +99,11 @@ function newsBox(wanted) {
       const added = known ? fresh.filter((n) => !known.has(n.id)) : [];
       known = ids; items = fresh; render();
       if (!initial && added.length) {
-        announce(added.map((n) => `${n.customer_name}: ${n.text}`).join(". "));
+        // a "no" gets its card under "מחכה לכם": it is read out, not written a second time on the screen
+        const said = (list) => list.map((n) => `${n.customer_name}: ${n.text}`).join(". ");
+        const seen = added.filter((n) => !n.needs_action);
+        if (seen.length) announce(said(seen));
+        quiet.textContent = said(added.filter((n) => n.needs_action));
         // the system notification never carries customer-written text (it would look like it comes from the app); the page shows it. Not when Web Push does it already.
         if (inPage && Notification.permission === "granted") for (const n of added.slice(0, 3)) { try { new Notification("מה סיכמנו", { body: `${n.customer_name} ענה/תה. הפרטים באפליקציה.`, lang: "he", dir: "rtl", tag: n.id }); } catch { /* some browsers refuse outside a service worker */ } }
       }
@@ -112,7 +124,7 @@ function newsBox(wanted) {
     catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { seenBtn.removeAttribute("aria-disabled"); }
   });
   sync();
-  return { node, get count() { return items.length; }, setAway(h) { away = h; sync(); }, start() {
+  return { node, skip(ids) { skip = ids; render(); }, setAway(h) { away = h; sync(); }, start() {
     poll(true);
     setInterval(() => { if (document.visibilityState === "visible") poll(false); }, 60000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(false); });

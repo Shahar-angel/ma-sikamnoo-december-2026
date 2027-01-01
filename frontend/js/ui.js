@@ -2,7 +2,7 @@
 import { goLogin, requireSession, signOut } from "./auth.js";
 import { $, el, focusHeading, stateBox } from "./dom.js";
 import { initMenu } from "./menu.js";
-import { VISIT_KIND, grp } from "./messages.js";
+import { VISIT_KIND, grp, rate } from "./messages.js";
 import { termsGate } from "./terms.js";
 
 export function boot(name) {
@@ -43,7 +43,7 @@ export const newWindow = () => el("span", { class: "sr-only" }, " (נפתח בח
 // A status chip: a shape and words, never colour alone. kind: act (the professional must act) | ok (the customer answered) | hold (waiting for the customer)
 const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
 export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
-export { grp };
+export { grp, rate };
 export const money = (v) => bdi(`₪${grp(v)}`);
 // A quick button and, beside it, the small microphone: "talk to the agent about this one" (agentbar.js listens for agent:open; only the known ids are sent).
 const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
