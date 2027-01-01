@@ -2099,3 +2099,8 @@
 - עודכן: ` backend/tests/test_agent_real_run.py `
 - עודכן: ` frontend/js/agentbar.js `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 11:28] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/log.md `

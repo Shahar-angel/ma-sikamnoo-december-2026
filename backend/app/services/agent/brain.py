@@ -790,7 +790,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     conversation = [{"role": "user" if t["who"] == "user" else "assistant", "content": t["text"]} for t in c.turns] or [{"role": "user", "content": "(שקט)"}]
     messages = [{"role": "developer", "content": _context(c, items, shown)}, *conversation]
     tools = TOOLS if c.profile else ONBOARDING
-    text, calls, dropped, retried = "", 0, [], False
+    text, calls, dropped, retried = "", 0, [], ""
     try:
         async with asyncio.timeout(TURN_SECONDS):
             for _ in range(MAX_STEPS):
@@ -802,7 +802,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
                 if not wanted:
                     asked = " | ".join(pick.subject(c))
                     if not retried and not c.touched and "?" in text and ACTS.search(asked) and not ASKS.match(heard):
-                        retried, text = True, ""  # the model asked by itself: the server asks, after the item is handed over
+                        retried, text = text, ""  # the model asked by itself: the server asks, after the item is handed over
                         messages.append({"role": "developer", "content": PROPOSE_NOW})
                         continue
                     break
@@ -820,9 +820,10 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         raise
     except Exception as e:  # provider down, timeout, malformed answer: the type only
         log.warning("agent model failed: %s", type(e).__name__)
-        if not c.touched:
+        if not c.touched and not retried:
             out["fallback"] = True
             return finish(FALLBACK)
+    text = text or retried  # it had nothing more to hand over: its own question stands
     out["navigate"] = c.navigate
     if c.touched:
         touched = list(c.touched.values())

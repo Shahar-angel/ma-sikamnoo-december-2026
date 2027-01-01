@@ -717,6 +717,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         if out["after"]:
             note("sensitive", f"a message to the customer was opened by voice: {out['after']}")
         say = out["say"]
+        cards_seen.extend(out["cards"])  # a moment the server computed on this card is not invented
         check_say(say, True)
         if out["done"]:
             shown, talk.cards = None, []
