@@ -23,7 +23,7 @@ export function customerCard(i) {
   const wa = waUrl(i.phone, `שלום ${i.full_name}, `);
   const open = i.ids.work_order_id ? `/pages/job.html?${q({ id: i.ids.work_order_id })}` : `/pages/customer.html?${q({ id: i.id })}`;
   return el("li", { "data-id": i.id }, el("div", { class: `card bcard st-border-${i.tone}` },
-    el("a", { class: "bc-open", href: open }, el("span", { class: "name" }, i.full_name), i.title ? el("span", { class: "sub" }, i.title) : null, stateTag(i.tone, i.line)),
+    el("a", { class: "bc-open", href: open }, el("span", { class: "name" }, i.full_name), i.title ? el("span", { class: "sub" }, i.title) : null, stateTag(i.tone, i.fact?.line || i.line)), // what was forgotten, when there is something, instead of the plain state
     el("div", { class: "bc-actions" }, step(i, `next-${i.id}`),
       wa ? el("a", { class: "btn secondary bc-wa", href: wa, target: "_blank", rel: "noopener", "aria-label": `וואטסאפ אל ${i.full_name}` }, "וואטסאפ", newWindow()) : null,
       agentMic(i.ids, i.full_name)),

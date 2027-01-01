@@ -73,3 +73,21 @@ def test_each_slot_says_where_the_estimate_stands(client):
     assert state() == "after_diagnosis"  # a draft was not sent
     post(client, f"/agreements/{ag['id']}/submit", {"version": ag["version"]}, A)
     assert state() == "pending"
+
+
+def fact(**kw):
+    return (st(**kw)["fact"] or {}).get("key")
+
+
+def test_what_was_forgotten_is_one_fact_and_only_when_true():
+    old = "2026-12-10T08:00:00+00:00"
+    assert fact(ags=[ag("pending")]) == "no_answer" and st(ags=[ag("pending", old)])["fact"]["line"] == "ההצעה מחכה לתשובה כבר 10 ימים"
+    assert fact(ags=[ag("pending", "2026-12-19T08:00:00+00:00")]) is None  # one day is not forgotten yet
+    assert fact(appts=[ap("confirmed", "diagnosis", -1)]) == "no_estimate"
+    assert fact(ags=[ag("approved")]) == "no_work_time"
+    assert fact(ags=[ag("approved")], appts=[ap()]) is None  # a time is set
+    done = ap("confirmed", "work", -3)
+    assert fact(ags=[ag("approved", old)], appts=[done]) == "visit_passed"  # nothing recorded after it
+    later = [{"created_at": "2026-12-18T09:00:00+00:00"}]
+    assert st(ags=[ag("approved", old)], appts=[done])["fact"]["days"] == 3
+    assert nextstep.customer_status("c", JOB, [done], [ag("approved", old)], [], [], True, NOW, later)["fact"] is None  # a note was written

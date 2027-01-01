@@ -2484,3 +2484,9 @@
 
 ## [2027-01-01 13:44] feature/launch-round
 - נוסף: ` docs/LAUNCH_ROUND.md `
+
+## [2027-01-01 13:44] feature/launch-round
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/services/nextstep.py `
+- עודכן: ` backend/tests/test_board.py `
+- עודכן: ` frontend/js/board.js `

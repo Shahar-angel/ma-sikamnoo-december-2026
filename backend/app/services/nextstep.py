@@ -32,14 +32,54 @@ def _when(at: datetime, now: datetime) -> str:
     return f"{day} ב-{d:%H:%M}"
 
 
+def _days(then: datetime, now: datetime) -> int:
+    return (now.astimezone(IL).date() - then.astimezone(IL).date()).days
+
+
+# what was forgotten, most important first; the card shows the line and the agent says it
+FACTS = ("no_work_time", "no_estimate", "visit_passed", "no_answer")
+
+
+def _fact(key: str, line: str, since: datetime, now: datetime) -> dict:
+    return {"key": key, "line": line, "rank": FACTS.index(key), "days": max(_days(since, now), 0)}
+
+
+def _forgotten(job: dict, appts: list[dict], ag: dict | None, waiting: list[tuple], events: list[dict], now: datetime) -> dict | None:
+    live = [a for a in appts if a["status"] not in ("cancelled", "declined")]
+    ended = [a for a in live if a["status"] == "confirmed" and _at(a["starts_at"]) + timedelta(minutes=a.get("duration_minutes") or 0) <= now]
+    last = ended[-1] if ended else None
+    ahead = any(a["status"] in ("confirmed", "proposed") and _at(a["starts_at"]) > now for a in live)
+    if job["status"] != "in_progress" and not ahead:
+        if ag and ag["status"] == "approved" and not any(a["kind"] == "work" for a in live):
+            since = _changed(ag)
+            n = _days(since, now)
+            return _fact("no_work_time", f"ההצעה אושרה{f' {_ago(since, now)}' if n >= 2 else ''}, עדיין אין מועד לעבודה", since, now)
+        if last and (not ag or ag["status"] == "draft"):
+            return _fact("no_estimate", "הביקור הסתיים, עדיין לא נשלחה הצעת מחיר", _at(last["starts_at"]), now)
+    if last and not ahead:
+        at = _at(last["starts_at"])
+        later = [*events, *appts, *([ag] if ag else []), *(r for r, _ in waiting)]
+        if not any(_changed(r) > at for r in later if r is not last):
+            return _fact("visit_passed", f"הביקור היה {_ago(at, now)}, ולא נרשם כלום אחריו", at, now)
+    if waiting or any(a["status"] == "proposed" and _at(a["starts_at"]) > now for a in live):
+        r, what = waiting[0] if waiting else (next(a for a in live if a["status"] == "proposed" and _at(a["starts_at"]) > now), "המועד")
+        sent = _changed(r)
+        n = _days(sent, now)
+        if n >= 2:
+            since = "יומיים" if n == 2 else f"{n} ימים"
+            return _fact("no_answer", f"{what} מחכה לתשובה כבר {since}", sent, now)
+    return None
+
+
 def customer_status(customer_id: str, job: dict | None, appts: list[dict], agreements: list[dict],
-                    changes: list[dict], permissions: list[dict], diag: bool, now: datetime) -> dict:
+                    changes: list[dict], permissions: list[dict], diag: bool, now: datetime, events: list[dict] = ()) -> dict:
     """`job` is the customer's newest job that is not closed (None: there is none). The other lists are that job's rows.
     `rank` then `at` order the cards, most urgent first inside a group."""
     ids = {"customer_id": customer_id, **({"work_order_id": job["id"]} if job else {})}
+    fact = None
 
     def out(group, tone, line, action, rank, at, **more):
-        return {"group": group, "tone": tone, "line": line, "action": {"key": action, "label": ACTIONS[action]},
+        return {"group": group, "tone": tone, "line": line, "fact": fact, "action": {"key": action, "label": ACTIONS[action]},
                 "ids": {**ids, **more}, "rank": rank, "at": at.isoformat()}
 
     if job is None:
@@ -55,6 +95,7 @@ def customer_status(customer_id: str, job: dict | None, appts: list[dict], agree
     pending = [(c, "התוספת") for c in changes if c["status"] == "pending"] + [
         (p, "בקשת האישור") for p in permissions if p["status"] == "pending" and not (p.get("valid_until") and _at(p["valid_until"]) <= now)]
     working = job["status"] == "in_progress"
+    fact = _forgotten(job, appts, ag, ([(ag, "ההצעה")] if ag and ag["status"] == "pending" else []) + pending, list(events), now)
 
     # 1. the customer said no and nothing newer answers it
     declined = [a for a in appts if a["status"] == "declined" and not any(_changed(b) > _changed(a) for b in live)]

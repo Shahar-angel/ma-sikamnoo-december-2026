@@ -84,13 +84,18 @@ async def customers_board(sb: Supabase = Depends(db)):
         if active:
             for r in await sb.select(table, {"work_order_id": any_ids({UUID(i) for i in active}), "order": "created_at.asc,id.asc", "limit": "1000"}):
                 rows[table].setdefault(r["work_order_id"], []).append(r)
+    events = {}
+    if active:  # "nothing was recorded after the visit" needs the job's log, newest first
+        for r in await sb.select("work_events", {"work_order_id": any_ids({UUID(i) for i in active}), "order": "created_at.desc,id.desc", "limit": "1000"}):
+            events.setdefault(r["work_order_id"], []).append(r)
     profile = await sb.select("profiles", {})
     diag = not profile or profile[0].get("diagnosis_enabled") is not False
     now, items = datetime.now(timezone.utc), []
     for c in people:
         job = newest.get(c["id"])
         of = lambda table: rows[table].get(job["id"], []) if job else []
-        st = nextstep.customer_status(c["id"], job, of("appointments"), of("work_agreements"), of("change_requests"), of("permissions"), diag, now)
+        st = nextstep.customer_status(c["id"], job, of("appointments"), of("work_agreements"), of("change_requests"), of("permissions"), diag, now,
+                                      events.get(job["id"], []) if job else [])
         items.append({"id": c["id"], "full_name": c["full_name"], "phone": c["phone"], "address": c["address"], "title": job["title"] if job else None, **st})
 
     def order(i):  # finished jobs newest first; everything else: rank, then the oldest wait or the nearest visit
