@@ -3136,3 +3136,21 @@
 - עודכן: ` backend/tests/helpers.py `
 - עודכן: ` backend/tests/money_flow.py `
 - ועוד 148
+
+## [2027-01-02 01:02] feature/main-plus
+- עודכן: ` README.md `
+- עודכן: ` docs/ACCESSIBILITY.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/CUSTOMER_APP.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/MAIN_PLUS.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/intro.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` video/prepare.mjs `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
