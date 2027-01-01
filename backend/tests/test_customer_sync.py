@@ -103,7 +103,7 @@ def test_an_opened_invite_is_not_repeated_and_a_failure_never_fails_the_sending(
 def test_no_usable_phone_no_invite_and_no_button(client, fake):
     w = job(client, phone="123456", sent=False)
     assert send(client, w)["invite_url"] is None
-    assert status(client, w) == {"connected_since": None, "can_invite": False}
+    assert (status(client, w)["connected_since"], status(client, w)["can_invite"]) == (None, False)
 
 
 OLD_ROUTES = [("get", "/portal", None), ("post", "/portal/answer", {"decision": "approved", "hash": "0" * 64}),
@@ -221,11 +221,8 @@ def test_members_are_capped_at_five_and_six_phones_never_fight(make_client, fake
     for _ in range(3):  # each asks only for what it lacks: nothing is issued again and nothing ends
         assert all(sync(client, m, [w["id"]])["jobs"] == [] for m in members)
         assert all(card(client, t).status_code == 200 for t in tokens + saved)
-    sixth = join(client, invite)
-    assert sync(client, sixth)["jobs"]
-    err(call(client, "post", "/portal/sync", {"jobs": []}, members[0]["token"]), 404, "not_found")  # the oldest ends, with its token
-    err(card(client, tokens[0]), 404, "not_found")
-    assert all(card(client, t).status_code == 200 for t in tokens[1:] + saved)
+    err(client.post(f"{API}/portal/join", headers=ptok(invite)), 404, "not_found")  # full: refused, nobody is pushed out
+    assert all(card(client, t).status_code == 200 for t in tokens + saved)
 
 
 def test_invites_expire_and_members_live_90_days_from_use(client, fake):
@@ -313,3 +310,104 @@ def test_a_joined_phone_hears_of_a_new_job_once(client, fake, monkeypatch):
     sent.clear()
     send(client, new)
     assert [p["url"] for _, p in sent] == [f"/pages/portal.html?app={at['id']}"]
+
+
+# ---- the security review of 2.1.2027 ----
+
+def expiry(t):
+    return datetime.fromisoformat(t["expires_at"])
+
+
+def test_a_used_invite_lives_one_more_day_and_is_never_lengthened(client, fake):
+    w = job(client, sent=False)
+    invite = invite_of(send(client, w))
+    join(client, invite)
+    now = datetime.now(timezone.utc)
+    assert expiry(rows(fake, "invite")[0]) <= now + timedelta(hours=24, minutes=1)
+    join(client, invite)  # the iPhone's installed app
+    rows(fake, "invite")[0]["expires_at"] = (now + timedelta(hours=1)).isoformat()
+    join(client, invite)
+    assert expiry(rows(fake, "invite")[0]) <= now + timedelta(hours=1)
+
+
+def test_the_card_says_how_many_phones_joined_and_whether_an_invite_is_open(client, fake):
+    w = job(client, sent=False)
+    invite = invite_of(send(client, w))
+    assert (status(client, w)["phones"], status(client, w)["invite_open"]) == (0, True)
+    join(client, invite), join(client, invite)
+    s = status(client, w)
+    assert s["phones"] == 2 and s["last_joined"] >= s["connected_since"]
+    client.delete(f"{API}/customers/{w['customer_id']}/app", headers=hdr(A))
+    assert status(client, w)["invite_open"] is False
+
+
+def test_stopping_the_links_of_a_job_ends_the_invite_and_no_new_one_goes_by_itself(client, fake):
+    w = job(client, sent=False)
+    invite = invite_of(send(client, w))
+    client.delete(f"{API}/work-orders/{w['id']}/portal-link", headers=hdr(A))
+    assert client.post(f"{API}/portal/join", headers=ptok(invite)).status_code == 404
+    assert not send(client, w).get("invite_url")
+    again = post(client, f"/customers/{w['customer_id']}/app/invite", {})
+    assert again.status_code == 201, again.text  # the explicit resend still does
+
+
+def test_a_full_card_refuses_a_new_phone_and_keeps_the_joined_ones(client, fake):
+    w = job(client, sent=False)
+    invite = invite_of(send(client, w))
+    first = join(client, invite)
+    for _ in range(portal.MAX_MEMBERS - 1):
+        join(client, invite)
+    r = client.post(f"{API}/portal/join", headers=ptok(invite))
+    err(r, 404, "not_found")
+    assert call(client, "post", "/portal/sync", {"jobs": []}, first["token"]).status_code == 200
+    assert len(rows(fake, "member", live=True)) == portal.MAX_MEMBERS
+
+
+def test_a_phone_that_asks_again_and_again_is_slowed(client, fake):
+    w, m = joined(client)
+    codes = [call(client, "post", "/portal/sync", {"jobs": []}, m["token"]).status_code for _ in range(12)]
+    assert codes[:10] == [200] * 10 and codes[-1] == 429
+    assert call(client, "post", "/portal/sync", {"jobs": [w["id"]]}, m["token"]).status_code == 200  # nothing to issue: not counted
+
+
+@pytest.mark.parametrize("phone", ["050-0000000", "052-1111111"])
+def test_a_filler_number_never_joins_two_cards(client, fake, phone):
+    w, m = joined(client, phone=phone)
+    other = job(client, phone=phone, title="אדם אחר")
+    assert jobs_of(client, m) == {w["id"]}, other["id"]
+
+
+def test_the_professionals_own_number_never_joins_two_cards_and_one_card_works_in_full(client, fake):
+    assert client.put(f"{API}/profile", json={"full_name": "שחר", "phone": PHONE}, headers=hdr(A)).status_code == 200
+    w, m = joined(client)
+    mine = job(client, customer=w["customer_id"], title="עוד עבודה")
+    other = job(client, title="כרטיס אחר")
+    assert jobs_of(client, m) == {w["id"], mine["id"]}, other["id"]
+
+
+def test_no_push_to_a_member_for_a_job_that_has_no_live_link(client, fake):
+    sent = []
+
+    class F:
+        enabled, public_key = True, "k"
+
+        async def send(self, s, p):
+            sent.append(p)
+            return 201
+
+    w, m = joined(client)
+    client.app.state.push = F()
+    assert client.post(f"{API}/portal/push", json=SUB, headers=ptok(m["token"])).status_code == 201
+    unsent = job(client, customer=w["customer_id"], sent=False)
+    from tests.test_appointments import mk_ap
+    a = mk_ap(client, unsent)
+    assert post(client, f"/appointments/{a['id']}/cancel", {"version": a["version"]}).status_code == 200
+    assert sent == []
+
+
+def test_the_same_number_written_another_way_ends_nothing(client, fake):
+    w, m = joined(client)
+    r = client.patch(f"{API}/customers/{w['customer_id']}", json={"phone": "+972501234567", "full_name": "דנה לוי"}, headers=hdr(A))
+    assert r.status_code == 200 and r.json()["full_name"] == "דנה לוי"
+    assert status(client, w)["connected_since"] and rows(fake, "link", live=True)
+    assert client.patch(f"{API}/customers/{w['customer_id']}", json={"phone": "050-1234567"}, headers=hdr(A)).status_code == 200

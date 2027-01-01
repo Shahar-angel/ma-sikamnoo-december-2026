@@ -119,6 +119,7 @@ async function load() {
     const d = await api("/profile/defaults").catch(() => null);
     if (d?.email && !aMail.value) aMail.value = aMail.dataset.start = d.email;
   }
+  follow(); // a saved profile without a contact: the owner's own details are offered, as on the first entry
   box.replaceChildren();
   form.hidden = false;
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");

@@ -61,14 +61,20 @@ async function card(silent = false) {
 function appPart(c, app, prof) {
   if (!app) return null;
   const node = el("div", { class: "card cust-app noprint", role: "group", "aria-labelledby": "app-h" }, el("h2", { id: "app-h" }, "האפליקציה של הלקוח"));
+  const offLink = (label) => {
+    const off = el("button", { type: "button", class: "link", id: "app-off" }, label);
+    off.addEventListener("click", () => disconnectSheet(c, off, !app.connected_since));
+    return off;
+  };
   if (app.connected_since) {
-    const off = el("button", { type: "button", class: "link", id: "app-off" }, "ניתוק מהאפליקציה");
-    off.addEventListener("click", () => disconnectSheet(c, off));
-    node.append(el("p", { id: "app-state" }, "מחובר/ת מאז ", bdi(fmtD(app.connected_since))), off);
+    node.append(el("p", { id: "app-state" }, "מחובר/ת מאז ", bdi(fmtD(app.connected_since)), app.phones > 1 ? ` · ${app.phones} טלפונים` : " · טלפון אחד"),
+      ...(app.phones > 1 ? [el("p", { class: "mut", id: "app-many" }, "הטלפון האחרון הצטרף ב-", bdi(fmtD(app.last_joined)), '. "ניתוק" סוגר את כולם.')] : []),
+      offLink("ניתוק מהאפליקציה"));
     return node;
   }
   node.append(el("p", { id: "app-state" }, "עוד לא הצטרף/ה"));
-  if (!app.can_invite) return node;
+  const cancel = app.invite_open ? offLink("ביטול ההזמנה") : null;
+  if (!app.can_invite) { if (cancel) node.append(cancel); return node; }
   const go = el("button", { type: "button", class: "btn secondary block", id: "app-invite" }, "שליחת הזמנה בוואטסאפ");
   let busy = false;
   go.addEventListener("click", async () => {
@@ -78,18 +84,19 @@ function appPart(c, app, prof) {
     catch (e) { if (e.status !== 401) announce(e.message, { error: true }); }
     finally { busy = false; go.removeAttribute("aria-disabled"); }
   });
-  node.append(go);
+  node.append(go, ...(cancel ? [cancel] : []));
   return node;
 }
 
-function disconnectSheet(c, opener) {
-  const yes = el("button", { type: "button", class: "btn", id: "app-off-yes" }, "כן, לנתק"), no = el("button", { type: "button", class: "btn" }, "לא, להשאיר");
-  const dlg = openSheet("לנתק מהאפליקציה?", el("div", { class: "form" }, el("p", {}, `האפליקציה של ${c.full_name} תפסיק להתעדכן, והעבודות יוסרו ממנה. הקישורים בהודעות ממשיכים לעבוד.`),
+function disconnectSheet(c, opener, inviteOnly) {
+  const yes = el("button", { type: "button", class: "btn", id: "app-off-yes" }, inviteOnly ? "כן, לבטל" : "כן, לנתק"), no = el("button", { type: "button", class: "btn" }, "לא, להשאיר");
+  const what = inviteOnly ? `אי אפשר יהיה להצטרף מההזמנה ש${c.full_name} קיבל/ה. הקישורים בהודעות ממשיכים לעבוד.` : `האפליקציה של ${c.full_name} תפסיק להתעדכן, והעבודות יוסרו ממנה. הקישורים בהודעות ממשיכים לעבוד.`;
+  const dlg = openSheet(inviteOnly ? "לבטל את ההזמנה?" : "לנתק מהאפליקציה?", el("div", { class: "form" }, el("p", {}, what),
     el("div", { class: "choice" }, yes, no)), opener);
   no.addEventListener("click", () => dlg.close());
   yes.addEventListener("click", async () => {
     yes.setAttribute("aria-disabled", "true");
-    try { await api(`/customers/${id}/app`, { method: "DELETE" }); dlg.close(); await guard(content, card); announce("✓ הלקוח נותק מהאפליקציה"); }
+    try { await api(`/customers/${id}/app`, { method: "DELETE" }); dlg.close(); await guard(content, card); announce(inviteOnly ? "✓ ההזמנה בוטלה" : "✓ הלקוח נותק מהאפליקציה"); }
     catch (e) { yes.removeAttribute("aria-disabled"); if (e.status !== 401) announce(e.message, { error: true }); }
   });
   no.focus();

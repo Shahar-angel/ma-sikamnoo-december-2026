@@ -429,8 +429,8 @@
   const business = () => db.profile.business_name || db.profile.full_name;
   R("GET", `/customers/${ID}/app`, (m) => {
     const c = cust(m[1]); if (!c) return NOT_FOUND;
-    const since = custTokens(c.id, "member").map(([, t]) => t.since).sort()[0];
-    return ok({ connected_since: since || null, can_invite: wa(c.phone) });
+    const phones = custTokens(c.id, "member").map(([, t]) => t.since).sort(), since = phones[0];
+    return ok({ connected_since: since || null, last_joined: phones.at(-1) || null, phones: phones.length, invite_open: custTokens(c.id, "invite").length > 0, can_invite: wa(c.phone) });
   });
   R("POST", `/customers/${ID}/app/invite`, (m) => (cust(m[1]) ? ok({ invite_url: invite(m[1]) }, 201) : NOT_FOUND));
   R("DELETE", `/customers/${ID}/app`, (m) => {

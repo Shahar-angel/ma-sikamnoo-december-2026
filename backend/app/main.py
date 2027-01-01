@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     app.state.stt_slots = asyncio.Semaphore(stt.CONCURRENT)
     app.state.portal_limiter = RateLimiter(settings.portal_ip_rate_limit_per_minute or settings.portal_rate_limit_per_minute)  # per IP
     app.state.token_limiter = RateLimiter(settings.portal_rate_limit_per_minute)  # per token hash
+    app.state.sync_limiter = RateLimiter(10)  # per member: the sync calls that issue tokens
     install_error_handlers(app)
     app.add_middleware(Guard)  # inside CORS, so its 500s carry CORS headers
     app.add_middleware(

@@ -709,7 +709,7 @@ dialog.sheet{scroll-padding-top:96px}
 /* the customers screen */
 .find{gap:6px}
 .find .row{display:flex;flex-wrap:wrap;gap:8px}
-.find input{flex:1;min-width:0;min-height:56px;font-size:19px}
+.find input{flex:1;min-width:0;min-height:56px;font-size:19px;border:1.5px solid var(--ctl-b);border-radius:var(--r-c);background:var(--sf);padding:var(--s2) var(--s3)}
 .find .mic-btn{flex:none}
 .found{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .hit{padding:12px;gap:8px}
@@ -737,7 +737,7 @@ dialog.sheet{scroll-padding-top:96px}
 .wk-strip button.today{border:2px solid var(--pri)}
 .wk-strip button[aria-pressed=true]{background:var(--pri);border-color:var(--pri);color:#fff}
 .wk-strip button[aria-pressed=true] .c{color:#fff}
-.cal{--h:4rem;display:flex;gap:4px;align-items:flex-start;background:var(--sf);border-radius:var(--r);box-shadow:var(--sh-1);padding:8px 6px;overflow:hidden}
+.cal{--h:5rem;display:flex;gap:4px;align-items:flex-start;background:var(--sf);border-radius:var(--r);box-shadow:var(--sh-1);padding:8px 6px;overflow:hidden}
 .cal-hours{flex:none;width:3.1rem;list-style:none;margin:0;padding:0}
 .cal-head{min-height:2.75rem;font-size:15px;margin:0;text-align:center;font-weight:900;text-decoration:none!important;display:flex;align-items:center;justify-content:center}
 .cal-gap{height:2.75rem}

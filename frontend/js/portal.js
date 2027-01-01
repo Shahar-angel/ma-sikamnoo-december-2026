@@ -75,6 +75,7 @@ function keepLine() {
 
 let drawn = false; // after an answer the page is drawn again: the focused button is gone, so focus goes to the heading
 let shown = ""; // what is on the screen, so a page that is open is drawn again only when something changed
+let asked = null; // the hash of the request on the screen whose buttons wait for a press
 
 // silent: the page keeping itself current (ui.js liveRefresh)
 async function load(message, silent = false) {
@@ -85,10 +86,12 @@ async function load(message, silent = false) {
   }
   const sig = JSON.stringify({ ...v, expires_at: 0 }); // the end of a saved job moves by itself
   if (silent && sig === shown) return;
+  if (silent && asked && v.request && v.request.hash !== asked) { hold(); return; } // never another sum or date under a finger that is on the way
   const draw = () => {
   const prof = v.professional || {}, biz = prof.business_name || prof.full_name || "בעל המקצוע";
   const visits = v.appointments.filter((a) => a.status !== "cancelled");
   const req = v.request;
+  asked = req && !req.expired ? req.hash : null;
   const asks = (type) => !!req && req.parts.some((p) => p.type === type);
   const settled = visits.filter((a) => (a.status === "change_requested" || a.status === "declined") && Date.parse(a.starts_at) > Date.now() && !asks("appointment")).map((a) => visit(a, v)); // answered, still ahead
   const next = visits.filter((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()).sort((x, y) => Date.parse(x.starts_at) - Date.parse(y.starts_at))[0];
@@ -133,6 +136,17 @@ async function load(message, silent = false) {
   drawn = true;
   shown = sig;
   if (message) announce(message);
+}
+
+// what waits was changed while the page was open: the old content stays, unanswerable, until the person asks to see the new one
+function hold() {
+  const card = content.querySelector(".portal-ask");
+  if (!card || card.querySelector("#ask-changed")) return;
+  for (const b of card.querySelectorAll("#ans-ok, #ans-no")) b.setAttribute("aria-disabled", "true");
+  const show = el("button", { type: "button", class: "btn primary block", id: "ask-show" }, "הצגת העדכון");
+  show.addEventListener("click", () => guard(content, async () => { await load(); focusHeading(); }));
+  card.querySelector(".answer").before(el("p", { class: "note", id: "ask-changed" }, "מה שמחכה לאישור שלכם עודכן."), show);
+  announce("מה שמחכה לאישור שלכם עודכן. לחצו על הצגת העדכון.");
 }
 
 const btn = (id, cls, text) => el("button", { type: "button", class: `btn ${cls} block`, id }, text); // approve filled, decline outlined, the same size (UX.md)
@@ -185,7 +199,7 @@ function request(v) {
   ok.dataset.v = no.dataset.v = req.hash; // a changed request never keeps the focus on its buttons
   let busy = false;
   const run = async (decision) => {
-    if (busy) return;
+    if (busy || ok.getAttribute("aria-disabled") === "true") return;
     busy = true; clearAnnounce();
     for (const b of [ok, no]) b.setAttribute("aria-disabled", "true");
     try { await call("/portal/answer", "POST", { decision, hash: req.hash }); await load("✓ התשובה נשלחה. תודה!"); }

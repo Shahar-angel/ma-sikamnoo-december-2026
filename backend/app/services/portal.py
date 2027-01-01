@@ -28,9 +28,10 @@ APP_DAYS = 30  # a job saved on the customer's phone: this long from the last us
 MAX_APP_TOKENS = 5  # per job, counted apart from the links and from the tokens the members got
 # the full sync (docs/CUSTOMER_SYNC.md): an invite in the first message, a member per joined phone, one app token per member and job
 MEMBER_DAYS = 90  # from the last use
-MAX_MEMBERS = 5  # per customer card, the oldest ends
+MAX_MEMBERS = 5  # per customer card, a further join is refused
 MAX_INVITES = 5  # per customer card
 INVITE_AGAIN = timedelta(minutes=10)  # the professional pressed send again before anyone opened the first invite
+INVITE_AFTER_JOIN = timedelta(hours=24)  # a used invite stays this long: an iPhone opens it again, a message forwarded later opens nothing
 SYNC_MAX = 100
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
@@ -89,7 +90,13 @@ async def cap_links(factory, owner_id: UUID, wo_id: UUID) -> None:
 
 
 async def revoke_links(factory, owner_id: UUID, wo_id: UUID) -> int:
-    n = len(await _revoke(factory.service(), owner_id, wo_id))
+    sv = factory.service()
+    n = len(await _revoke(sv, owner_id, wo_id))
+    wo = await sv.select("work_orders", {"id": eq(wo_id), "owner_id": eq(owner_id)})
+    if wo:  # an invitation in an earlier message would open what is sent next
+        _, group = await phone_group(sv, owner_id, UUID(wo[0]["customer_id"]))
+        await sv.update("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.invite", "revoked_at": IS_NULL},
+                        {"revoked_at": datetime.now(timezone.utc).isoformat()})
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_revoked", {"count": n})
     return n
 
@@ -644,13 +651,18 @@ def wa_phone_ok(phone: str | None) -> bool:
 
 
 async def phone_group(sv: Supabase, owner_id: UUID, customer_id: UUID) -> tuple[dict, set[UUID]]:
-    """(the card, the ids of this owner's cards with the same phone). A number that cannot be normalised matches only its own card.
+    """(the card, the ids of this owner's cards with the same phone). A number that cannot be normalised matches only its own card,
+    and so do a filler number (050-0000000) and the professional's own: they stand for "no number", not for one person.
     shortcut: reads the owner's customers each time; a stored normalised column when a professional has thousands."""
     rows = await sv.select_all("customers", {"owner_id": eq(owner_id), "order": "created_at.asc,id.asc"})
     me = next((c for c in rows if c["id"] == str(customer_id)), None)
     if me is None:
         raise NOT_FOUND
     n = normalize_phone(me["phone"])
+    if n and len(set(n[-7:])) == 1:
+        n = None
+    if n and n == normalize_phone((await sv.select("profiles", {"id": eq(owner_id)}) or [{}])[0].get("phone")):
+        n = None
     return me, {customer_id, *(UUID(c["id"]) for c in rows if n and normalize_phone(c["phone"]) == n)}
 
 
@@ -715,7 +727,7 @@ async def first_invite(factory, settings, owner_id: UUID, wo_id: UUID) -> str | 
         made = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "order": "created_at.desc,id.desc", "limit": "50"})
         if made:  # again only while nothing of it was opened and it is minutes old: the professional pressed send twice
             newest = made[0]
-            if newest["kind"] != "invite" or newest.get("last_used_at") or datetime.now(timezone.utc) - datetime.fromisoformat(newest["created_at"]) >= INVITE_AGAIN:
+            if newest["kind"] != "invite" or newest["revoked_at"] or newest.get("last_used_at") or datetime.now(timezone.utc) - datetime.fromisoformat(newest["created_at"]) >= INVITE_AGAIN:
                 return None
         return await create_invite(factory, settings, owner_id, cid)
     except AppError:
@@ -729,8 +741,10 @@ async def app_status(factory, owner_id: UUID, customer_id: UUID) -> dict:
     live = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.member", "revoked_at": IS_NULL,
                                              "order": "created_at.asc,id.asc"})
     now = datetime.now(timezone.utc)
-    since = next((t["created_at"] for t in live if datetime.fromisoformat(t["expires_at"]) > now), None)
-    return {"connected_since": since, "can_invite": wa_phone_ok(me["phone"])}
+    phones = [t["created_at"] for t in live if datetime.fromisoformat(t["expires_at"]) > now]  # oldest first
+    invites = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.invite", "revoked_at": IS_NULL})
+    return {"connected_since": phones[0] if phones else None, "last_joined": phones[-1] if phones else None, "phones": len(phones),
+            "invite_open": any(datetime.fromisoformat(t["expires_at"]) > now for t in invites), "can_invite": wa_phone_ok(me["phone"])}
 
 
 async def app_disconnect(factory, owner_id: UUID, customer_id: UUID) -> dict:
@@ -764,7 +778,15 @@ async def join(request) -> dict:
     if not again or again[0]["revoked_at"] is not None:
         await _end(sv, row["id"])
         raise NOT_FOUND
-    await _cap_customer(sv, owner, cid, "member", MAX_MEMBERS)
+    now = datetime.now(timezone.utc)
+    seats = await sv.select("portal_tokens", {"owner_id": eq(owner), "customer_id": eq(cid), "kind": "eq.member", "revoked_at": IS_NULL,
+                                              "order": "created_at.asc,id.asc"})
+    seats = [s["id"] for s in seats if datetime.fromisoformat(s["expires_at"]) > now]
+    if row["id"] not in seats[:MAX_MEMBERS]:  # full: the new phone is refused, a joined one is never pushed out
+        await _end(sv, row["id"])
+        raise NOT_FOUND
+    if datetime.fromisoformat(t["expires_at"]) > now + INVITE_AFTER_JOIN:
+        await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"expires_at": (now + INVITE_AFTER_JOIN).isoformat()})
     await audit.record(request.app.state.sb, owner, None, "customer", "app_joined", {"customer_id": t["customer_id"]})
     return {"token": token, "id": row["id"], "customer": t["customer_id"], "business": business}
 
@@ -784,7 +806,10 @@ async def sync(request, held: list[UUID]) -> dict:
     ok = await _sent_jobs(sv, owner, group)
     have = list(dict.fromkeys(str(x) for x in held))
     made = []
-    for job, until in [(j, u) for j, u in ok.items() if j not in have][:SYNC_MAX]:
+    todo = [(j, u) for j, u in ok.items() if j not in have][:SYNC_MAX]
+    if todo:  # each such call writes a row per job: a phone that asks again and again is slowed
+        request.app.state.sync_limiter.hit("member:" + t["id"])
+    for job, until in todo:
         await sv.update("portal_tokens", {"owner_id": eq(owner), "member_id": eq(UUID(t["id"])), "work_order_id": eq(UUID(job)), "revoked_at": IS_NULL},
                         {"revoked_at": datetime.now(timezone.utc).isoformat()})  # one live token per member and job
         token = secrets.token_urlsafe(32)

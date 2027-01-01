@@ -99,6 +99,7 @@ def build(port: int):
             return httpx.Response(201)
         app.state.push.http = httpx.AsyncClient(transport=httpx.MockTransport(push_service))
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
+    app.state.sync_limiter.limit = 10**6  # the sync run reloads far more than a person does
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 

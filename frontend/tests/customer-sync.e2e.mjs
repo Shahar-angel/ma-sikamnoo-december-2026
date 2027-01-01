@@ -142,6 +142,7 @@ F.a = await A.job(F.dana, 'נזילה בברז'); await A.estimate(F.a);
 await step('the card before joining: "עוד לא הצטרף/ה" and one invitation button; axe', async () => {
   await pro.go(`/pages/customer.html?id=${F.dana.id}`); await pro.p.waitForSelector('#app-invite');
   has(await pro.text('.cust-app'), 'עוד לא הצטרף/ה', 'state'); await shot(pro, 'card-not-joined');
+  eq(await pro.p.$('#app-off'), null, 'nothing to cancel before an invitation');
   await axe(pro, 'card not joined');
 });
 
@@ -167,7 +168,7 @@ await step('a press on "הצטרפות": the existing job is there; the professi
   await cust.go(`/pages/join.html#${tokenOf(F.invite)}`);
   await Promise.all([cust.p.waitForNavigation({ waitUntil: 'networkidle0' }), cust.click('#join')]);
   await cust.p.waitForSelector('.cust-job'); eq((await cust.names()).join(), 'נזילה בברז', 'the job'); has(await cust.text('.cust-job'), 'מחכה לאישור שלכם', 'waiting');
-  await pro.waitText('.cust-app', 'מחובר/ת מאז'); eq(await pro.still(), loaded, 'no reload');
+  await pro.waitText('.cust-app', 'מחובר/ת מאז'); has(await pro.text('#app-state'), 'טלפון אחד', 'one phone'); eq(await pro.still(), loaded, 'no reload');
   await shot(cust, 'joined-list'); await shot(pro, 'card-connected');
   await axe(cust, 'joined list'); await axe(pro, 'card connected');
 });
@@ -195,9 +196,17 @@ await step('a new job sent appears on the open list by itself; a draft never doe
 
 await step('the open job page: addition, visit and finish arrive by themselves; the approval on screen is the current one', async () => {
   await cust.click('.cust-job.waiting a.item'); await cust.p.waitForSelector('#ans-ok'); const loaded = await cust.still();
-  await A.change(F.b, 'ברז ביטחון'); await cust.waitText('#content', 'ברז ביטחון');
+  // what waits for an answer changed under the finger: the old content stays, unanswerable, until the person asks to see the new one
+  const label = await cust.text('#ans-ok');
+  await A.change(F.b, 'ברז ביטחון'); await cust.p.waitForSelector('#ask-changed'); lacks(await cust.text('.portal-ask'), 'ברז ביטחון', 'not swapped');
+  eq(await cust.p.$$eval('#ans-ok, #ans-no', (n) => n.map((b) => b.getAttribute('aria-disabled')).join()), 'true,true', 'both buttons off');
+  eq(await cust.text('#ans-ok'), label, 'the sum on the button did not move'); await cust.waitText('#status', 'עודכן');
+  await cust.click('#ans-ok'); await sleep(800); eq((await cust.p.$$('#ask-changed')).length, 1, 'a press does nothing');
+  await shot(cust, 'ask-changed');
+  await cust.click('#ask-show'); await cust.waitText('#content', 'ברז ביטחון'); eq(await cust.p.$('#ask-changed'), null, 'shown');
+  eq(await cust.p.$eval('#ans-ok', (b) => b.getAttribute('aria-disabled')), null, 'can be answered again');
   const at = new Date(Date.now() + 3 * 864e5); at.setUTCHours(8, 0, 0, 0);
-  await A.call('POST', `/work-orders/${F.b.id}/appointments`, { kind: 'work', starts_at: at.toISOString() }); await cust.waitText('#content', 'ביקור');
+  await A.call('POST', `/work-orders/${F.b.id}/appointments`, { kind: 'work', starts_at: at.toISOString() }); await cust.click('#ask-show'); await cust.waitText('#content', 'ביקור');
   await cust.click('#ans-ok'); await cust.waitText('#status', 'התשובה נשלחה');
   await A.call('POST', `/work-orders/${F.b.id}/complete`); await cust.waitText('#h1', 'העבודה הסתיימה');
   eq(await cust.still(), loaded, 'no reload');
@@ -271,7 +280,7 @@ await step('a new phone number ends the joining', async () => {
   await joinWith(await A.invite(F.dana));
   await A.call('PATCH', `/customers/${F.dana.id}`, { phone: '050-999-8888' });
   await cust.p.waitForFunction(() => !document.querySelector('.cust-job'));
-  eq((await cust.storage('ms.members')).length, 0, 'member gone');
+  await cust.p.waitForFunction(() => JSON.parse(localStorage.getItem('ms.members') || '[]').length === 0); // the jobs may leave a beat before the sync that drops the joining
   await A.send(F.a); // the new number's jobs are sent again: the old links ended with the old number
 });
 
@@ -280,12 +289,19 @@ await step('an expired invitation opens nothing', async () => {
   await cust.go(`/pages/join.html#${tokenOf(url)}`); await cust.waitText('#content', 'ההזמנה פגה'); eq(await cust.p.$('#join'), null, 'no button');
 });
 
-await step('at most five phones: the sixth joining ends the oldest, the others keep their jobs', async () => {
+await step('at most five phones: a sixth is refused, the joined ones keep their jobs; the card counts them; an unused invitation can be cancelled', async () => {
   const url = await A.invite(F.dana), tokens = [];
   for (let i = 0; i < 6; i++) tokens.push((await portal(tokenOf(url), 'POST', '/portal/join')).data.token);
   const codes = [];
   for (const t of tokens) codes.push((await portal(t, 'POST', '/portal/sync', { jobs: [] })).status);
-  eq(codes.join(), '404,200,200,200,200,200', 'the oldest ended');
+  eq(tokens[5], undefined, 'refused'); eq(codes.slice(0, 5).join(), '200,200,200,200,200', 'nobody pushed out');
+  await pro.go(`/pages/customer.html?id=${F.dana.id}`); await pro.p.waitForSelector('#app-many');
+  has(await pro.text('#app-state'), '5 טלפונים', 'count'); has(await pro.text('#app-many'), 'סוגר את כולם', 'hint');
+  await axe(pro, 'card many phones');
+  await A.call('DELETE', `/customers/${F.dana.id}/app`);
+  await A.invite(F.dana); await pro.go(`/pages/customer.html?id=${F.dana.id}`); await pro.p.waitForSelector('#app-off');
+  has(await pro.text('#app-off'), 'ביטול ההזמנה', 'open invitation'); await pro.click('#app-off'); await pro.click('#app-off-yes');
+  await pro.waitText('#status', 'ההזמנה בוטלה'); eq((await A.app(F.dana)).invite_open, false, 'ended');
 });
 
 await step('iPhone: joining works in Safari, with one line; the same invitation pasted in the installed app joins it; axe', async () => {
@@ -315,7 +331,7 @@ await step('a customer who never joined: the link, its page and its updates as b
   const plain = await device();
   const c = await A.customer('052-000-3333', 'משה לוי'); const w = await A.job(c, 'צביעה'); await A.estimate(w); const sent = await A.send(w);
   await plain.go(`/pages/portal.html#${tokenOf(sent.url)}`); await plain.p.waitForSelector('#ans-ok'); const loaded = await plain.still();
-  await A.change(w, 'קיר נוסף'); await plain.waitText('#content', 'קיר נוסף'); eq(await plain.still(), loaded, 'no reload');
+  await A.change(w, 'קיר נוסף'); await plain.click('#ask-show'); await plain.waitText('#content', 'קיר נוסף'); eq(await plain.still(), loaded, 'no reload');
   eq((await plain.storage('ms.members')).length, 0, 'not joined'); eq((await plain.storage('ms.jobs')).length, 0, 'nothing saved');
   await plain.p.browserContext().close();
 });

@@ -3154,3 +3154,26 @@
 - עודכן: ` video/prepare.mjs `
 - עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/index.md `
+
+## [2027-01-02 01:42] feature/main-plus
+- עודכן: ` CLAUDE.md `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_customer_sync.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/CUSTOMER_SYNC.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/tests/customer-sync.e2e.mjs `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

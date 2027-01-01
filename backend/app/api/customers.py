@@ -1,3 +1,4 @@
+import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -15,6 +16,7 @@ from app.schemas.customer import ActiveWork, CustomerHit, CustomerIn, CustomerLi
 from app.services import audit, ics, missing, nextstep
 from app.services.ai_voice import find_rows
 from app.services.history import history
+from app.services.messaging import normalize_phone
 from app.services.bill import money
 from app.services.summary import load_rows, summarize
 from app.services.wrap import profile_flags
@@ -188,10 +190,17 @@ async def customer_history(customer_id: UUID, request: Request, start: datetime 
     return out
 
 
+def _number(phone: str | None) -> str:
+    return normalize_phone(phone) or re.sub(r"[ \-().]", "", phone or "")
+
+
 @router.patch("/{customer_id}", response_model=CustomerOut)
 async def patch_customer(customer_id: UUID, body: CustomerPatch, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
     before = await sb.select("customers", {"id": eq(customer_id)})
-    rows = await sb.update("customers", {"id": eq(customer_id)}, body.changes())
+    changes = body.changes()
+    if before and "phone" in changes and _number(before[0]["phone"]) == _number(changes["phone"]):
+        del changes["phone"]  # the same number written another way: the database would end every link
+    rows = await sb.update("customers", {"id": eq(customer_id)}, changes) if changes else before
     if not rows:
         raise NOT_FOUND
     if before and before[0]["phone"] != rows[0]["phone"]:  # the old number may belong to someone else now: its links stop
