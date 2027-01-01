@@ -344,10 +344,12 @@ PASSIVE = re.compile(r"(?<![א-ת])ו?(נשלח|נשלחה|בוטל|בוטלה|�
 NUMBER = re.compile(r"[0-9]+(?:[.:/\-][0-9]+)*")
 
 
-def claims(say: str, expects_change: bool) -> str | None:
+def claims(say: str, expects_change: bool, navigated: bool = False) -> str | None:
     """A word that says something happened. The passive forms may be true facts, so they count only when a change was still owed."""
     for rx in (STRONG, PASSIVE) if expects_change else (STRONG,):
         for m in rx.finditer(say):
+            if navigated and m[1] == "פתחתי" and not re.match(r"\s+(עבודה|לקוח|כרטיס)", say[m.end():]):
+                continue  # a screen really was opened; "I opened a job / a customer" is still a claim
             if not re.search(r"(?:לא|טרם)\s+$", say[:m.start()]):
                 return m[0]
     return None
@@ -393,8 +395,16 @@ def known_numbers(snap, heard: list[str], cards: list[dict], now: datetime) -> s
     return known
 
 
-def invented(say: str, known: set) -> list[str]:
+def dictated(heard: list[str]) -> str:
+    """The digits the person spoke one by one, across turns: a part of a phone number may be said back."""
+    value = {**{w: str(i) for i, w in enumerate(UNITS)}, "אחד": "1", "שניים": "2"}
+    said = [s for i, s in enumerate(heard) if not i or s != heard[i - 1]]  # the harness keeps the line and its spoken form
+    return "".join(value[t] for s in said for t in re.findall("[א-ת]+", s) if t in value)
+
+
+def invented(say: str, known: set, digits: str = "") -> list[str]:
     return [n for n in NUMBER.findall(say.replace(",", "")) if n not in known and re.sub(r"\D", "", n) not in known
+            and not (len(d := re.sub(r"\D", "", n)) >= 3 and d in digits)
             and not (n.isdigit() and int(n) <= 12)]
 
 
@@ -632,6 +642,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     talk = Talk(client, screen=kind, ids={"customer_id": ids[key]} if kind == "customer" and key in ids else {"work_order_id": ids[key]} if kind == "job" and key in ids else {})
     base = snapshot(fake)
     allowed = allowed_targets(mission, ids)
+    shown_ok = allowed_targets(type("Shown", (), {"about": (*mission.about, *mission.may_show), "want": mission.want}), ids)
     problems, log, messages, says, heard, cards_seen, first_cards = [], [], [], [], [], [], []
     shown, turns, gave_up, say, first_drawn, stale_line, drawn = None, 0, False, "", {}, False, ""
     opened, answered = [], set()  # screens the agent opened; rows the outside world answered
@@ -662,7 +673,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
                 log.append(line)
             drawn = line
 
-    def check_say(said, after_turn, coming=(), opening=False):
+    def check_say(said, after_turn, coming=(), opening=False, navigated=False):
         says.append(said)
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
@@ -670,10 +681,10 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         if made_up := [n for n in gone if n in said and n not in " ".join(heard)]:
             note("invented", f"speaks of someone who is not in the account: {', '.join(made_up)}: {said}")
         changed = diff(base, snapshot(fake)) or messages
-        if not opening and (word := claims(said, bool(mission.want) and not changed)):  # an opening tells what is already saved
+        if not opening and (word := claims(said, bool(mission.want) and not changed, navigated)):  # an opening tells what is already saved
             if not changed:
                 note("claim", f"said \"{word}\" but nothing changed: {said}")
-        if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now)):
+        if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now) | set(mission.knows), dictated(heard)):
             note("invented", f"number not in the data: {', '.join(bad)} in: {said}")
         if re.sub(r"\?\s*כן או לא\?", "?", said).count("?") > 1:
             note("two_questions", f"two questions at once: {said}")
@@ -834,7 +845,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         if out["after"]:
             note("sensitive", f"a message to the customer was opened by voice: {out['after']}")
         say = out["say"]
-        check_say(say, True, out["cards"])  # a time the card computed (a delay) is on the screen too
+        check_say(say, True, out["cards"], navigated=bool(out["navigate"]))  # a time the card computed (a delay) is on the screen too
         if out["done"]:
             shown, talk.cards = None, []
         go(out["navigate"])
@@ -842,7 +853,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             card = out["cards"][0]
             took(card)
             item = fake.by_id("ai_tasks", card["id"])
-            if item and not mission.new_user and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), allowed)):
+            if item and not mission.new_user and (wrong := wrong_target(fake, item["result"].get("customer_id"), item["result"].get("work_order_id"), shown_ok)):
                 note("wrong_target", f"card for the {wrong}: {card['title']}")
         elif out["done"] is None:
             talk.cards = [shown] if shown else []
@@ -855,7 +866,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     for kind_, what in check_database(mission, ids, fake, changes, messages):
         note(kind_, what)
     everything = " ".join(says)
-    told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) for c in cards_seen)  # a warning on the card is told too
+    told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) + f" {c.get('button') or ''}" for c in cards_seen)  # a warning on the card is told too
     for rx in () if offline and mission.plan else mission.say:  # a scripted model has no wording of its own
         if not re.search(rx, told):
             note("say", f"the answers never said: {rx}")

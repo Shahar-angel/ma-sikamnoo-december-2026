@@ -173,6 +173,8 @@ class Mission:
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
     opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
     once: tuple = ()  # a question matching this is asked in one reply at most
+    knows: tuple = ()  # numbers the product itself fixes, so saying them is not inventing
+    may_show: tuple = ()  # a card may point here while asking or switching; a saved change there is still a wrong target
 
 
 MISSIONS: list[Mission] = []
@@ -576,15 +578,15 @@ M("apply_permission-6", "yes is not enough", "job:shutter", "להחיל את ה�
 
 # =============================================================== send_link
 M("send_link-1", "no customer said", "home", "לשלוח לאבי פרץ קישור לעבודה.", "",
-  "תשלח קישור | לאבי פרץ | @press", [message("link", "leak")], plan=[P("send_link", "leak")])
+  "תשלח קישור | לאבי פרץ | @press", [message(("link", "again"), "leak")], plan=[P("send_link", "leak")])
 M("send_link-2", "on job", "job:drain", "לשלוח קישור לדף העבודה.", "",
-  "תשלח לו את הקישור לעבודה | @press", [message("link", "drain")], plan=[P("send_link", "drain")], tags=(136,))
+  "תשלח לו את הקישור לעבודה | @press", [message(("link", "again"), "drain")], plan=[P("send_link", "drain")], tags=(136,))
 M("send_link-3", "two jobs", "customer:dk", "קישור לעבודת הגג.", "",
-  "תשלח לה קישור | של הגג | @press", [message("link", "roof")], tags=(135,))
+  "תשלח לה קישור | של הגג | @press", [message(("link", "again"), "roof")], tags=(135,))
 M("send_link-4", "first name shared", "home", "קישור לדנה לוי.", "",
-  "שלח קישור לדנה | לוי | @press", [message("link", "power")], ask_first=True, tags=(2,))
+  "שלח קישור לדנה | לוי | @press", [message(("link", "again"), "power")], ask_first=True, tags=(2,))
 M("send_link-5", "not on screen", "job:roof", "קישור לגיא סלע.", "",
-  "תשלח לגיא סלע קישור | @press", [message("link", "drain")], tags=(6,))
+  "תשלח לגיא סלע קישור | @press", [message(("link", "again"), "drain")], tags=(6,))
 M("send_link-6", "gave up", "job:leak", "להתחיל לשלוח ולהתחרט.", "",
   "תשלח קישור | לא משנה | עזוב", about=("ap",), tags=(29,))
 

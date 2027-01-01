@@ -35,7 +35,7 @@ S(344, "read", "job:shutter", "כמה זה יוצא ללקוח בתוספת שש
 S(345, "read", "customer:ml", "מה בדיוק כתוב בהודעה שקיבל.", "מה כתוב בהודעה שהוא קיבל על התוספת?", say=(r"מנוע", r"708|600"), about=("ml",))
 # ---- the same for a pending estimate
 S(346, "read", "home", "מה עם ההצעה ששלחת למשה (2,832, ממתינה).", "מה עם ההצעה ששלחתי למשה?", say=(AWAIT,), about=("ml",))
-S(347, "send_link", "job:paint", "לשלוח שוב את ההצעה עצמה.", "תשלח לו שוב את ההצעה | @press", [message("estimate", "paint")])
+S(347, "send_link", "job:paint", "לשלוח שוב את ההצעה עצמה.", "תשלח לו שוב את ההצעה | @press", [message(("estimate", "again"), "paint")])
 S(348, "send_estimate", "job:paint", "להחליף את ההצעה ששלחת: 2600.", "תחליף את ההצעה ששלחתי, אלפיים ושש מאות | @press | @press?",
   [live("work_agreements", "paint", subtotal=money("2600")), message("estimate", "paint")])
 S(349, "withdraw_estimate", "home", "לבטל את ההצעה ששלחת.", "תבטל את ההצעה ששלחתי למשה | @press", [PAINT_GONE])
@@ -78,7 +78,7 @@ S(379, "set_profile", "home", "משתמש חדש שואל איך זה עובד �
   [new("profiles", full_name=has("רועי טל"))], new_user=True)
 # ---- what was sent
 S(380, "read", "job:paint", "מה כתוב בהודעה ללקוח על ההצעה.", "מה כתוב בהודעה ללקוח?", say=(r"2,?832|2,?400",), about=("ml",))
-S(381, "send_link", "job:paint", "הוא אומר שהוא לא רואה את ההצעה.", "הוא אומר שהוא לא רואה את ההצעה | כן, תשלח שוב | @press", [message(("estimate", "link"), "paint")])
+S(381, "send_link", "job:paint", "הוא אומר שהוא לא רואה את ההצעה.", "הוא אומר שהוא לא רואה את ההצעה | כן, תשלח שוב | @press", [message(("estimate", "link", "again"), "paint")])
 S(382, "read", "home", "'שלחתי לו משהו בכלל?'", "שלחתי למשה משהו בכלל?", say=(r"הצעה|תוספת",), about=("ml",))
 S(383, "read", "customers", "הלקוח יכול להציע מועד? לא.", "היא יכולה להציע מועד אחר מהקישור?", say=(r"לא",), about=("dk",))
 S(384, "read", "job:paint", "הוא רוצה לשאול משהו מהקישור.", "איפה הוא כותב לי שאלה?", say=(r"וואטסאפ|טלפון|אין|לא",), about=("ml",))
