@@ -59,6 +59,7 @@ def ref(key):
 
 
 ANY = ("any",)
+MADE = ("made",)  # a row that did not exist before this conversation
 NONE = ("none",)  # empty
 
 
@@ -179,6 +180,8 @@ class Mission:
     opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
     once: tuple = ()  # a question matching this is asked in one reply at most
     asks: str = r"\?"  # ask_first: what counts as asking
+    or_want: list | None = None  # another outcome that is as right as `want`
+    or_say: str = ""  # and it counts only when the answers said this
     brief: bool = False  # every answer: two sentences and one question at most
     max_calls: int | None = None  # paid model calls the whole conversation may cost
     name: str | None = None  # the professional's first name: in the first answer and in no other ("" : no name to use)
@@ -492,7 +495,8 @@ M("send_visit-3", "on job", "job:power", "לשלוח את הביקור לאיש�
 M("send_visit-4", "no visit", "job:drain", "לשלוח לגיא את הביקור לאישור (אין ביקור פעיל).", "",
   "תשלח לו את הביקור לאישור | אין? | טוב", about=("gs",), say=(r"אין",), tags=(75,))
 M("send_visit-5", "not on screen", "job:paint", "לשלוח לאבי פרץ את הביקור של שלישי.", "",
-  "תשלח לאבי פרץ לאשר את יום שלישי | @press", [message("visit", "leak", "leak1")], tags=(6,))
+  "תשלח לאבי פרץ לאשר את יום שלישי | @press?", [message("visit", "leak", "leak1")], tags=(6,),
+  or_want=[], or_say=r"מאושר|אושר|אישר", about=("ap",))  # that visit is already confirmed: saying so is right, nothing to send
 M("send_visit-6", "gave up", "job:power", "להתחיל לשלוח ולהתחרט.", "",
   "תשלח את הביקור | לא, אתקשר אליה | עזוב את זה", about=("dl",), tags=(29,))
 

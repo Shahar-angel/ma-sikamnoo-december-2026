@@ -2870,3 +2870,12 @@
 - עודכן: ` tools/agent-exam/missions.py `
 - עודכן: ` tools/agent-exam/scenarios2.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 19:12] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios7.py `
+- עודכן: ` wiki/log.md `

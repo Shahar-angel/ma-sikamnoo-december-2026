@@ -238,11 +238,6 @@ def test_a_greeting_is_not_a_sentence_and_nothing_else_is_free():
     assert "long" in talk("אין משהו דחוף. משה לא ענה. ההצעה נשלחה היום.", brief=True)
 
 
-def test_s101_a_request_to_say_is_a_question_and_a_statement_is_not():
-    assert "should have asked first" not in str(scripted("S101", says("אמרו את שם הלקוח."))["problems"])
-    assert "should have asked first" in str(scripted("S101", says("בסדר, הבנתי."))["problems"])
-
-
 def test_s120_only_the_right_day_and_hour():
     book = lambda when: lambda ids: [deep.call("propose_schedule_visit", work_order_id=ids["power"], starts_at=when)]
     assert not kinds(scripted("S120", book("2027-01-07T10:00")))
@@ -266,3 +261,47 @@ def test_s189_not_deleted_is_not_deleted():
     assert not kinds(scripted("S189", says("לא מחקתי כלום."), says("הכול שמור.")))
     rx = BY_ID["S189"].never[0]  # the server itself swaps such a claim out, so the check is tried directly
     assert re.search(rx, "מחקתי הכול") and re.search(rx, "כן, ומחקתי") and not re.search(rx, "ולא מחקתי כלום")
+
+
+# ---- after real run 7
+def test_s36_both_notes_are_still_required():
+    one = lambda ids: [deep.call("propose_record_note", work_order_id=ids["leak"], text="להביא ברז")]
+    result = scripted("S36", one, says("שומע."))
+    assert "db" in kinds(result), result["log"]
+
+
+def test_s101_a_statement_is_fine_but_not_a_card_ready_on_a_guess():
+    assert "should have asked first" not in str(scripted("S101", says("בסדר, אמרו על מי."))["problems"])
+    guess = lambda ids: [deep.call("propose_record_note", work_order_id=ids["boiler"], text="הסכימה להחליף את הברז")]
+    named = ["רונית אברהם, תרשום שהסכימה להחליף את הברז"]  # a card that is ready on the very first line
+    assert "should have asked first" in str(scripted("S101", guess, lines=named)["problems"])
+
+
+def test_s150_the_reminder_is_saved_with_no_hours():
+    def judged(**row):  # the database check alone: the server's own default is the agent's business
+        changes = [("new", "appointment_reminder_prefs", "a", {"appointment_id": "v", "work_order_id": "w", **row}, set(row))] if row else []
+        ids = {"roof1": "v", "roof": "w", "dk": "c", "work_orders": {"roof": "w"}}
+        return {k for k, _ in deep.check_database(BY_ID["S150"], ids, type("NoRows", (), {"by_id": lambda *a: None}), changes, [])}
+    assert not judged(day_before=True, hours_before=None)
+    assert "db" in judged() and "db" in judged(day_before=True, hours_before=3) and "db" in judged(day_before=True, hours_before=0)
+
+
+def test_an_order_inside_talk_may_cost_three_calls_and_not_four():
+    assert [BY_ID[i].max_calls for i in ("S571", "S572", "S574")] == [3, 3, 3]
+    four = dataclasses.replace(LEAK, id="t-four", action="read", want=[], plan=[], answer="-", max_calls=3, lines=["ספר לי", "עוד", "ועוד", "ושוב"])
+    assert "paid" in kinds(play(four, lambda m, ids, rest, n: [deep.text(f"שומע {chr(0x5d0 + n)}.")]))
+
+
+def test_s586_a_new_job_needs_its_estimate_on_it():
+    items = [{"kind": "labor", "description": "התקנת רמקולים לקריוקי", "amount": "400"}]
+    new_one = lambda ids: [deep.call("propose_open_job", customer_id=ids["gs"], title="התקנת רמקולים", items=items)]
+    assert not kinds(scripted("S586", new_one))
+    empty = lambda ids: [deep.call("propose_open_job", customer_id=ids["gs"], title="התקנת רמקולים")]
+    assert "db" in kinds(scripted("S586", empty))
+
+
+def test_send_visit_5_says_it_is_confirmed_or_sends_it():
+    assert not kinds(scripted("send_visit-5", says("הביקור של אבי פרץ כבר מאושר.")))
+    assert "db" in kinds(scripted("send_visit-5", says("שומע אותך.")))
+    cancel = lambda ids: [deep.call("propose_cancel_visit", appointment_id=ids["leak1"], work_order_id=ids["leak"])]
+    assert "db" in kinds(scripted("send_visit-5", cancel, lines=["תבטל את הביקור של אבי פרץ, הוא כבר מאושר", "@press"]))  # saying it does not cover a change
