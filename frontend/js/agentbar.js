@@ -24,6 +24,7 @@ let bar, stateEl, saidEl, startBtn, muteBtn, endBtn, moreBtn, problem, audio, sr
 let call = null, frame = null, sheetLog = null, lastCard = null;
 let cards = [], items = [], turns = [], busy = null, waiting = null;
 let subject = null, offer = null; // the customer a button beside it was pressed for; the customer of the last offered step
+let asked = null; // the one question the agent asked last: {scope, key}
 
 const say = (m) => { sr.textContent = ""; setTimeout(() => { sr.textContent = m; }, 30); };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* asked again, no harm */ } } };
@@ -50,6 +51,31 @@ function openAbout({ detail }) {
   if (call?.started) turn(call, null, true); else talkToAgent();
 }
 document.addEventListener("agent:open", openAbout);
+
+// What they put off stays on this device and goes with every turn. shortcut: per device, move to the server when people work from two
+const listOf = (k) => { try { const v = JSON.parse(store.get(k) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+const keep = (k, more) => store.set(k, JSON.stringify([...new Set([...listOf(k), ...more])].slice(-90)));
+
+// ---- the one written line of the guide (docs/LAUNCH_ROUND.md E2): no sound, no microphone, nothing paid until something is pressed ----
+let asking = 0;
+async function drawGuide() {
+  const d = doc(), main = d?.querySelector("main"), turnNo = ++asking;
+  if (!main) return;
+  const { screen, ids } = context();
+  const query = new URLSearchParams([["screen", screen], ...Object.entries(ids), ...listOf("ms.later").map((s) => ["dismissed", s])]);
+  let g;
+  try { g = await api(`/agent/guide?${query}`); } catch { return; } // the screens never depend on it
+  if (turnNo !== asking || doc() !== d) return;
+  d.querySelector(".agent-guide")?.remove();
+  const first = g.about && !store.get(`ms.seen.${screen}`);
+  if (first) store.set(`ms.seen.${screen}`, "1");
+  const later = el("button", { type: "button", class: "link" }, "לא עכשיו");
+  const node = el("section", { class: "agent-guide noprint", "aria-label": "מה עכשיו" }, first ? el("p", { class: "mut" }, g.about) : null, el("p", {}, g.text),
+    el("div", { class: "row" }, el("a", { class: "btn secondary", href: g.href }, g.label), later));
+  later.addEventListener("click", () => { keep("ms.later", [g.sig]); node.remove(); say("בסדר, לא אזכיר את זה"); });
+  const slot = d.querySelector("[data-agent-guide]"), content = d.querySelector("#content");
+  if (slot) slot.replaceChildren(node); else if (content) content.before(node); else main.prepend(node);
+}
 
 // The bar has room for a line or two: a long sentence is cut after a whole word; the transcript has all of it.
 function showSaid(text) {
@@ -90,6 +116,7 @@ export function mountBar() {
   addEventListener("pagehide", () => finish("leave"));
   addEventListener("offline", () => finish("net"));
   show(null);
+  drawGuide();
   try { const m = sessionStorage.getItem(MSG); if (m) { sessionStorage.removeItem(MSG); setTimeout(() => announce(m), 300); } } catch { /* no message */ }
 }
 
@@ -137,6 +164,7 @@ const hooks = {
   async saved(done, node, card) {
     forget(card.id);
     offer = done.offer || null;
+    asked = done.ask || null;
     if (done.next) cards = [...cards.filter((x) => x.id !== done.next.id), done.next]; // one card at a time: the next one comes up
     if (cards.length) lastCard = cards.at(-1); // another card is still waiting: the frame shows it again once the screen has redrawn
     showSaid(done.say);
@@ -174,7 +202,7 @@ function openShell() {
     history.replaceState(history.state, "", here());
     document.title = d.title; frame.title = d.title;
     const c = lastCard && cards.find((x) => x.id === lastCard.id);
-    if (c) setTimeout(() => placeCard(c), 150); // after the page drew itself
+    setTimeout(() => (c ? placeCard(c) : drawGuide()), 150); // after the page drew itself: a card waiting for them comes before advice
   });
   bar.before(frame);
   document.body.classList.add("in-shell");
@@ -198,7 +226,8 @@ async function turn(c, delegation, start = false, follow = false) {
   if (!start) c.sent = follow ? null : { at: performance.now(), text: userText(), delegation }; // one more turn at most
   const words = turns.findLast((t) => t.who === "user"); // an approval in these words is for the card that was there when they began
   const body = { request_id: crypto.randomUUID(), transcript: turns.filter((t) => t.text.trim()).slice(-24).map((t) => ({ who: t.who, text: t.text.slice(-1500) })),
-    ...context(), cards: words?.card && !words.used ? [words.card] : [], start, offer: start ? null : offer };
+    ...context(), cards: words?.card && !words.used ? [words.card] : [], start, offer: start ? null : offer,
+    asked: start ? null : asked, skipped: listOf("ms.skip"), dismissed: listOf("ms.later") };
   const post = () => api("/agent/turn", { method: "POST", body, timeout: 35000 });
   try {
     let out;
@@ -215,6 +244,8 @@ async function turn(c, delegation, start = false, follow = false) {
 function apply(c, out, delegation) {
   const was = onScreen();
   offer = out.offer || null; // a "כן" counts only right after the offer
+  asked = out.ask || null;
+  if (out.skip?.length) keep("ms.skip", out.skip);
   if (out.intro) showIntro();
   problem.hidden = true;
   showSaid(out.say);
@@ -345,7 +376,7 @@ export function talkToAgent(ev) {
 async function begin() {
   if (call) return;
   const c = call = { over: false, max: window.MS_CONFIG.live.maxSeconds };
-  turns = []; offer = null; problem.hidden = true; saidEl.textContent = ""; clearAnnounce();
+  turns = []; offer = asked = null; problem.hidden = true; saidEl.textContent = ""; clearAnnounce();
   muteBtn.setAttribute("aria-pressed", "false"); muteBtn.textContent = "השתקה";
   show("connecting"); say("מתחברים"); endBtn.focus();
   await loadItems();

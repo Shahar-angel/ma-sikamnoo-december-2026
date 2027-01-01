@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 
 from app.api.deps import db
@@ -13,7 +13,7 @@ from app.core.auth import AuthUser
 from app.core.errors import AppError
 from app.core.exact import ExactRoute
 from app.schemas.base import In
-from app.services.agent import brain, catalogue, store
+from app.services.agent import appguide, brain, catalogue, guide, store
 from app.services.agent.api import Api
 from app.services.agent.spoken import Said
 from app.services.quota import daily_quota
@@ -37,6 +37,11 @@ class Ids(In):
     work_order_id: UUID | None = None
 
 
+class Asked(In):
+    scope: str = Field(pattern=r"^(profile|[0-9a-f-]{36})$")
+    key: str = Field(pattern=r"^[a-z_]{1,30}$")
+
+
 class TurnIn(In):
     request_id: UUID
     transcript: list[Turn] = Field(default_factory=list, max_length=24)
@@ -45,6 +50,9 @@ class TurnIn(In):
     cards: list[Shown] = Field(default_factory=list, max_length=5)
     start: bool = False
     subject: bool = False  # the ids are the customer the button beside it was pressed for
+    asked: Asked | None = None  # echoed: the one question the last answer asked
+    skipped: list[str] = Field(default_factory=list, max_length=100)  # "<job>:<field>" they do not have or want later
+    dismissed: list[str] = Field(default_factory=list, max_length=100)  # lines of the guide they put off
     offer: UUID | None = None  # echoed from the last answer: a "כן" now is for that customer's next step
 
 
@@ -54,6 +62,7 @@ class RevIn(In):
 
 class ApproveIn(RevIn):
     id: UUID
+    skipped: list[str] = Field(default_factory=list, max_length=100)
 
 
 class CardIn(RevIn):
@@ -84,6 +93,8 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
         c = await _ctx(request, user, sb, [t.model_dump() for t in body.transcript], body.screen,
                        {k: str(v) for k, v in body.ids.model_dump().items() if v})
         c.subject, c.offer = body.subject, body.offer and str(body.offer)
+        c.asked = body.asked and body.asked.model_dump()
+        c.skipped, c.dismissed = {x[:80] for x in body.skipped}, {x[:120] for x in body.dismissed}
         out = await brain.turn(c, st.agent_model, [{"id": str(s.id), "rev": s.rev} for s in body.cards], body.start)
     except BaseException:
         seen.pop(key, None)
@@ -98,6 +109,7 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
 async def approve(body: ApproveIn, request: Request, user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
     """A PRESS on a card. Voice approval goes through /turn and can never reach a sensitive card."""
     c = await _ctx(request, user, sb)
+    c.skipped = {x[:80] for x in body.skipped}
     row = await store.get(sb, body.id)
     done = await brain.execute(c, row, body.rev, "press")
     hint, waiting = "", None
@@ -110,8 +122,19 @@ async def approve(body: ApproveIn, request: Request, user: AuthUser = Depends(en
             hint = f"נשאר: {brain.spoken(waiting)}"
         else:
             hint = await brain.next_hint(c, row["result"], done["page"])
-    return {**done, "say": f"{'כבר נשמר' if done['already'] else 'נשמר'}: {done['title']}. {hint}".strip(), "offer": c.offered, "next": waiting,
+    return {**done, "say": f"{'כבר נשמר' if done['already'] else 'נשמר'}: {done['title']}. {hint}".strip(), "offer": c.offered, "next": waiting, "ask": c.asking,
             "items": [brain.summary(i) for i in await store.open_items(sb, str(user.id))]}
+
+
+@router.get("/guide")
+async def guide_line(request: Request, screen: str = Query("home", pattern=r"^[a-z-]{1,20}$"), customer_id: UUID | None = None, work_order_id: UUID | None = None,
+                     dismissed: list[str] = Query(default=[], max_length=100), user: AuthUser = Depends(enabled), sb: Supabase = Depends(db)):
+    """The one written line of the agent row: no model, no voice, nothing spent."""
+    ids = {k: str(v) for k, v in (("customer_id", customer_id), ("work_order_id", work_order_id)) if v}
+    c = await _ctx(request, user, sb, screen=screen, ids=ids)
+    got = await guide.entries(c, set(dismissed))
+    e = got[0] if got else guide.idle(c)
+    return {"text": guide.text_of(e), "label": e["label"], "href": e["href"], "sig": e["sig"], "about": appguide.SCREENS.get(screen, ("", ""))[1]}
 
 
 @router.get("/items")

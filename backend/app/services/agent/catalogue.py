@@ -432,6 +432,11 @@ async def _note(c, f):
         return _not_found("הערה בתיק", "work_order_id")
     show = bool(f.get("show_customer"))
     body = {"description": f.get("text"), "source_type": "original", **({"event_type": "work_progress"} if show else {"event_type": "system", "visibility": "internal"})}
+    seen = [a for a in await records(c, wo["id"], "appointments") if a["kind"] == "diagnosis" and a["status"] == "confirmed" and datetime.fromisoformat(a["starts_at"]) <= c.now]
+    if seen:
+        last = max(seen, key=lambda a: a["starts_at"])["id"]
+        if not any(e.get("source_reference") == f"visit_note:{last}" for e in await records(c, wo["id"], "events")):
+            body["source_reference"] = f"visit_note:{last}"
     return Plan(f"הערה בתיק של {cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/events", body)], _need(f, ("text",)), _u("job", id=wo["id"]), sensitive=show)
 
 

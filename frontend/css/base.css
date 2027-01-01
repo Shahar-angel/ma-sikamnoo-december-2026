@@ -678,6 +678,9 @@ html:has(body.has-bar){scroll-padding-bottom:calc(var(--bar-h,84px) + 16px)}
 .agent-start{flex:1;max-width:340px}
 .agent-state{font-weight:800;color:var(--pri);text-align:center}
 .agent-state[data-state=muted]{color:var(--mut)}
+.agent-guide{border:1px solid var(--hair);border-radius:12px;background:var(--sf);padding:var(--s2) var(--s3);margin-block-end:var(--s3)}
+.agent-guide .row{align-items:center;gap:var(--s3)}
+.agent-guide .btn,.agent-guide .link{min-height:44px}
 .agent-said{text-align:center;line-height:1.5;max-height:3em;overflow:hidden}
 /* a phone keyboard: the bar gets out of the way of the field being typed in (only when no conversation is on) */
 body:has(textarea:focus,input:not([type=radio]):not([type=checkbox]):focus) .agent-bar.idle{display:none}

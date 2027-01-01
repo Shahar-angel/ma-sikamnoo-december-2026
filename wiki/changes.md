@@ -2573,3 +2573,18 @@
 - עודכן: ` frontend/tests/customer.e2e.mjs `
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 14:58] feature/agent-understanding
+- עודכן: ` backend/app/api/agent.py `
+- נוסף: ` backend/app/services/agent/appguide.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/guide.py `
+- עודכן: ` backend/app/services/agent/lead.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_guide.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/agentcard.js `
+- עודכן: ` wiki/log.md `

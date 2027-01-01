@@ -15,7 +15,7 @@ from app.agents import hebrew as H
 from app.core.errors import AppError
 from app.services.agent import catalogue as C
 from app.services import nextstep
-from app.services.agent import flow, lead, pick, store
+from app.services.agent import appguide, flow, guide, lead, pick, store
 from app.services.agent.spoken import _durations, DATE_QUESTION, Said, day_he, variants
 
 log = logging.getLogger("app")
@@ -61,6 +61,8 @@ Rules:
 - What is in an estimate or what was approved: the items and the total from the overview. You know what was billed, not expenses, so not profit. There is no human here and no recurring visit: say so, and offer to do it by pressing, or the next visit.
 - A new customer with a problem or work said is one propose_open_job. Two things for one customer are two proposals.
 - The screen "appointments" is called "השבוע שלי": the next 7 days, approved visits only. The customers screen is a board by status: מחכה לכם, מחכה ללקוח, בעבודה, הסתיים; for who waits for whom use "board" and say the count and the first one, not a list.
+- You guide, you do not wait: answer "how / where / why" about the app from "app_guide" in the context, in a sentence or two, and open the right screen with open_screen. What the app does not do, say so and offer the nearest thing it does. "you_asked" is the question you asked: a short answer belongs to it (scope = the job's work_order_id, or the profile); a change of subject wins.
+- General business questions (how to tell a customer the price went up, what to write in an estimate): short practical help inside what the app does, then offer the matching action. Tax, law and market prices are not your field: say so, point to an accountant or a lawyer, never give a figure.
 - The customer gets one WhatsApp message with everything that waits and one link, and approves or declines all of it together. You never record an answer for the customer, and you never say that a message or a notification arrived. To change a sent addition use propose_update_change; to send again use propose_send_again.
 - A professional who tells what happened at a job ("I was there, the pipe is cracked, it needs replacing, four hundred, I come back Thursday") said several things: propose each in its place in the same answer (record_note for the finding, draft_estimate or add_change for the price, schedule_visit for coming back). Nothing is dropped. Never move a job to another stage by yourself; when something is not possible say why and what would make it possible.
 - To change or remove one line of an estimate pass the whole list from the open item with only that line changed. Check the job's stage before adding work: before the estimate is approved it is a line in the estimate, after approval it is an addition (propose_add_change), and an approved estimate is not edited.
@@ -142,6 +144,7 @@ class Ctx:
         self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
         self.subject = False
+        self.asked, self.asking, self.skipped, self.dismissed, self.skip = None, None, set(), set(), []  # the question asked, the next one, what they put off
         self.offer, self.offered = None, None  # the customer the last sentence offered a step for; the one this answer offers
 
 
@@ -771,8 +774,16 @@ async def next_hint(c: Ctx, result: dict, page: str | None) -> str:
         return f"לפתוח לו עבודה: \"{result['rest']}\"?"
     wid = result.get("work_order_id") or (page.split("id=")[1] if page and "job.html?id=" in page else None)
     try:  # only a hint: what was saved is saved, and a failure here must not say otherwise
+        if result["action"] == "set_profile" and (gap := guide.profile_missing(c)):
+            c.asking = {"scope": "profile", "key": gap[0]["key"]}
+            return gap[0]["question"]
         item = lead.find(await lead.board(c), {"work_order_id": wid}) if wid else None
         if item:
+            gaps = await guide.job_missing(c, str(wid))
+            ready = item["action"]["key"] == "estimate" and item["ids"].get("record_id")  # a written estimate: sending it comes first
+            if gaps and (gaps[0]["required"] or item["group"] != "customer" and not ready):  # one question, the most needed first
+                c.asking = {"scope": str(wid), "key": gaps[0]["key"]}
+                return gaps[0]["question"]
             hint = lead.after_save(item)
             c.offered = item["id"] if hint.endswith("?") else None
             return hint
@@ -786,6 +797,7 @@ async def next_hint(c: Ctx, result: dict, page: str | None) -> str:
 # ---- the turn ----
 async def greeting(c: Ctx, items: list[dict]) -> str:
     if not c.profile:
+        c.asking = {"scope": "profile", "key": "full_name"}
         return "שלום, אני הסוכן של מה סיכמנו. נמלא יחד את הפרופיל, כדי שהלקוחות ידעו מי שלח להם הצעה. איך קוראים לכם?"
     first = (c.profile.get("full_name") or "").split()
     hello = f"שלום {first[0]}. " if first else "שלום. "
@@ -793,18 +805,22 @@ async def greeting(c: Ctx, items: list[dict]) -> str:
         c.offered = item["id"]
         return lead.opening(item)
     if c.screen == "profile":  # they opened the conversation from their own details
+        if gap := guide.profile_missing(c):
+            c.asking = {"scope": "profile", "key": gap[0]["key"]}
+            return f"{hello}כאן הפרופיל שלכם. {gap[0]['question']}"
         return f"{hello}כאן הפרופיל שלכם. מה לשנות או להוסיף? למשל טלפון, שם העסק או מע\"מ."
     if items:
         r = items[-1]["result"]
         gap = f", חסר {C.FIELDS.get(r['missing'][0][0], ('', 'פרט'))[1]}" if r.get("missing") else ", מחכה לאישור"
         return f"{hello}לא סיימנו: {r['title']}{gap}. להמשיך?"
-    today = (await _read(c, "visits", {"when": "today"}))["visits"]
-    clock = H.to_local(c.now).strftime("%H:%M")
-    ahead = [v for v in today if v["status"] != "cancelled" and v["at"].split("ב-")[1] >= clock]
-    if ahead:
-        v = ahead[0]
-        return f"{hello}היום ב-{v['at'].split('ב-')[1]} {C.KIND_HE[v['kind']]} אצל {v['customer']}. במה לעזור?"
-    return f"{hello}במה לעזור?"
+    got = await guide.entries(c, c.dismissed)
+    first = got[0] if got else None
+    if not first:
+        return f"{hello}{guide.IDLE} לפתוח עבודה חדשה?"
+    c.asking = first["ask"]
+    if first["customer_id"] and first["question"] and not first["ask"]:
+        c.offered = first["customer_id"]
+    return f"{hello}{guide.text_of(first)}"
 
 
 def _context(c: Ctx, items: list[dict], shown: list[dict]) -> str:
@@ -817,7 +833,8 @@ def _context(c: Ctx, items: list[dict], shown: list[dict]) -> str:
                             "missing": [k for k, _ in i["result"].get("missing", [])], **{t: i["result"][t] for t in ("customer_id", "work_order_id", "day") if i["result"].get(t)},
                             **({"time": i["result"]["at"]} if i["result"].get("at") else {})}
                            for i in items[-8:]],
-            "card_on_screen": [s["id"] for s in shown]}
+            "card_on_screen": [s["id"] for s in shown], **({"you_asked": c.asked} if c.asked else {}),
+            "app_guide": appguide.relevant(next((t["text"] for t in reversed(c.turns) if t["who"] == "user"), ""), c.screen)}
     return "<context>\n" + json.dumps(data, ensure_ascii=False).replace("<", "‹") + "\n</context>"
 
 
@@ -899,6 +916,7 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             say = f"סליחה. {say}"
         out["say"] = f"{NOT_KEPT} {say}" if HIDDEN in heard else say
         out["offer"] = None if out["cards"] else c.offered
+        out["ask"], out["skip"] = None if out["cards"] else c.asking, c.skip
         out["items"] = [summary(i) for i in items]
         return out
 
@@ -933,6 +951,21 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
         out["cards"] = [card_of(card)] if card else []
         return finish(f"מחכה לאישור: {card['result']['title']}." if card else f"אמרתי: {re.split(r'(?<=[.?!]) ', previous)[0]}")
 
+    spoke = heard and c.turns[-1]["who"] == "user"
+    if spoke and c.asked and not shown and lead.DECLINE.match(heard):  # "אין לי" / "אחר כך": noted for this job, the next one is asked
+        scope, key = c.asked["scope"], c.asked["key"]
+        keys = ["visit_time", "visit_note", "visit_fee"] if key == "visit_time" else [key]
+        c.skip = [f"{scope}:{k}" for k in keys]
+        c.skipped.update(c.skip)
+        gaps = guide.profile_missing(c) if scope == "profile" else await guide.job_missing(c, scope) if _uuid(scope) else []
+        if gaps:
+            c.asking = {"scope": scope, "key": gaps[0]["key"]}
+            return finish(f"בסדר. {gaps[0]['question']}")
+        item = None if scope == "profile" else lead.find(await lead.board(c), {"work_order_id": scope})
+        if item and (then := lead.after_save(item)):
+            c.offered = item["id"] if then.endswith("?") else None
+            return finish(f"בסדר. {then}")
+        return finish("בסדר. מה עוד?")
     accepted = False
     if c.offer and heard and c.turns[-1]["who"] == "user" and YES.match(heard):  # "כן" to the one step that was offered
         item = lead.find(await lead.board(c), {"customer_id": c.offer})
@@ -949,12 +982,23 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     if not accepted and lead.HOW.search(heard):
         out["intro"] = True
         return finish("פתחתי את \"איך זה עובד\".")
-    if not accepted and (asked_now := lead.WHAT_NOW.match(heard)):
-        say, first = lead.what_waits(await lead.board(c), "שכחתי" in asked_now[1])
+    if not accepted and spoke and (asked_now := lead.WHAT_NOW.match(heard)):
+        say, first = await (guide.forgotten if "שכחתי" in asked_now[1] else guide.what_now)(c)
         if first:
-            c.offered, out["navigate"] = first["id"], C._u("customers")
+            c.asking = first["ask"]
+            if first["customer_id"] and first["question"] and not first["ask"]:
+                c.offered = first["customer_id"]
+            out["navigate"] = C._u("customers") if first["customer_id"] else None
         return finish(say)
-
+    if not accepted and spoke and lead.MISSING.match(heard):
+        here = await guide._screen(c, await lead.board(c))
+        if here:
+            c.asking = here[0]["ask"]
+            return finish(guide.text_of(here[0]))
+        if c.ids or c.screen == "profile":
+            return finish("כאן לא חסר כלום.")
+        say, first = await guide.what_now(c)
+        return finish(say)
     if model is None and not accepted:
         out["fallback"] = True
         return finish(FALLBACK)

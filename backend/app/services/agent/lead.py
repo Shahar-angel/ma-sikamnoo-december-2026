@@ -2,8 +2,9 @@
 (services/nextstep.py), the same line the card shows, through the professional's own route: another owner's id matches nothing."""
 import re
 
-GROUPS_NOW = ("mine",)
-WHAT_NOW = re.compile(r"^[\s.,]*(?:(?:אז|טוב|יאללה|אוקיי)[\s,]+)?(מה עכשיו|מה שכחתי|שכחתי משהו|מה מחכה(?: לי)?|מה פתוח|מה הבא|מה לעשות עכשיו)[\s?.!]*$")
+WHAT_NOW = re.compile(r"^[\s.,]*(?:(?:אז|טוב|יאללה|אוקיי|סיימתי|גמרתי)[\s,.]+)?(מה עכשיו|מה שכחתי|שכחתי משהו|מה מחכה(?: לי)?|מה פתוח|מה הבא|מה לעשות(?: עכשיו)?|מה (?:אני )?צריך לעשות(?: עכשיו| היום)?|מה הצעד הבא|מאיפה (?:מתחילים|להתחיל)|מה (?:הכי )?דחוף)[\s?.!]*$")
+MISSING = re.compile(r"^[\s.,]*(?:(?:אז|טוב)[\s,]+)?(מה חסר|מה עוד חסר|חסר משהו|מה עוד צריך(?: להשלים)?)[\s?.!]*$")
+DECLINE = re.compile(r"^[\s.,!]*(?:לא|אין לי|אין|אחר כך|אחר-כך|לא יודע(?:ת)?|לא עכשיו|דלג|תדלג|לא צריך|אין צורך|עזוב|עזבי|בהמשך|בלי)(?:[\s,]+(?:עכשיו|כרגע|את זה|תודה|אחר כך|בינתיים))*[\s.,!?]*$")
 BOARD = re.compile(r"(?:מי|כמה)[^.?!]{0,30}(?:מחכ|ממתינ|בעבודה)|מצב הלקוחות")
 HOW = re.compile(r"איך (?:זה עובד|משתמשים|עובדים עם)")
 
@@ -54,19 +55,6 @@ def after_save(i: dict) -> str:
     if i["group"] == "customer" and not i.get("fact"):
         return "מחכים לתשובת הלקוח."
     return "" if i["group"] == "done" else f"{line(i)}. {question(i)}"
-
-
-def what_waits(items: list[dict], forgotten: bool) -> tuple[str, dict | None]:
-    """"מה עכשיו?" / "מה שכחתי?": the forgotten facts by importance, then (for "what now") what waits for them. At most three, one offer."""
-    facts = sorted((i for i in items if i.get("fact")), key=lambda i: (i["fact"]["rank"], -i["fact"]["days"]))
-    waiting = facts if forgotten else facts + [i for i in items if not i.get("fact") and i["group"] in GROUPS_NOW]
-    if not waiting:
-        return ("לא שכחתם כלום." if forgotten else "אין משהו שמחכה לכם עכשיו."), None
-    first, n = waiting[0], len(waiting)
-    if n == 1:
-        return f"דבר אחד מחכה: {opening(first)}", first
-    said = "; ".join(f"{i['full_name']}, {line(i)}" for i in waiting[:3])
-    return f"{n} דברים מחכים לכם{'. שלושת הראשונים' if n > 3 else ''}: {said}. נתחיל מ{first['full_name']}: {question(first)}", first
 
 
 def counts(items: list[dict], labels: dict) -> dict:

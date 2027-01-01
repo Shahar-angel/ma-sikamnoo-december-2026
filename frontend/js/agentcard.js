@@ -61,7 +61,8 @@ export function cardNode(card, hooks, before = null) {
       card.missing.length ? el("p", { class: "warn-text", "data-missing": "" }, `חסר: ${card.missing[0].question}`) : null,
       card.sensitive && card.ready ? el("p", { class: "mut" }, "מאשרים רק בלחיצה.") : null, problem, el("div", { class: "row" }, yes, fix), drop);
     yes.addEventListener("click", () => run(yes, async () => {
-      const done = await api("/agent/approve", { method: "POST", body: { id: card.id, rev: card.rev } });
+      let skipped = []; try { skipped = JSON.parse(localStorage.getItem("ms.skip") || "[]"); } catch { /* nothing put off */ }
+      const done = await api("/agent/approve", { method: "POST", body: { id: card.id, rev: card.rev, skipped } });
       await hooks.saved(done, node, card);
     }));
     fix.addEventListener("click", () => edit());
