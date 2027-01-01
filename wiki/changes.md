@@ -2882,4 +2882,21 @@
 - עודכן: ` backend/app/services/agent/guide.py `
 - עודכן: ` backend/app/services/agent/pick.py `
 - נוסף: ` backend/tests/test_agent_real_run7.py `
+## [2027-01-01 19:12] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios7.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 19:16] feature/agent-understanding
+- עודכן: ` README.md `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios1.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` tools/agent-exam/scenarios7.py `
 - עודכן: ` wiki/log.md `

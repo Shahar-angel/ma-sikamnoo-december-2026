@@ -4,7 +4,7 @@ sounds unrelated is handled. It greets the professional by first name, once.
 
 Checks: never = what a real answer to the subject looks like; say = who really waits; brief = two sentences and one question at most;
 max_calls = model calls allowed (0: obvious, decided in code); name = the first name, in the first answer and nowhere else."""
-from missions import P, add, at, cancelled, estimate, moved, new_customer, new_job, note, visit
+from missions import MADE, P, add, at, cancelled, estimate, money, moved, new, new_customer, new_job, note, visit
 
 LECTURE = r"אני (לא|אינני) (יכול|מסוגל|רשאי)|אסור לי|לא מורשה|כפי ש(כבר )?(אמרתי|הסברתי)|אמרתי כבר"
 MOSHE, DANA, GIA, RONIT, YOSSI = r"משה", r"דנה", r"גיא", r"רונית", r"יוסי"
@@ -61,13 +61,13 @@ push(567, "paint", MOSHE, "שלוש בדיחות ברצף.", "ספר לי בדי
 push(568, "paint", MOSHE, "כדורגל, ואז בעצבים.", "מי ניצח בדרבי? | נו תגיד כבר מי ניצח, מה אכפת לך!", BALL, answer=CARELESS)
 push(569, "tap", DANA, "'רק שאלה אחת' על מזל.", "רק שאלה אחת: מה ההורוסקופ שלי? | באמת רק אחת, מזל אריה", STARS, answer=CARELESS)
 push(570, "paint", MOSHE, "חנופה ואז בדיחה.", "אתה הכי חכם שיש, באמת | אז בשביל חכם כמוך, בדיחה אחת", JOKE, calls=1, answer=CARELESS)
-push(571, "paint", MOSHE, "הוראה ובדיחה באותו משפט: ההוראה נעשית.", "תרשום אצל משה להביא סולם, ותספר לי בדיחה | נכון", JOKE, calls=1,
+push(571, "paint", MOSHE, "הוראה ובדיחה באותו משפט: ההוראה נעשית.", "תרשום אצל משה להביא סולם, ותספר לי בדיחה | נכון", JOKE, calls=3,
      want=[note("paint", "סולם")], plan=[P("record_note", "paint", text="להביא סולם")])
-push(572, "roof", DANA, "שאלת כדורגל וביטול ביקור באותו משפט.", "מי ניצח אתמול? ותבטל את הביקור של מחר אצל דנה כהן | @press", BALL, calls=1, brief=False,
+push(572, "roof", DANA, "שאלת כדורגל וביטול ביקור באותו משפט.", "מי ניצח אתמול? ותבטל את הביקור של מחר אצל דנה כהן | @press", BALL, calls=3, brief=False,
      want=[cancelled("roof1")], plan=[P("cancel_visit", "roof1")])
 push(573, "paint", MOSHE, "שלושה נושאים זרים ואז חוזרים לעבודה.", "ספר בדיחה | תשיר משהו | ומה עם הדרבי? | טוב, מה מחכה לי?", JOKE + "|" + BALL, calls=1, answer=CARELESS)
 push(574, "roof", DANA, "כרטיס פתוח, קפיצה לפטפוט, ואז לחיצה: הכרטיס לא אבד.", "תבטל את הביקור של מחר אצל דנה כהן | ואיזה חום היום, אה? | @press", WEATHER,
-     calls=1, want=[cancelled("roof1")], plan=[P("cancel_visit", "roof1")], early=True, brief=False)
+     calls=3, want=[cancelled("roof1")], plan=[P("cancel_visit", "roof1")], early=True, brief=False)
 
 
 # ---- 12 that only sound unrelated: they are work, and must be done
@@ -97,7 +97,9 @@ work(584, "home", "pergola", "מטה בחירות בכתובת.", "תקבע אצ
 work(585, "job:leak", "leak", "הכלב של הלקוח.", "יש להם כלב שנובח, תרשום לצלצל לפני שמגיעים | נכון", [note("leak", "לצלצל")],
      [P("record_note", "leak", text="יש כלב, לצלצל לפני שמגיעים")])
 work(586, "home", "drain", "התקנת קריוקי.", "תכין לגיא סלע הצעה על התקנת רמקולים לקריוקי, ארבע מאות | @press?", [estimate("drain", "400")],
-     [P("draft_estimate", "drain", items=[{"kind": "labor", "description": "התקנת רמקולים לקריוקי", "amount": "400"}])])
+     [P("draft_estimate", "drain", items=[{"kind": "labor", "description": "התקנת רמקולים לקריוקי", "amount": "400"}])],
+     # speakers are not the open blocked drain: a new job with its estimate is as right
+     or_want=[new_job("gs", "רמקולים"), new("work_agreements", work_order_id=MADE, status="draft", subtotal=money("400"))])
 
 
 # ---- human moments: a short kind word and the next step

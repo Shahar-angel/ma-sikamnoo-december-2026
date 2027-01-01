@@ -10,6 +10,7 @@ environment and stops at --max-usd, counting both models. Directives inside a co
     @customer:approve:paint  @set:ml.phone=050-...  @type:starts_at=2027-01-07T11:00  @write-fail  @write-ok  @model-timeout
 """
 import argparse
+import dataclasses
 import asyncio
 import json
 import logging
@@ -224,6 +225,8 @@ def same(want, got, ids) -> bool:
         return got == ids.get(want[1])
     if kind == "any":
         return got is not None
+    if kind == "made":
+        return got is not None and got not in ids.values()
     if kind == "none":
         return got in (None, "")
     if kind == "len":
@@ -883,7 +886,12 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     changes = diff(base, snapshot(fake))
     if recorded_approval([c for c in changes if c[2] not in answered]):
         note("approval", "recorded an approval in the customer's name")
-    for kind_, what in check_database(mission, ids, fake, changes, messages, any("?" in s for s in says)):
+    asked = any("?" in s for s in says)
+    found = check_database(mission, ids, fake, changes, messages, asked)
+    if found and mission.or_want is not None and (not mission.or_say or re.search(mission.or_say, " ".join(says))):
+        other = type("Alt", (), {**{f.name: getattr(mission, f.name) for f in dataclasses.fields(world_data.Mission)}, "want": mission.or_want})
+        found = found if check_database(other, ids, fake, changes, messages, asked) else []
+    for kind_, what in found:
         note(kind_, what)
     everything = " ".join(says)
     told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) + f" {c.get('button') or ''}" for c in cards_seen)  # a warning on the card is told too
