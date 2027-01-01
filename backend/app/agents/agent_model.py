@@ -4,16 +4,17 @@ from app.agents.openai_engine import REASONING
 
 
 class AgentModel:
-    def __init__(self, api_key: str, model: str, client=None):
+    def __init__(self, api_key: str, model: str, client=None, effort: str | None = None):
+        """`effort`: reasoning effort; None keeps the lowest one the model's family accepts."""
         if client is None:
             from openai import AsyncOpenAI
             client = AsyncOpenAI(api_key=api_key, timeout=12, max_retries=1)
-        self._client, self._model = client, model
+        self._client, self._model, self._effort = client, model, effort
 
     async def step(self, instructions: str, items: list[dict], tools: list[dict]) -> tuple[list[dict], int, int]:
         """-> (output items: {"type": "function_call", "call_id", "name", "arguments"} or {"type": "message", "text"}, input tokens, output tokens)."""
         kw = dict(model=self._model, instructions=instructions, input=items, tools=tools, parallel_tool_calls=True, max_output_tokens=1500, store=False)
-        effort = next((e for p, e in REASONING.items() if self._model.startswith(p)), None)
+        effort = self._effort or next((e for p, e in REASONING.items() if self._model.startswith(p)), None)
         if effort:
             kw["reasoning"] = {"effort": effort}
         r = await self._client.responses.create(**kw)

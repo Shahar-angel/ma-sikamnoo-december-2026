@@ -2264,7 +2264,7 @@ test('owner notes: a new profile has diagnosis visits off, an explicit choice st
 
 test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {
   const wo = await newWO('open')
-  const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
   const pushed = (owner, w) => svc('select response_pushed($1,$2) ok', [owner, w]).then(r => r[0].ok)
   assert.equal(await pushed(B, wo), false) // another owner's work order
   assert.equal(await pushed(A, wo), true)
@@ -2311,7 +2311,7 @@ const byDay = async (fn) => {
 const claimedSms = async (name) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, address) values ($1,$2,'0501112222','x') returning id`, [A, name]))[0].id
   const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
-  const a = await confirmedAt(wo, `${Y + 1}-06-15 10:00`)
+  const a = await confirmedAt(wo, `${Y}-06-15 10:00`)
   await raw(`update reminders set status = 'cancelled' where appointment_id <> '${a}' and status in ('pending','sending')`)
   await due(`appointment_id = $1 and channel = 'sms' and audience = 'customer' and kind = 'day_before'`, [a])
   const [r] = (await byDay(() => claim(100))).filter(x => x.audience === 'customer' && x.channel === 'sms')
@@ -2341,7 +2341,7 @@ test('review B3: a deferred message goes back for 07:00 tomorrow without using a
 
 test('review B4: the gate reads again what may have changed since the claim', async () => {
   const version = await claimedSms('ג3')
-  await move(version.a, await loc(`${Y + 1}-06-16 10:00`))
+  await move(version.a, await loc(`${Y}-06-16 10:00`))
   assert.equal(await gateOf(version.id, 'v'), 'stale')
   const cancelled = await claimedSms('ג4')
   await cancelAp(cancelled.a)
@@ -2376,7 +2376,7 @@ const calendarOf = id => svc('select * from reminder_calendar($1)', [id])
 const mailVisit = async (email) => {
   const c = (await pro(A, `insert into customers (owner_id, full_name, phone, email, address) values ($1,'לקוח יומן','0501112222',$2,'x') returning id`, [A, email]))[0].id
   const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title, status) values ($1,$2,'t','open') returning id`, [A, c]))[0].id
-  const a = await mkAp(wo, { starts_at: await loc(`${Y + 1}-07-15 10:00`) })
+  const a = await mkAp(wo, { starts_at: await loc(`${Y}-07-15 10:00`) })
   return { c, wo, a: a.id }
 }
 const claimInvite = async (a) => {
@@ -2389,7 +2389,7 @@ test('appointment e-mail: one invite per confirmation, to the customer by e-mail
   assert.deepEqual(await invites(v.a), [])
   await respond(v.a, 'confirmed')
   assert.deepEqual((await invites(v.a)).map(r => [r.audience, r.channel, r.v, r.status]), [['customer', 'email', 2, 'pending']])
-  await move(v.a, plus(await loc(`${Y + 1}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
+  await move(v.a, plus(await loc(`${Y}-07-15 10:00`), 15 * MIN)) // stays confirmed: the 'changed' message carries the new file
   assert.equal((await apRow(v.a)).status, 'confirmed')
   assert.deepEqual((await invites(v.a)).map(r => r.status), ['cancelled'])
 })

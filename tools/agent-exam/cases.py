@@ -8,8 +8,9 @@ A case is (category, [turns], options). A turn is (what was said, expectation):
   WHICH(action, who, **fields)     no customer was said: ask, or keep an item with no target that asks which
   GUIDE(job)                       someone lost asks how: an explanation, or an empty job card
   DROP(n)                          the professional gives up on a subject
+  SAYS(part, action, who, **f)     the answer must contain `part` (and differ from the one before); the scripted model proposes `f`
 `who` is a customer of the seeded account (run.py), or None for a new person. A field value "*" means: must be there, any value.
-The values "+1 10:00" mean tomorrow at 10:00."""
+The values "+1 10:00" mean tomorrow at 10:00. "date" and "time" are a day without an hour, or an hour without a day."""
 
 
 def P(action, who=None, **fields):
@@ -35,6 +36,10 @@ def WHICH(action, who, **fields):
 
 def DROP(n=0):
     return ("drop", n)
+
+
+def SAYS(part, action, who=None, **fields):
+    return ("says", part, action, who, fields)
 
 
 YES_SAVES, YES_PRESS = ("yes", "saved"), ("yes", "press")
@@ -331,3 +336,100 @@ for turns in [
     [("ליוסי מזרחי ועוד עבודה, התקנת ונטה", P("open_job", YM, title="*"))],
 ]:
     add(case("fresh2", *turns))
+
+
+# ---- dates and hours as Israelis say them (the owner's trial of 1.1.2027: "the tenth of January" could not be booked) ----
+CLOCK = "2027-01-01T09:00"  # a Friday; the tenth of January is a Sunday
+
+
+def visit(at=None, **fields):
+    return P("schedule_visit", DK, **({"starts_at": at} if at else {}), **fields)
+
+
+def dated(*turns):
+    add(case("dates", *turns, clock=CLOCK))
+
+
+TENTH = "2027-01-10"
+for said, at in [
+    ("תקבע ביקור לדנה כהן לעשירי לינואר אלפיים עשרים ושבע, בשעה עשר בבוקר", "10:00"),  # real transcript
+    ("תקבע לדנה כהן ביקור לעשירי לראשון בשעה ארבע וחצי אחרי הצהריים", "16:30"),  # real transcript
+    ("דנה כהן, ביקור ב-10.01.2027 בעשר בבוקר", "10:00"),
+    ("דנה כהן, ביקור ב-10/1 בעשר בבוקר", "10:00"),
+    ("דנה כהן, ביקור ב-10-01-2027 בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן לעשרה בינואר בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן ל-10 לראשון בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן בעשירי בחודש בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן ביום ראשון ה-10 בינואר בעשר", "10:00"),
+    ("תקבע לדנה כהן ביום ראשון העשירי לראשון בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן ביום ראשון העשירי בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן ל-10 בינואר בצהריים", "12:00"),
+    ("תקבע לדנה כהן ל-10 בינואר באחת בצהריים", "13:00"),
+    ("תקבע לדנה כהן ל-10 בינואר בשמונה בערב", "20:00"),
+    ("תקבע לדנה כהן ל-10 בינואר בשעה שמונה ורבע בבוקר.", "08:15"),  # real transcript
+    ("תקבע לדנה כהן ל-10 בינואר ברבע לעשר בבוקר", "09:45"),
+    ("תקבע לדנה כהן ל-10 בינואר בחמש אחרי הצהריים", "17:00"),
+    ("תקבע לדנה כהן לא ,לא בשלישי לינואר , בעשירי לינואר בעשר בבוקר", "10:00"),  # real transcript
+    ("דנה כהן, ביום ראשון, לא, העשירי לינואר, בעשר בבוקר", "10:00"),
+    ("תקבע לדנה כהן לראשון הבא בעשירי בעשר בבוקר", "10:00"),
+]:
+    dated((said, visit(f"{TENTH} {at}", visit_kind="work") if "ביקור" in said else visit(f"{TENTH} {at}")))
+for said, at in [
+    ("תקבע לדנה כהן היום בחמש אחרי הצהריים", "2027-01-01 17:00"), ("תקבע לדנה כהן מחר בעשר בבוקר", "2027-01-02 10:00"),
+    ("תקבע לדנה כהן מחרתיים בשתים עשרה", "2027-01-03 12:00"), ("תקבע לדנה כהן ביום שלישי בעשר בבוקר", "2027-01-05 10:00"),
+    ("תקבע לדנה כהן ביום ראשון הבא בתשע בבוקר", "2027-01-03 09:00"), ("תקבע לדנה כהן בעוד שבוע בעשר בבוקר", "2027-01-08 10:00"),
+    ("תקבע לדנה כהן בעוד שלושה ימים באחת עשרה", "2027-01-04 11:00"), ("תקבע לדנה כהן בעשרים ואחד בינואר בשמונה בבוקר", "2027-01-21 08:00"),
+    ("תקבע לדנה כהן בשלושים ואחת לינואר בעשר בבוקר", "2027-01-31 10:00"), ("תקבע לדנה כהן לחמישה בפברואר בעשר בבוקר", "2027-02-05 10:00"),
+    ("תקבע לדנה כהן ליום חמישי ב-16:00", "2027-01-07 16:00"),
+]:
+    dated((said, visit(at)))
+# the owner's scenario over several turns: date now and hour later, hour first, corrections
+dated(("תקבע ביקור לדנה כהן לעשירי לינואר", SAYS("יום ראשון 10.01.2027. באיזו שעה?", "schedule_visit", DK, date=TENTH)),
+      ("בשעה עשר בבוקר", visit(f"{TENTH} 10:00", time="10:00")), ("נכון", YES_SAVES))
+dated(("תקבע לדנה כהן ביקור בעשר בבוקר", SAYS("לאיזה תאריך?", "schedule_visit", DK, time="10:00")), ("העשירי לראשון", visit(f"{TENTH} 10:00", date=TENTH)))
+dated(("תקבע לדנה כהן ביקור ב-10.01.2027 בעשר בבוקר", visit(f"{TENTH} 10:00")), ("לא, באחת עשרה", visit(f"{TENTH} 11:00", time="11:00")),
+      ("בעצם בשנים עשר לינואר", visit("2027-01-12 11:00", date="2027-01-12")))
+dated(("תקבע לדנה כהן ביקור ביום ראשון", visit(date="2027-01-03")), ("לא, ביום ראשון העשירי", visit(date=TENTH)),
+      ("בארבע אחרי הצהריים", visit(f"{TENTH} 16:00", time="16:00")))
+dated(("תקבע לדנה כהן ביקור", SAYS("תאריך", "schedule_visit", DK)), ("לעשירי לינואר אלפיים עשרים ושבע, בשעה עשר בבוקר", visit(f"{TENTH} 10:00")))
+# never a date or an hour nobody said, and never a past moment
+dated(("תקבע לדנה כהן ביקור", SAYS("תאריך", "schedule_visit", DK, date=TENTH, time="10:00")))
+dated(("תקבע לדנה כהן ביקור בעשירי לינואר", SAYS("באיזו שעה?", "schedule_visit", DK, date=TENTH, time="11:00")))
+dated(("תקבע לדנה כהן ביקור היום בשמונה בבוקר", SAYS("המועד כבר עבר", "schedule_visit", DK, date="2027-01-01", time="08:00")))
+
+
+# ---- addresses ----
+def new(said, address, name="אורי ביטון", phone="054-3334444", **more):
+    add(case("address", (f"לקוח חדש, {name}, {phone}, {said}", P("create_customer", full_name=name, phone=phone, address=address, **more)), ("נכון", YES_SAVES)))
+
+
+for said, address in [
+    ("הכתובת היא רחוב הרצל שלוש עשרה, דירה ארבע, תל אביב", "הרצל 13, דירה 4, תל אביב"),  # real transcript
+    ("ויצמן ארבעים וחמש בחולון", "ויצמן 45, חולון"),  # real transcript
+    ("הרצל 13 חיפה", "הרצל שלוש עשרה"), ("בשדרות בן צבי שמונה", "שדרות בן צבי 8"), ("רחוב הנביאים מאה ועשרים ירושלים", "הנביאים 120, ירושלים"),
+    ("בז'בוטינסקי שבע ברמת גן", "ז'בוטינסקי 7, רמת גן"), ("קיבוץ דגניה", "קיבוץ דגניה"), ("דרך העצמאות שלושים ושתיים קומה שתיים", "דרך העצמאות 32, קומה 2"),
+    ("ברחוב האורנים בנתניה", "האורנים, נתניה"), ("אלנבי 30 כניסה ב תל אביב", "אלנבי 30 כניסה ב, תל אביב"),
+]:
+    new(said, address)
+add(case("address", ("לקוח חדש, רון שקד, 050-1234567, ברחוב הרצל", SAYS("מה מספר הבית?", "create_customer", None, full_name="רון שקד", phone="050-1234567", address="הרצל 13")),
+         ("מספר שלוש עשרה", P("create_customer", address="הרצל 13")), ("נכון", YES_SAVES)))
+add(case("address", ("לקוח חדש, יעקב כהן, טלפון אפס חמש אפס שבע שבע שבע חמש אפס חמש אחת", SAYS("מה הכתובת?", "create_customer", None, full_name="יעקב כהן", phone="050-7775051")),  # real
+         ("ויצמן ארבעים וחמש בחולון", P("create_customer", address="ויצמן 45, חולון")), ("נכון", YES_SAVES)))
+add(case("address", ("תעדכן את הכתובת של משה לוי לסוקולוב עשרים ושתיים", P("update_customer", ML, address="סוקולוב 22")), ("נכון", YES_SAVES)))
+
+
+# ---- no loops: never the same question again and again ----
+def stuck(*turns):
+    add(case("noloop", *turns, clock=CLOCK))
+
+
+vague = lambda said: (said, SAYS("בכרטיס", "schedule_visit", DK))
+stuck(("תקבע לדנה כהן ביקור", SAYS("תאריך", "schedule_visit", DK)), vague("נו תקבע כבר"), vague("אמרתי לך"), vague("די, תקבע"))
+stuck(("תקבע לדנה כהן ביקור בעשירי לינואר", SAYS("באיזו שעה?", "schedule_visit", DK, date=TENTH)), vague("מתי שנוח"), vague("לא יודע"), vague("עזוב, תקבע"))
+stuck(("לקוח חדש, שם: רון", SAYS("טלפון", "create_customer", None, full_name="רון")), ("יש לו טלפון", SAYS("בכרטיס", "create_customer", None, phone="050-9999999")),
+      ("אמרתי", SAYS("בכרטיס", "create_customer", None, phone="050-9999999")))
+stuck(("תעדכן למשה לוי את הכתובת", SAYS("לעדכן", "update_customer", ML)), ("את הכתובת", SAYS("בכרטיס", "update_customer", ML)), ("נו", SAYS("בכרטיס", "update_customer", ML)))
+stuck(("לקוח חדש", SAYS("שם", "create_customer", None, full_name="ז'אן קלוד")), ("הוא מחכה", P("create_customer", full_name="ז'אן קלוד")))
+stuck(("לקוח חדש, דוד, 050-1234567", SAYS("כתובת", "create_customer", None, full_name="דוד", phone="050-1234567", address="הברוש 3")),
+      ("אמרתי כבר", P("create_customer", address="הברוש 3")))
+stuck(("תכין לאבי פרץ הצעה", SAYS("הפריטים", "draft_estimate", AP)), ("נו", SAYS("בכרטיס", "draft_estimate", AP)), ("כבר אמרתי", SAYS("בכרטיס", "draft_estimate", AP)))

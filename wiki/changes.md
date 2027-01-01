@@ -1998,3 +1998,27 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 10:31] feature/agent-understanding
+- עודכן: ` backend/app/agents/agent_model.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/app/services/agent/spoken.py `
+- עודכן: ` backend/tests/test_agent.py `
+- נוסף: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_agent_exam.py `
+- נוסף: ` backend/tests/test_agent_understanding.py `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/profile.html `
+- עודכן: ` frontend/tests/live.e2e.mjs `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` tools/agent-exam/cases.py `
+- עודכן: ` tools/agent-exam/run.py `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `

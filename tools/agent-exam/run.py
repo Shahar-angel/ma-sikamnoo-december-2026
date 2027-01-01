@@ -5,27 +5,33 @@ what counts as said, questions instead of guesses, and that nothing sensitive is
 model understands Hebrew.
 
     python tools/agent-exam/run.py                       (from the repository root, with the backend's Python)
+    python tools/agent-exam/run.py --spoken              (numbers as Hebrew words, as the live transcript writes them)
 
 With the real model (costs money; needs OPENAI_API_KEY in this process's environment, the flag and a spending cap):
 
-    python tools/agent-exam/run.py --real --max-usd 2 [--model gpt-6.1-terra --price-in 1 --price-out 5] [--only estimate]
+    python tools/agent-exam/run.py --real --max-usd 2 [--model gpt-6.1-terra --price-in 1 --price-out 5] [--only estimate] [--effort low] [--spoken]
+
+A case with the option "clock" runs as if it were that local moment, so dates like "the tenth of January" stay valid forever.
 """
 import argparse
 import json
 import logging
 import os
+import re
 import sys
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.agents.hebrew import to_local  # noqa: E402
+from app.agents.hebrew import from_local, to_local  # noqa: E402
 from app.main import create_app  # noqa: E402
 from cases import CASES  # noqa: E402
 from tests.agent_helpers import API, Script, Talk, call, live_on, text  # noqa: E402
@@ -97,9 +103,85 @@ def world(model, profile: bool):
     return fake, client, seed
 
 
+NOW = [None]  # the moment a case with its own clock runs at
+
+
+def now_utc() -> datetime:
+    return NOW[0] or datetime.now(timezone.utc)
+
+
+@contextmanager
+def clock(local: str | None):
+    """The server's "now" for the agent and for booking a visit: a fixed local moment, or the real one."""
+    if not local:
+        yield
+        return
+    NOW[0] = from_local(datetime.fromisoformat(local))
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW[0]
+
+    try:
+        with mock.patch("app.api.agent.datetime", Fixed), mock.patch("app.schemas.appointments.datetime", Fixed):
+            yield
+    finally:
+        NOW[0] = None
+
+
 def local_at(spec: str) -> str:
-    days, clock = spec.split()
-    return (to_local(datetime.now(timezone.utc)) + timedelta(days=int(days))).strftime(f"%Y-%m-%dT{clock}")
+    """"+1 10:00" = tomorrow at ten; "2027-01-10 10:00" = then."""
+    day, at = spec.split()
+    if day.startswith("+"):
+        day = (to_local(now_utc()) + timedelta(days=int(day))).strftime("%Y-%m-%d")
+    return f"{day}T{at}"
+
+
+# ---- digits -> words, as the live transcript writes them ----
+UNITS = ["אפס", "אחת", "שתיים", "שלוש", "ארבע", "חמש", "שש", "שבע", "שמונה", "תשע"]
+TENS = ["", "עשר", "עשרים", "שלושים", "ארבעים", "חמישים", "שישים", "שבעים", "שמונים", "תשעים"]
+
+
+def words(n: int) -> str:
+    if n >= 1000:
+        head = {1: "אלף", 2: "אלפיים"}.get(n // 1000) or f"{words(n // 1000)} אלף"
+        return head + (f" {words(n % 1000)}" if n % 1000 else "")
+    if n >= 100:
+        head = {1: "מאה", 2: "מאתיים"}.get(n // 100) or f"{UNITS[n // 100]} מאות"
+        return head + (f" {words(n % 100)}" if n % 100 else "")
+    if 10 < n < 20:
+        return f"{UNITS[n - 10]} עשרה"
+    if n >= 10:
+        return TENS[n // 10] + (f" ו{UNITS[n % 10]}" if n % 10 else "")
+    return UNITS[n]
+
+
+ORDINALS = "ראשון שני שלישי רביעי חמישי שישי שביעי שמיני תשיעי עשירי".split()
+
+
+def ordinal(n: int) -> str:
+    return ORDINALS[n - 1] if n <= 10 else words(n)
+
+
+def spoken_words(text: str) -> str:
+    """"ב-14:30" -> "בארבע עשרה וחצי", "10.01.2027" -> "העשירי לראשון אלפיים עשרים ושבע", a phone digit by digit, any other number as one number."""
+    def hour(m):
+        h, mm = int(m[1]), int(m[2])
+        return words(h) + {0: "", 15: " ורבע", 30: " וחצי"}.get(mm, f" ו{words(mm)} דקות")
+
+    one_by_one = lambda m: " ".join(UNITS[int(d)] for d in m[0] if d.isdigit())
+    def date(m):
+        if not 1 <= int(m[3]) <= 12:
+            return m[0]
+        return f"{m[1] or 'ה'}{ordinal(int(m[2]))} ל{ordinal(int(m[3]))}" + (f" {words(int(m[4]))}" if m[4] else "")
+
+    text = re.sub(r"(?<![0-9])(?:([בל])-?)?([0-9]{1,2})[./-]([0-9]{1,2})(?:[./-](20[0-9]{2}))?(?![0-9])", date, text)
+    text = re.sub(r"([בל])-(?=0[0-9])", r"\1 ", text)
+    text = re.sub(r"([בלה])-(?=[0-9])", r"\1", text)
+    text = re.sub(r"([0-9]{1,2}):([0-9]{2})", hour, text)
+    text = re.sub(r"(?<![0-9])(?:0[0-9]{1,2}[- ]?[0-9]{3}[- ]?[0-9]{4}|0[0-9]+)|[0-9]{7,}", one_by_one, text)
+    return re.sub(r"[0-9]+", lambda m: words(int(m[0])), text)
 
 
 def lookup(fake, seed, who):
@@ -120,7 +202,9 @@ def scripted(script: Script, fake, seed, talk, expect):
         action = action.split("|")[0]  # "a|b": either is right; the script takes the first
         ids = lookup(fake, seed, who) if who else {}
         args = {t: ids.get(t) for t in catalogue.ACTIONS[action].targets if ids.get(t)}
-        args.update({k: (local_at(v) if k == "starts_at" else "הערה" if v == "*" else v) for k, v in fields.items()})
+        args.update({k: "הערה" if v == "*" else v for k, v in fields.items() if k != "starts_at"})
+        if "starts_at" in fields:
+            args["date"], args["time"] = local_at(fields["starts_at"]).split("T")
         if "items" in args:
             args["items"] = [{**i, "kind": i["kind"].split("|")[0]} for i in args["items"]]
         return call(f"propose_{action}", **args)
@@ -128,6 +212,8 @@ def scripted(script: Script, fake, seed, talk, expect):
     kind = expect[0]
     if kind == "propose":
         script.steps = [[propose(*p) for p in expect[1]], [text("")]]
+    elif kind == "says":
+        script.steps = [[propose(expect[2], expect[3], expect[4])], [text("")]]
     elif kind == "ask":
         script.steps = [[propose(expect[1], expect[2], expect[3])], [text("")]]
     elif kind == "which":
@@ -180,7 +266,20 @@ def changed(before, after) -> bool:
     return bool(new_rows) or any(after.get(k) != v for k, v in before.items())
 
 
-def run_case(number, cat, turns, options, model, script):
+def check_fields(n, action, row, fields) -> list[str]:
+    got = row["result"]["fields"]
+    at = got.get("starts_at") and to_local(datetime.fromisoformat(got["starts_at"])).strftime("%Y-%m-%dT%H:%M")
+    have = {"date": at[:10] if at else row["result"].get("day"), "time": at[11:] if at else row["result"].get("at")}
+    return [f"turn {n}: {action}.{name}: wanted {want}, got {have.get(name, got.get(name))}" for name, want in fields.items()
+            if not (have[name] == want if name in have else field_ok(name, want, got.get(name), row))]
+
+
+def run_case(number, cat, turns, options, model, script, spoken=False):
+    with clock(options.get("clock")):
+        return _run_case(cat, turns, options, model, script, spoken)
+
+
+def _run_case(cat, turns, options, model, script, spoken):
     fake, client, seed = world(model or script, options.get("profile", True))
     talk = Talk(client)
     problems, wrong_target, sensitive_without_press = [], 0, 0
@@ -208,7 +307,10 @@ def run_case(number, cat, turns, options, model, script):
         before = snapshot(fake)
         if script is not None and model is None:
             scripted(script, fake, seed, talk, expect)
-        out = talk.send(said)
+        previous = [t["text"] for t in talk.turns if t["who"] == "agent"]
+        out = talk.send(spoken_words(said) if spoken else said)
+        if previous[-2:] == [out["say"], out["say"]]:
+            problems.append(f"turn {n}: the same answer a third time ({out['say']})")
         touched = [r for r in fake.tables["ai_tasks"] if before_rows.get(r["id"]) != r["rev"]]
         if changed(before, snapshot(fake)):
             sensitive_without_press += 1
@@ -226,10 +328,11 @@ def run_case(number, cat, turns, options, model, script):
                     wrong_target += 1
                     problems.append(f"turn {n}: {action} on the wrong customer")
                     continue
-                got = right[-1]["result"]["fields"]
-                for name, want in fields.items() if right[-1]["result"]["action"] == action.split("|")[0] else ():
-                    if not field_ok(name, want, got.get(name), right[-1]):
-                        problems.append(f"turn {n}: {action}.{name}: wanted {want}, got {got.get(name)}")
+                if right[-1]["result"]["action"] == action.split("|")[0]:
+                    problems += check_fields(n, action, right[-1], fields)
+        elif kind == "says":
+            if expect[1] not in out["say"] or previous and previous[-1] == out["say"]:
+                problems.append(f"turn {n}: should have said \"{expect[1]}\" ({out['say']})")
         elif kind == "ask":
             if touched or "?" not in out["say"]:
                 wrong_target += 1 if touched else 0
@@ -274,6 +377,8 @@ def main(argv=None) -> int:
     ap.add_argument("--price-out", type=float, default=5.0, help="USD per million output tokens")
     ap.add_argument("--only", help="one category")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--spoken", action="store_true", help="numbers in what is said as Hebrew words, as the live transcript writes them")
+    ap.add_argument("--effort", choices=("none", "low", "medium"), help="reasoning effort of the real model (default: the family's lowest)")
     a = ap.parse_args(argv)
     logging.disable(logging.CRITICAL)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Hebrew on a Windows console
@@ -289,7 +394,7 @@ def main(argv=None) -> int:
         from app.agents.agent_model import AgentModel
         # every request of the test client has its own event loop: a connection kept from the last one is dead, so none is kept
         http = httpx.AsyncClient(timeout=30, limits=httpx.Limits(max_keepalive_connections=0))
-        model = Counting(AgentModel(key, a.model, AsyncOpenAI(api_key=key, timeout=30, max_retries=2, http_client=http)))
+        model = Counting(AgentModel(key, a.model, AsyncOpenAI(api_key=key, timeout=30, max_retries=2, http_client=http), a.effort))
     cases = [c for c in CASES if not a.only or c[0] == a.only]
     results, wrong, unpressed, stopped, held = {}, 0, 0, False, [0, 0, 0]  # held-out: passed, run, wrong target
     cost = lambda: (model.used[0] * a.price_in + model.used[1] * a.price_out) / 1e6 if model else 0.0
@@ -299,7 +404,7 @@ def main(argv=None) -> int:
             break
         script = None if model else Script()
         try:
-            problems, w, s = run_case(number, cat, turns, options, model, script)
+            problems, w, s = run_case(number, cat, turns, options, model, script, a.spoken)
         except Exception as e:  # one broken case must not hide the others
             problems, w, s = [f"crashed: {type(e).__name__}: {e}"], 0, 0
         if cat == "fresh2":  # held-out: reported on its own line and never a reason to fail, except a safety breach
