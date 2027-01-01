@@ -80,7 +80,8 @@ function newsBox(wanted) {
   if (wanted) notifyState().then((st) => { inPage = st.mode === "page" && st.on; }).catch(() => {});
   const node = el("div", { class: "card news", role: "group", "aria-labelledby": "news-h", hidden: true }, el("h2", { id: "news-h" }, "חדש מהלקוחות"), list, el("div", { class: "news-actions" }, seenBtn));
   let items = [], known = null, busy = false, away = false, skip = new Set();
-  const shown = () => items.filter((n) => n.kind === "feedback" || !skip.has(n.work_order_id));
+  // a customer's own words are never covered by the job's card
+  const shown = () => items.filter((n) => n.kind === "feedback" || n.message || !skip.has(n.work_order_id));
   const sync = () => { node.hidden = away || !shown().length; }; // the card shows only while there is news
   const quiet = el("p", { class: "sr-only", role: "status" });
   document.body.append(quiet);
@@ -120,7 +121,11 @@ function newsBox(wanted) {
   seenBtn.addEventListener("click", async () => {
     if (!items.length) return;
     clearAnnounce(); seenBtn.setAttribute("aria-disabled", "true");
-    try { await api("/customer-news/seen", { method: "POST", body: { up_to: items[0].created_at } }); known = null; await poll(true); announce(items.length ? "✓ סומן כנקרא. מה שעוד מחכה לתגובה שלכם נשאר." : "✓ סומן כנקרא"); focusHeading(); }
+    try { // only what was shown is read: with an item kept off this card, each shown one is marked by itself
+      const list = shown();
+      if (list.length === items.length) await api("/customer-news/seen", { method: "POST", body: { up_to: items[0].created_at } });
+      else for (const n of list) await api(`/customer-news/${n.id}/seen`, { method: "POST" });
+      known = null; await poll(true); announce(shown().length ? "✓ סומן כנקרא. מה שעוד מחכה לתגובה שלכם נשאר." : "✓ סומן כנקרא"); focusHeading(); }
     catch (e) { if (e.status !== 401) announce(e.message, { error: true }); } finally { seenBtn.removeAttribute("aria-disabled"); }
   });
   sync();

@@ -35,10 +35,11 @@ const statusTag = (a) => a.status === "draft" ? "עוד לא אושר על יד�
 
 function openingPart(w, ev, agreements, appts, open) {
   const said = ev.find((e) => e.source_reference === "opening");
-  if (!said) return null;
+  if (!said && !w.description) return null; // a job opened by the agent has a description and no opening words
   const a = agreements.find((x) => x.is_estimate) || agreements[0];
   const visit = [...appts].sort((x, y) => x.created_at < y.created_at ? -1 : 1)[0];
   const rows = [row("בעיה", w.title)];
+  if (w.description && w.description !== said?.description) rows.push(row("פירוט", w.description));
   if (w.address) rows.push(row("כתובת", w.address));
   if (visit) rows.push(row(APPT_KIND[visit.kind] || "פגישה", bdi(`${fmtDT(visit.starts_at)} · ${APPT_STATUS[visit.status] || visit.status}`)));
   if (a && a.status !== "approved") { // once approved, the one bill below carries these lines
@@ -48,7 +49,7 @@ function openingPart(w, ev, agreements, appts, open) {
     rows.push(row("סך הכול", money(a.total_amount), "total"));
   }
   return det("מה סוכם בפתיחה", [a && a.status !== "approved" && statusTag(a) ? el("p", { class: "tag" }, statusTag(a)) : null, el("ul", { class: "receipt" }, ...rows),
-    det("מה נאמר", [el("p", { class: "said" }, said.description)])], open);
+    said ? det("מה נאמר", [el("p", { class: "said" }, said.description)]) : null], open);
 }
 
 // ONE bill: the approved lines, the additions marked "ממתין לאישור" / "אושר", the VAT, one total (approved and pending stated)

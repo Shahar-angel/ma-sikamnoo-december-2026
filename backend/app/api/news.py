@@ -121,7 +121,8 @@ async def customer_news(user: AuthUser = Depends(current_user), sb: Supabase = D
         items.append({"id": r["id"], "created_at": r["created_at"], "text": one_line(group, needs), "work_order_id": r["work_order_id"],
                       "customer_id": w["customer_id"], "customer_name": names.get(w["customer_id"], "לקוח"),
                       "kind": "feedback" if r["source_reference"] == "feedback" else "answer",
-                      "needs_action": needs and not done, "handled": bool(done)})
+                      "needs_action": needs and not done, "handled": bool(done),
+                      "message": r["event_type"] == EventType.customer_communication.value})
     return {"items": items[:MAX_UNSEEN]}
 
 

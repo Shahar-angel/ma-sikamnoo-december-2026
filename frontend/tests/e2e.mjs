@@ -918,6 +918,7 @@ await step('profile page: no sideways scroll at 375 and 320 (a real phone viewpo
 
 // ---------- round 2 fixes: the opening sentence, voice navigation, the card's whole job, the previous times, the job summary ----------
 const apiPost = (p, body) => page.evaluate(async (p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, p, body);
+const apiCall = (method, p, body) => page.evaluate(async (m, p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: m, headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, method, p, body);
 const tomorrowDMY = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('day')}.${g('month')}.${g('year')}`; };
 const tomorrowISO = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('year')}-${g('month')}-${g('day')}`; };
 const tomorrowLocal = (hm) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(new Date(Date.now() + 864e5)); const g = (t) => p.find((x) => x.type === t).value; return `${g('day')}.${g('month')}.${g('year')} ${hm}`; };
@@ -1192,6 +1193,7 @@ await step('portal page: one request, two buttons ("מאשר/ת" / "לא מאש�
   await page.click('#fx-send'); await waitText('dialog', '✓ נשמר ומחכה'); const w = waText(await opened()); has(w, 'ביקור אבחון', 'wa: the same visit again'); has(w, 'לאישור או דחייה', 'wa: asks'); await closeSheet();
   await waitText('#content', 'ממתין ללקוח'); eq(await page.$('.job-notice'), null, 'the notice is gone once it was sent again'); eq((await text('.stage-panel')).includes('הלקוח דחה'), false, 'the visit shown is the new one, not the refused one');
   const tok = (await apiPost(`/work-orders/${R3.wo}/portal-link`, {})).body.url.split('#')[1]; eq((await portalAsk(tok)).status, 200, 'and approved');
+  await apiCall('PATCH', `/work-orders/${R3.wo}`, { description: 'להביא סולם' }); await go(`/pages/job.html?id=${R3.wo}`); await waitText('#content', 'להביא סולם');
   R3.token = tok;
 });
 
@@ -1284,7 +1286,6 @@ await step('menu: a button in the top band (opposite the logo) opens the list of
 const R4 = {};
 // the profile is replaced as a whole, as the settings form does: send everything back, only the choice changes
 const setNotify = async (v) => { const p = await apiGet('/profile'); const keys = ['full_name', 'phone', 'business_name', 'vat_mode', 'diagnosis_enabled', 'a11y_contact_name', 'a11y_contact_phone', 'a11y_contact_email', 'website', 'owner_email']; return apiCall('PUT', '/profile', { ...Object.fromEntries(keys.filter((k) => p[k] != null).map((k) => [k, p[k]])), notifications: v }); };
-const apiCall = (method, p, body) => page.evaluate(async (m, p, body) => { const s = JSON.parse(sessionStorage['ms.session']); const r = await fetch('/api/v1' + p, { method: m, headers: { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json() }; }, method, p, body);
 const urlAlone = (t) => { const L = t.split('\n'); eq(/^https:\/\/\S+$/.test(L.at(-1)), true, 'the link alone on the last line'); eq(/:$/.test(L.at(-2)), true, 'a label line right before it'); eq(t.split('/portal.html#').length, 2, 'one link'); };
 const tokOf = async () => /#([A-Za-z0-9_-]{43})/.exec(waText(await opened()))[1];
 const clickNext = async (sel) => { await page.waitForSelector(sel); await page.click(sel); };
@@ -1405,6 +1406,13 @@ await step('home "חדש מהלקוחות": a portal answer appears (with the cu
   // owner notes 18.12: opening or "mark all" does not clear an item that still needs him; a new estimate handles it
   const waiting = (await apiGet('/customer-news')).items.find((i) => i.work_order_id === w2); eq(waiting.needs_action, true, 'declined needs the professional');
   eq((await apiCall('POST', `/customer-news/${waiting.id}/seen`)).status, 200, 'opened');
+  // N5: a message the customer wrote is shown even when the job waits under "מחכה לכם", and "mark all" reads only what was shown
+  const item = (id, message, text) => ({ id, created_at: new Date().toISOString(), text, work_order_id: w2, customer_id: F.customer.id, customer_name: 'רותם בדוי', kind: 'answer', needs_action: false, handled: false, message });
+  rules.re.push({ re: /^GET \/api\/v1\/customer-news$/, res: { status: 200, body: { items: [item('11111111-1111-4111-8111-111111111111', false, 'הלקוח אישר את המועד'), item('22222222-2222-4222-8222-222222222222', true, 'אפשר להקדים?')] } } });
+  rules.re.push({ re: /^POST \/api\/v1\/customer-news\/2{8}-[0-9a-f-]+\/seen$/, res: { status: 200, body: { seen: true } } });
+  await go('/pages/home.html'); await waitText('.news', 'אפשר להקדים?'); await waitText('.mine-card', 'רותם בדוי');
+  await page.waitForFunction(() => !document.querySelector('.news').textContent.includes('אישר את המועד'), { timeout: 8000 * SLOW });
+  const before = rules.re.length; await page.click('#news-seen'); await waitText('#status', 'סומן כנקרא'); eq(rules.re.length, before - 1, 'the shown message was marked by itself');
   const ag2 = (await apiPost(`/work-orders/${w2}/agreements`, { items: [{ kind: 'part', description: 'ברז', amount: '80.00' }], add_vat: false, is_estimate: true, terms: 'הצעת מחיר חדשה' })).body; await apiPost(`/agreements/${ag2.id}/submit`, { version: ag2.version });
   const mine = async () => (await apiGet('/customer-news')).items.filter((i) => i.work_order_id === w2);
   eq((await mine()).length, 0, 'opened before and now handled: it has left home (the "טופל" mark for an item not yet opened is covered by the backend tests)');

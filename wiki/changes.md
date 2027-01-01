@@ -2711,3 +2711,10 @@
 - עודכן: ` frontend/tests/loop.e2e.mjs `
 - עודכן: ` frontend/tests/messages.test.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 19:06] feature/launch-round
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/jobview.js `
+- עודכן: ` frontend/tests/e2e.mjs `
+- עודכן: ` wiki/log.md `
