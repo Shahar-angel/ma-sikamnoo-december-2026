@@ -192,6 +192,7 @@ class Said:
         self.day = self.at = None  # what is known of an open item's date and hour: kept until both are there
         self.tried = {}  # values refused on an earlier turn: a text, name, address or date the model repeats is accepted
         self.refused = {}  # values refused now
+        self.asked_far = None  # a far date the item already holds
         self.own = set()  # the professional's own saved details: "אני" as the accessibility contact
         self.tokens = [_tokens(t) for t in turns]
         # each turn, cut where it was corrected
@@ -389,11 +390,17 @@ class Said:
         day = self._day(md, self.day, bool(date_s) and self.tried.get("starts_at") == date_s)
         at, question = self._hour(mt, self.at)
         self.day, self.at = day, at
+        latest = self.tokens[-1] if self.tokens else []
         if day is None:
+            if {"אתמול", "שלשום", "מאתמול"} & set(latest):
+                return None, f"{PAST}: זה היה לפני היום. {DATE_QUESTION}"
             return None, DATE_QUESTION
         if day < local_now.date():
             self.day = None
             return None, f"{PAST}: הבנתי {day_he(day)}. {DATE_QUESTION}"
+        if (day - local_now.date()).days > 300 and day != self.asked_far and not any(str(day.year) in t or "אלפיים" in t for t in self.turns):
+            self.day = None  # "31 בדצמבר" said in January: never jump almost a year without saying so
+            return None, f"{day_he(day)} זה בעוד כמעט שנה. אם התאריך כבר עבר, אמרו תאריך אחר; ואם התכוונתם אליו, אמרו גם את השנה."
         if at is None:
             return None, f"{day_he(day)}. {question}"
         utc = H.from_local(datetime.combine(day, at))

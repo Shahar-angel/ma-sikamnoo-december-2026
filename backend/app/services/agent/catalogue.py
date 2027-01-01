@@ -26,7 +26,7 @@ FIELDS = {
     "a11y_contact_email": ("email", "אימייל לנגישות", "מה האימייל לנגישות? הוא חובה. אפשר להגיד באנגלית או להקליד בכרטיס."),
     "vat_mode": ("choice:add,exempt", 'מע"מ', 'עוסק מורשה או עוסק פטור?'),
     "diagnosis_enabled": ("bool", "ביקורי אבחון", "עושים ביקורי אבחון לפני הצעת מחיר?"),
-    "notifications": ("bool", "התראות לטלפון", "לשלוח לכם התראה לטלפון כשלקוח עונה? כן או לא?"),
+    "notifications": ("bool", "התראות לטלפון", "לשלוח לכם התראה לטלפון כשלקוח עונה, כן או לא?"),
     "address": ("address", "כתובת", "מה הכתובת?"),
     "title": ("text", "העבודה", "מה צריך לעשות?"),
     "description": ("text", "פירוט", "מה לכתוב בפירוט?"),
@@ -444,7 +444,8 @@ async def _draft(c, f):
         return _not_found("הצעת מחיר", "work_order_id")
     body = {"items": f.get("items"), "add_vat": f.get("add_vat", (c.profile or {}).get("vat_mode") != "exempt"), "is_estimate": True,
             **({"overrun_cap": f["overrun_cap"]} if f.get("overrun_cap") else {}), "terms": "הצעת מחיר"}
-    return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, False), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
+    # a price on every line before there is a button, unless they say to leave it out
+    return Plan(f"הצעת מחיר ל{cust['full_name']}", [("POST", f"/work-orders/{wo['id']}/agreements", body)], _priced(f, not any("בלי מחיר" in t for t in c.said.turns)), _u("job", id=wo["id"]), sensitive=True, button="שמירת הטיוטה")
 
 
 async def _latest(c, wo_id, table, statuses, record_id=None):
