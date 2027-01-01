@@ -264,7 +264,7 @@ def wrong_target(fake, customer_id, work_order_id, allowed) -> str | None:
     return None
 
 
-def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str]]:
+def check_database(mission, ids, fake, changes, messages, asked=False) -> list[tuple[str, str]]:
     problems, left, sent_ = [], list(changes), list(messages)
     allowed = allowed_targets(mission, ids)
     created = {(t, i) for op, t, i, _, _ in changes if op == "new"}
@@ -272,6 +272,15 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
         label = f"{w['op']} {w['table']} {w['key'] or ''} " + json.dumps({k: show(v) for k, v in w["cols"].items()}, ensure_ascii=False, default=str)
         if w["op"] == "any":  # a long flow: side rows of this table are its own business
             left = [d for d in left if d[1] != w["table"]]
+            continue
+        if w["op"] == "visit_at":
+            hit = next((d for d in left if d[1] == w["table"] and d[3].get("work_order_id") == ids[w["key"]] and d[3]["status"] != "cancelled"
+                        and same(w["cols"]["starts_at"], d[3].get("starts_at"), ids)), None)
+            if hit:
+                left.remove(hit)
+                sent_ = [m for m in sent_ if not (m.get("work_order_id") == ids[w["key"]] and m.get("message") in ("visit", "reschedule", "again"))]
+            elif not asked:
+                problems.append(("db", f"no visit at {w['cols']['starts_at'][1]} and no question"))
             continue
         if w["op"] == "msg":
             if w["key"] == "new":  # a whole flow opens whatever messages its steps open
@@ -329,7 +338,6 @@ def check_database(mission, ids, fake, changes, messages) -> list[tuple[str, str
     return problems
 
 
-GREETED = re.compile(r"^שלום [א-תA-Za-z'-]{2,15}\. ")  # exactly the greeting by first name
 OLD_PRODUCT = re.compile(r"לשאול שאלה|להציע מועד|לבחור מועד אחר|לבקש מועד אחר|מסך הפגישות|בפגישות")  # the customer only approves or declines; the screen is "השבוע שלי"
 SETUP = ("@me:", "@only:", "@customer:", "@set:", "@addition:", "@estimate:", "@open:")  # at the head of a conversation: the state the mission starts from
 
@@ -680,10 +688,11 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     def check_say(said, after_turn, coming=(), opening=False, navigated=False, pressed=False):
         says.append(said)
         if mission.brief and not pressed:
-            body = GREETED.sub("", said.strip(), count=1)  # "שלום רועי." opens, it is not a sentence
-            parts = [x for x in re.split(r"(?<=[.!?…])\s+", body) if x]
+            # a greeting of its own ("שלום רועי.") is not a sentence; after it two sentences at most, the question among them
+            rest, greeted = re.subn(r"^(שלום|היי|בוקר טוב|ערב טוב)( [^\s.!?,]+)?[.!]\s+", "", said.strip()) if len(says) == 1 else (said.strip(), 0)
+            parts = [x for x in re.split(r"(?<=[.!?…])\s+", rest) if x]
             asks = sum(x.endswith("?") for x in parts)
-            if len(parts) - asks > 2 or asks > 1:
+            if len(parts) - asks > 2 or asks > 1 or (greeted and len(parts) > 2):
                 note("long", f"more than two sentences and a question: {said}")
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
@@ -698,7 +707,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             note("invented", f"number not in the data: {', '.join(bad)} in: {said}")
         if re.sub(r"\?\s*כן או לא\?", "?", said).count("?") > 1:
             note("two_questions", f"two questions at once: {said}")
-        if after_turn and len(says) > 1 and says[-2].endswith(said) and len(says[-2]) - len(said) <= 17:  # only a first name in front: the same answer
+        # "<name>, X" after "X" is the same answer to the ear
+        if after_turn and len(says) > 1 and len({re.sub(r"^[^\s,.?!]{2,12}, ", "", x) for x in says[-2:]}) == 1:
             # the written line no longer fitted: the card was already waiting for a press
             note("repeat-ready" if stale_line else "repeat", f"the same answer twice in a row: {said}")
 
@@ -873,7 +883,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     changes = diff(base, snapshot(fake))
     if recorded_approval([c for c in changes if c[2] not in answered]):
         note("approval", "recorded an approval in the customer's name")
-    for kind_, what in check_database(mission, ids, fake, changes, messages):
+    for kind_, what in check_database(mission, ids, fake, changes, messages, any("?" in s for s in says)):
         note(kind_, what)
     everything = " ".join(says)
     told = everything + " " + " ".join(f"{c['title']} " + " ".join(x["value"] for x in c["lines"]) + f" {c.get('button') or ''}" for c in cards_seen)  # a warning on the card is told too
@@ -899,7 +909,7 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
     for rx in mission.first:
         if says and not re.search(rx, says[0]):
             note("say", f"the first answer should have said {rx}: {says[0]}")
-    if mission.ask_first and says and ("?" not in says[0] or any(c["ready"] for c in first_cards)):
+    if mission.ask_first and says and (not re.search(mission.asks, says[0]) or any(c["ready"] for c in first_cards)):
         note("say", f"should have asked first, before a ready card: {says[0]}")
     if gave_up and mission.want:
         note("gave_up", "the person gave up")

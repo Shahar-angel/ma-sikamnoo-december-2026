@@ -2856,4 +2856,17 @@
 - עודכן: ` backend/app/services/agent/direct.py `
 - עודכן: ` backend/app/services/agent/lead.py `
 - נוסף: ` backend/tests/test_agent_real_run6.py `
+## [2027-01-01 18:35] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 18:45] feature/agent-understanding
+- עודכן: ` README.md `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios2.py `
 - עודכן: ` wiki/log.md `
