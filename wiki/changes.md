@@ -2095,3 +2095,7 @@
 - נוסף: ` supabase/migrations/20270101090000_answer_request.sql `
 - עודכן: ` supabase/tests/db.test.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:29] feature/tester-round
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/tests/test_portal.py `

@@ -396,3 +396,16 @@ def test_secrets_not_in_logs_or_errors(client, fake, caplog):
     assert r.status_code == 502 and "internal" not in r.text and "secret-detail" not in r.text
     for s in (tok, sha(tok), SECRET_VALUE, PUB, "secret-detail"):
         assert s not in caplog.text, s
+
+
+def test_live_links_per_job_are_bounded_and_finishing_the_job_ends_them_all(client, fake):
+    w = open_wo(client)
+    tokens = [link(client, w) for _ in range(7)]
+    live = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None]
+    assert len(live) == 5 and client.get(f"{API}/portal", headers=ptok(tokens[-1])).status_code == 200
+    assert [client.get(f"{API}/portal", headers=ptok(t)).status_code for t in tokens].count(404) == 2
+    for row in live:  # as if they had months left
+        row["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=90)).isoformat()
+    assert client.post(f"{API}/work-orders/{w['id']}/complete", headers=hdr()).status_code == 200
+    assert client.patch(f"{API}/work-orders/{w['id']}", json={"status": "closed"}, headers=hdr()).status_code == 200
+    assert all(datetime.fromisoformat(t["expires_at"]) <= datetime.now(timezone.utc) + timedelta(days=14) for t in live)

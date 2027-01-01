@@ -21,6 +21,7 @@ log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
 SIGN_SECONDS = 120
 AFTER_DONE_DAYS = 14  # a link stops this long after the job is finished (it still opens the final bill until then)
+MAX_LIVE_LINKS = 5  # per job: an earlier message still opens, but a forwarded or forgotten one does not stay alive for ever
 USED_EVERY = timedelta(minutes=1)  # last_used_at is written at most this often per link
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
@@ -53,6 +54,9 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
     expires = datetime.now(timezone.utc) + timedelta(days=days)
     await sv.insert("portal_tokens", {"owner_id": str(owner_id), "work_order_id": str(wo_id),
                                       "token_hash": hash_token(token), "expires_at": expires.isoformat()})
+    live = await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "revoked_at": IS_NULL, "order": "created_at.desc,id.desc"})
+    for old in live[MAX_LIVE_LINKS:]:
+        await sv.update("portal_tokens", {"id": eq(UUID(old["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_created")
     return {"url": f"{settings.portal_base_url}/portal.html#{token}", "expires_at": expires}
 
