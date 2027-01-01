@@ -531,7 +531,7 @@ def planned(ids, action, target, fields):
     args = {}
     if target in world_data.VISITS:
         args = {"appointment_id": ids.get(target), "work_order_id": ids.get(world_data.VISITS[target][0])}
-    elif target in world_data.JOBS:
+    elif target in world_data.JOBS or target == "new":
         args = {"work_order_id": ids.get(target)}
     elif target:
         args = {"customer_id": ids.get(target)}

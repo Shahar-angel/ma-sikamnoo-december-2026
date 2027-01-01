@@ -29,6 +29,14 @@ One server rule, beside `nextstep.py`: `missing(stage, job, ...)` returns ordere
 - Screens (A): on the job page one compact line/card "חסר להמשך" with at most the two most important items, each opens its field; gone when complete. Never a wall of warnings, never in the way of the main button.
 - Tests: a whole job from a first sentence to closing by speech alone, with half-answers, "אין לי" and jumps; the same job by pressing alone; both end with the same data and the same screens.
 
+## F. Acceptance of the round: the whole loop (owner, 1.1.2027)
+The screens are the product; the agent is the mentor that improves how they are used. One table, filled from a real run (browser, professional and customer side by side), for each stage: inquiry, diagnosis, estimate, work, addition, move/cancel, finish:
+
+| stage | what the customer got (message, page, app): right and complete | the answer came back and where it appeared, without a reload | what the screen puts first now | guidance line | what the agent says | all three agree |
+
+Variants: approved, declined, no answer for days, time passed, fixed and sent again, diagnosis visits off, customer with no estimate yet, two jobs of one customer. Any cell that fails is fixed before the trial. The run is an automated test (`frontend/tests/loop.e2e.mjs`), not only a manual check.
+
+Adaptive screens: home, board, job and "השבוע שלי" choose what comes first from the same server rules (an answer that arrived, a visit in the next hours, what is overdue, what is missing). No setting, no moving of things while the person is reading.
 ## E. An active guide from the first minute (owner, 1.1.2027)
 
 The owner's words: the agent knows the app inside out, guides and accompanies actively from setting up the profile through everyday work on every screen, answers "what should I do?", takes the person to the right screen, and says what has to be done according to what has accumulated in the app.

@@ -2605,4 +2605,15 @@
 - עודכן: ` tools/agent-exam/deep.py `
 - עודכן: ` tools/agent-exam/missions.py `
 - נוסף: ` tools/agent-exam/scenarios6.py `
+## [2027-01-01 14:36] feature/launch-docs
+- עודכן: ` CLAUDE.md `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 15:34] feature/agent-understanding
+- עודכן: ` CLAUDE.md `
+- עודכן: ` docs/LAUNCH_ROUND.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` wiki/decisions.md `
 - עודכן: ` wiki/log.md `
