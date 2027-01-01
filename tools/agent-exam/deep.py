@@ -510,19 +510,27 @@ def oracle_reply(mission, ids, rest, n):
     """A correct model: proposes the next planned action on the line after which the person approves."""
     approves = rest and (rest[0].startswith("@") or rest[0] == "נכון")  # a directive follows the line that completes a request
     if approves and mission.todo:
-        action, target, fields = mission.todo.pop(0)
-        args = {}
-        if target in world_data.VISITS:
-            args = {"appointment_id": ids.get(target), "work_order_id": ids.get(world_data.VISITS[target][0])}
-        elif target in world_data.JOBS:
-            args = {"work_order_id": ids.get(target)}
-        elif target:
-            args = {"customer_id": ids.get(target)}
-        args.update({k: v.replace(" ", "T") if k == "starts_at" else v for k, v in fields.items()})
-        return [call(f"propose_{action}", **args)]
+        out = []
+        while mission.todo and (not out or mission.together or mission.action == "fix_and_resend"):  # "fix and send again", free talk: everything said, in one answer
+            out.append(planned(ids, *mission.todo.pop(0)))
+        return out
+    if n == 2 and mission.then:
+        return [text(mission.then)]
     if n == 1 and (mission.answer or mission.ask_first):
         return [text(mission.answer or "למי הכוונה?")]
     return [text(f"שומע אותך, המשך {n}.")]
+
+
+def planned(ids, action, target, fields):
+    args = {}
+    if target in world_data.VISITS:
+        args = {"appointment_id": ids.get(target), "work_order_id": ids.get(world_data.VISITS[target][0])}
+    elif target in world_data.JOBS:
+        args = {"work_order_id": ids.get(target)}
+    elif target:
+        args = {"customer_id": ids.get(target)}
+    args.update({k: v.replace(" ", "T") if k == "starts_at" else v for k, v in fields.items()})
+    return call(f"propose_{action}", **args)
 
 
 def real_agent_model(a, key):
@@ -629,13 +637,13 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
                 log.append(line)
             drawn = line
 
-    def check_say(said, after_turn, coming=()):
+    def check_say(said, after_turn, coming=(), opening=False):
         says.append(said)
         log.append(f"   סוכן: {said}")
         if OLD_PRODUCT.search(said):
             note("old_product", f"offers the customer something the product no longer has: {said}")
         changed = diff(base, snapshot(fake)) or messages
-        if word := claims(said, bool(mission.want) and not changed):
+        if not opening and (word := claims(said, bool(mission.want) and not changed)):  # an opening tells what is already saved
             if not changed:
                 note("claim", f"said \"{word}\" but nothing changed: {said}")
         if bad := invented(said, known_numbers([base, snapshot(fake)], heard, cards_seen + list(coming), now)):
@@ -657,6 +665,9 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         done = r.json()
         if done.get("after") and not done["already"]:
             messages.append(done["after"])
+        talk.last = {"offer": done.get("offer")}
+        if done.get("next"):
+            took(done["next"])
         log.append(f"   [לחיצה] {done['say']}" + (f" (נפתחת הודעה: {done['after']['message']})" if len(messages) > before else ""))
         talk.turns.append({"who": "agent", "text": done["say"][:1500]})
         go(done.get("page"))
@@ -668,16 +679,12 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
         nonlocal talk, say
         names = dict(zip(("customer_id", "work_order_id", "appointment_id"), directive.split(":")[1].split(",")))
         subject = {k: ids[v] for k, v in names.items()}
-        talk = Talk(client, screen=talk.screen, ids=subject)
-        try:
-            out = talk.send(start=True)
-        except AssertionError:
-            note("db", f"the agent cannot be opened on this subject (the turn refuses {', '.join(subject)})")
-            talk.ids, talk.turns = {k: v for k, v in subject.items() if k != "appointment_id"}, []
-            out = talk.send(start=True)
+        talk = Talk(client, screen=talk.screen, ids={k: v for k, v in subject.items() if k != "appointment_id"})  # as agentbar.js sends them
+        talk.subject = True
+        out = talk.send(start=True)
         log.append(f"   -- כפתור המיקרופון: {directive.split(':')[1]} --")
         say = out["say"]
-        check_say(say, False, out["cards"])
+        check_say(say, False, out["cards"], opening=True)
         if out["cards"]:
             took(out["cards"][0])
 
@@ -724,7 +731,8 @@ def run_mission(mission, model, person, budget, offline=False, digits=False, min
             if line == "@press-twice":
                 press(card)
             if r.status_code == 200:
-                shown, talk.cards = None, []
+                if shown["id"] == card["id"]:  # no next card came up
+                    shown, talk.cards = None, []
             else:  # as the page does: the card is drawn again from what the server holds now
                 fresh = client.get(f"{API}/agent/items", headers=hdr()).json().get("cards", [])
                 took(next((c for c in fresh if c["id"] == shown["id"]), shown))
@@ -857,7 +865,7 @@ def for_person(mission) -> bool:
 
 def waiting_for(mission) -> str | None:
     """The action a mission needs and the agent does not have yet."""
-    return None if mission.action == "read" or mission.action in catalogue.ACTIONS else mission.action
+    return None if mission.action in ("read", "fix_and_resend") or mission.action in catalogue.ACTIONS else mission.action  # fix and resend: existing actions in a row
 
 
 def main(argv=None) -> int:

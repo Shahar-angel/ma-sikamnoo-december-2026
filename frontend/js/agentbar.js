@@ -5,6 +5,7 @@
 import { api } from "./api.js";
 import { announce, clearAnnounce, el, openSheet, put } from "./dom.js";
 import { cardNode, messageBox } from "./agentcard.js";
+import { showIntro } from "./intro.js";
 
 const SILENCE_MS = 30000, CONNECT_MS = 15000, WARN_S = 60;
 // The transcript may trail the request to understand it, and no event says it is complete: a turn waits until it was quiet for QUIET_MS (at most
@@ -22,6 +23,7 @@ export const framed = window.self !== window.top;
 let bar, stateEl, saidEl, startBtn, muteBtn, endBtn, moreBtn, problem, audio, sr;
 let call = null, frame = null, sheetLog = null, lastCard = null;
 let cards = [], items = [], turns = [], busy = null, waiting = null;
+let subject = null, offer = null; // the customer a button beside it was pressed for; the customer of the last offered step
 
 const say = (m) => { sr.textContent = ""; setTimeout(() => { sr.textContent = m; }, 30); };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* asked again, no harm */ } } };
@@ -30,8 +32,24 @@ const doc = () => (frame ? frame.contentDocument : document);
 const here = () => { const l = win().location.protocol === "about:" ? location : win().location; return l.pathname + l.search; }; // a frame not loaded yet: this page
 function context() {
   const l = win().location, page = (l.pathname.match(/([\w-]+)\.html$/) || [])[1] || "home", id = new URLSearchParams(l.search).get("id");
+  if (subject && subject.page !== here()) subject = null; // they moved on: the screen speaks for itself
+  if (subject) return { screen: page, ids: subject.ids, subject: true };
   return { screen: page, ids: id && page === "customer" ? { customer_id: id } : id && page === "job" ? { work_order_id: id } : {} };
 }
+
+// ---- the small microphone beside a customer (ui.js agentMic): open, or go on with, the conversation about them ----
+function openAbout({ detail }) {
+  if (framed) { window.parent.document.dispatchEvent(new window.parent.CustomEvent("agent:open", { detail: { ...detail } })); return; } // the conversation lives outside the frame
+  const ids = Object.fromEntries(["customer_id", "work_order_id"].filter((k) => detail?.[k]).map((k) => [k, detail[k]]));
+  if (!agentOn()) { // no agent on this device: the screen of that customer, where everything can be typed
+    const to = ids.work_order_id ? `/pages/job.html?id=${encodeURIComponent(ids.work_order_id)}` : ids.customer_id ? `/pages/customer.html?id=${encodeURIComponent(ids.customer_id)}` : null;
+    if (to && here() !== to) location.assign(to); else announce("אין כאן שיחה עם הסוכן. אפשר להמשיך בהקלדה ובכפתורים");
+    return;
+  }
+  subject = { ids, page: here() };
+  if (call?.started) turn(call, null, true); else talkToAgent();
+}
+document.addEventListener("agent:open", openAbout);
 
 // The bar has room for a line or two: a long sentence is cut after a whole word; the transcript has all of it.
 function showSaid(text) {
@@ -118,6 +136,8 @@ const hooks = {
   },
   async saved(done, node, card) {
     forget(card.id);
+    offer = done.offer || null;
+    if (done.next) cards = [...cards.filter((x) => x.id !== done.next.id), done.next]; // one card at a time: the next one comes up
     if (cards.length) lastCard = cards.at(-1); // another card is still waiting: the frame shows it again once the screen has redrawn
     showSaid(done.say);
     if (call) tell(call, done.say, null); else turns.push({ who: "agent", text: done.say }); // in a call, its spoken transcript is the line
@@ -178,7 +198,7 @@ async function turn(c, delegation, start = false, follow = false) {
   if (!start) c.sent = follow ? null : { at: performance.now(), text: userText(), delegation }; // one more turn at most
   const words = turns.findLast((t) => t.who === "user"); // an approval in these words is for the card that was there when they began
   const body = { request_id: crypto.randomUUID(), transcript: turns.filter((t) => t.text.trim()).slice(-24).map((t) => ({ who: t.who, text: t.text.slice(-1500) })),
-    ...context(), cards: words?.card && !words.used ? [words.card] : [], start };
+    ...context(), cards: words?.card && !words.used ? [words.card] : [], start, offer: start ? null : offer };
   const post = () => api("/agent/turn", { method: "POST", body, timeout: 35000 });
   try {
     let out;
@@ -194,6 +214,8 @@ async function turn(c, delegation, start = false, follow = false) {
 
 function apply(c, out, delegation) {
   const was = onScreen();
+  offer = out.offer || null; // a "כן" counts only right after the offer
+  if (out.intro) showIntro();
   problem.hidden = true;
   showSaid(out.say);
   items = out.items || items;
@@ -323,7 +345,7 @@ export function talkToAgent(ev) {
 async function begin() {
   if (call) return;
   const c = call = { over: false, max: window.MS_CONFIG.live.maxSeconds };
-  turns = []; problem.hidden = true; saidEl.textContent = ""; clearAnnounce();
+  turns = []; offer = null; problem.hidden = true; saidEl.textContent = ""; clearAnnounce();
   muteBtn.setAttribute("aria-pressed", "false"); muteBtn.textContent = "השתקה";
   show("connecting"); say("מתחברים"); endBtn.focus();
   await loadItems();

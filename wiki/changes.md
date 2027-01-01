@@ -2490,3 +2490,22 @@
 - עודכן: ` backend/app/services/nextstep.py `
 - עודכן: ` backend/tests/test_board.py `
 - עודכן: ` frontend/js/board.js `
+
+## [2027-01-01 14:37] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/api/agent.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/lead.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/tests/agent_helpers.py `
+- נוסף: ` backend/tests/test_agent_lead.py `
+- עודכן: ` backend/tests/test_agent_security.py `
+- עודכן: ` frontend/js/agentbar.js `
+- עודכן: ` frontend/js/agentcard.js `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/matrix.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- עודכן: ` tools/agent-exam/scenarios4.py `
+- עודכן: ` tools/agent-exam/scenarios5.py `
+- עודכן: ` wiki/log.md `

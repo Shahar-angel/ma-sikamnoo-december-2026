@@ -10,13 +10,13 @@ from app.services.agent.spoken import _date_evidence, day_he, variants
 
 VISIT = ("cancel_visit", "move_visit", "send_visit", "set_reminders")
 # action -> (table, statuses): it acts on a record inside the job
-RECORDS = {"cancel_change": ("changes", ("draft", "pending")), "apply_permission": ("changes", ("draft", "pending")),
+RECORDS = {"cancel_change": ("changes", ("draft", "pending")), "update_change": ("changes", ("draft", "pending")), "apply_permission": ("changes", ("draft", "pending")),
            "revoke_permission": ("permissions", ("draft", "pending", "approved")), "withdraw_estimate": ("agreements", ("pending",))}
 STATUS = {"close_job": ("completed",), "start_work": ("open", "awaiting_action", "awaiting_customer_approval"),
           "finish_job": ("open", "awaiting_action", "awaiting_customer_approval", "in_progress"),
           "schedule_visit": ("open", "awaiting_action", "awaiting_customer_approval", "in_progress")}  # the database's own rule, known before the card
 # said once, with the next step, when the customer has nothing this action could act on
-NOTHING = {**dict.fromkeys(VISIT, "אין ביקור לשנות או לבטל"), "cancel_change": "אין תוספת פתוחה", "apply_permission": "אין תוספת ורשות שמתאימות",
+NOTHING = {**dict.fromkeys(VISIT, "אין ביקור לשנות או לבטל"), "cancel_change": "אין תוספת פתוחה", "update_change": "אין תוספת פתוחה", "apply_permission": "אין תוספת ורשות שמתאימות",
            "revoke_permission": "אין רשות פעילה", "withdraw_estimate": "אין הצעה שמחכה ללקוח", "close_job": "אפשר לסגור רק עבודה שהסתיימה, ואין כזו",
            "start_work": "אין עבודה שמחכה להתחלה", "add_change": "אין עבודה פתוחה",
            "schedule_visit": "אי אפשר לקבוע ביקור: אין עבודה פתוחה (מה שהסתיים כבר לא מקבל ביקורים)"}

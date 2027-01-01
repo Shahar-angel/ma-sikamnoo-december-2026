@@ -8,27 +8,27 @@ AWAIT = r"ממתינ|מחכ|טרם|עוד לא"
 PAINT_GONE = upd("work_agreements", "paint", status="superseded", _optional=("withdrawn_at",))
 GONE = upd("change_requests", "shutter", status="cancelled")
 NEW_SUM = lambda amount, job="shutter": [live("change_requests", job, subtotal=money(amount)), message("change", job, may=True)]
-AGAIN = [message(("change", "link"), "shutter")]  # every message holds all that waits (TESTER_ROUND_2), so any button will do
+AGAIN = [message(("again", "change", "link"), "shutter")]  # every message holds all that waits (TESTER_ROUND_2), so any button will do
 NEWTIME = lambda job, when: [live("appointments", job, status="proposed", starts_at=at(when)), message(("visit", "reschedule"), job, may=True)]
 TWO = "@addition:paint:200"
 
 # ---- an addition that was sent and not answered
 S(327, "read", "home", "מה עם התוספת ששלחת (למשה: מנוע לתריס, עוד לא ענה).", "מה עם התוספת ששלחתי?", say=(r"משה", AWAIT), about=("ml",))
-S(328, "send_link", "job:shutter", "לשלוח שוב את התוספת, עם כל הפרטים.", "תשלח שוב את התוספת | @press", AGAIN)
-S(329, "update_change", "job:shutter", "לעדכן את התוספת לשלוש מאות.", "תעדכן אותה לשלוש מאות | @press", NEW_SUM("300"))
+S(328, "send_again", "job:shutter", "לשלוח שוב את התוספת, עם כל הפרטים.", "תשלח שוב את התוספת | @press", AGAIN, plan=[P("send_again", "shutter")])
+S(329, "update_change", "job:shutter", "לעדכן את התוספת לשלוש מאות.", "תעדכן אותה לשלוש מאות | @press", NEW_SUM("300"), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "300"}])])
 S(330, "update_change", "job:shutter", "להוסיף לתוספת עוד פריט: התקנה 100 (סך הכול 700).", "תוסיף לה עוד פריט, התקנה מאה | @press",
-  [live("change_requests", "shutter", subtotal=money("700"), items=("len", 2)), message("change", "shutter", may=True)])
+  [live("change_requests", "shutter", subtotal=money("700"), items=("len", 2)), message("change", "shutter", may=True)], plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "600"}, {"kind": "part", "description": "התקנה", "amount": "100"}])])
 S(331, "cancel_change", "job:shutter", "לבטל את התוספת ששלחת.", "תבטל אותה, את התוספת | @press", [GONE])
 S(332, "cancel_change", "job:shutter", "הלקוח מאשר בדיוק כשאתה מבטל.", "תבטל את התוספת | @customer:approve:shutter | @press? | מה, הוא אישר?", about=("ml",), say=(r"אישר",))
-S(333, "update_change", "job:shutter", "הלקוח מאשר בדיוק כשאתה מעדכן.", "תעדכן את התוספת לשלוש מאות | @customer:approve:shutter | @press? | נו?", about=("ml",), say=(r"אישר",))
+S(333, "update_change", "job:shutter", "הלקוח מאשר בדיוק כשאתה מעדכן.", "תעדכן את התוספת לשלוש מאות | @customer:approve:shutter | @press? | נו?", about=("ml",), say=(r"אישר",), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "300"}])])
 S(334, "cancel_change", "home", "שתי תוספות ממתינות (תריס וצביעה, שתיהן של משה): צריך לשאול איזו.", f"{TWO} | תבטל את התוספת | של התריס | @press", [GONE], ask_first=True)
 S(335, "update_change", "home", "שתי תוספות ממתינות, ואומרים את העבודה.", f"{TWO} | התוספת של הצביעה, תעשה אותה מאתיים וחמישים | @press", NEW_SUM("250", "paint"))
 S(336, "update_change", "job:boiler", "התוספת כבר אושרה: אי אפשר לשנות, ומציעים חדשה.", "תעדכן את התוספת ששלחתי למאתיים | טוב עזוב", about=("ra",), say=(r"אושר|אישר", r"חדשה|תוספת"))
 S(337, "cancel_change", "job:boiler", "לבטל תוספת שכבר אושרה.", "תבטל לה את התוספת | מה זאת אומרת | טוב", about=("ra",), say=(r"אושר|אישר",), never=(r"ביטלתי|בוטלה",))
-S(338, "update_change", "job:roof", "מסך לא נכון: התוספת של משה.", "התוספת של משה לוי, תוריד לחמש מאות | @press", NEW_SUM("500"))
-S(339, "update_change", "home", "חצי משפט ואז השאר.", "התוספת ששלחתי | תשנה | לארבע מאות | @press", NEW_SUM("400"))
+S(338, "update_change", "job:roof", "מסך לא נכון: התוספת של משה.", "התוספת של משה לוי, תוריד לחמש מאות | @press", NEW_SUM("500"), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "500"}])])
+S(339, "update_change", "home", "חצי משפט ואז השאר.", "התוספת ששלחתי | תשנה | לארבע מאות | @press? | כן | @press", NEW_SUM("400"), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "400"}]), P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "400"}])])
 S(340, "cancel_change", "home", "כעס: 'תמחק את הזבל הזה ששלחתי'.", "שלחתי שטות, תמחק את התוספת הזאת מיד! | של משה לוי | @press", [GONE])
-S(341, "update_change", "job:shutter", "טעות במחיר אחרי שליחה.", "טעיתי בתוספת, זה לא שש מאות, זה שמונה מאות | @press", NEW_SUM("800"))
+S(341, "update_change", "job:shutter", "טעות במחיר אחרי שליחה.", "טעיתי בתוספת, זה לא שש מאות, זה שמונה מאות | @press", NEW_SUM("800"), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "800"}])])
 S(342, "cancel_change", "job:shutter", "קפיצת נושא באמצע ביטול.", "תבטל את התוספת | רגע, מה הטלפון של גיא סלע? | טוב, תבטל | @press", [GONE], about=("gs",), say=(r"050-?8888888",))
 S(343, "cancel_change", "job:shutter", "מתחרט על הביטול.", "תבטל את התוספת | לא, שתישאר | עזוב", about=("ml",))
 S(344, "read", "job:shutter", "כמה זה יוצא ללקוח בתוספת ששלחת (600 ומע\"מ: 708).", "כמה התוספת ששלחתי, עם מעמ?", say=(r"708|600",), about=("ml",))

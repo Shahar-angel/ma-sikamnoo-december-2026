@@ -26,8 +26,8 @@ DIGIT_WORDS = {"אפס": 0, "אחת": 1, "אחד": 1, "שתיים": 2, "שתים
 
 
 def norm(tok: str) -> str:
-    """A number word without the joining vav ("וחמישים" -> "חמישים")."""
-    return tok[1:] if tok.startswith("ו") and tok[1:] in W else tok
+    """A number word without the joining vav ("וחמישים" -> "חמישים"), or without "ל" before a round number ("למאתיים", not "לשני": February)."""
+    return tok[1:] if tok[1:] in W and (tok[0] == "ו" or tok[0] == "ל" and W[tok[1:]][0] not in ("u", "ten")) else tok
 
 
 def number(words: list[str]) -> int | None:
@@ -68,6 +68,12 @@ CURRENCY = {"שקל", "שקלים", 'ש"ח', "שח", "₪"}
 MAX_AMOUNT = Decimal(10_000_000)
 
 
+def _to_round(toks: list[str], i: int) -> bool:
+    """"לשלוש מאות", "לארבעה אלפים": the "ל" of "to" on the digit of a round number."""
+    t = toks[i]
+    return t[:1] == "ל" and t[1:] in W and i + 1 < len(toks) and W.get(norm(toks[i + 1]), ("",))[0] in ("hm", "km")
+
+
 def amounts(toks: list[str]) -> list[dict]:
     """Every number in the tokens: {value: Decimal | None (written but not understood), start, end (token indexes), currency: bool}."""
     out, i = [], 0
@@ -75,11 +81,11 @@ def amounts(toks: list[str]) -> list[dict]:
         t = toks[i]
         if t[0].isdigit() and ":" not in t:
             j, v = i + 1, digits_value(t)
-        elif norm(t) in W:
-            j = i
+        elif norm(t) in W or _to_round(toks, i):
+            j = i + 1
             while j < len(toks) and norm(toks[j]) in W:
                 j += 1
-            n = number([norm(x) for x in toks[i:j]])
+            n = number([norm(t[1:] if _to_round(toks, i) else t), *(norm(x) for x in toks[i + 1:j])])
             v = None if n is None else Decimal(n)
         else:
             i += 1

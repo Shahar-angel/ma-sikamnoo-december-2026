@@ -44,6 +44,8 @@ class TurnIn(In):
     ids: Ids = Field(default_factory=Ids)
     cards: list[Shown] = Field(default_factory=list, max_length=5)
     start: bool = False
+    subject: bool = False  # the ids are the customer the button beside it was pressed for
+    offer: UUID | None = None  # echoed from the last answer: a "כן" now is for that customer's next step
 
 
 class RevIn(In):
@@ -81,6 +83,7 @@ async def turn(body: TurnIn, request: Request, user: AuthUser = Depends(enabled)
     try:
         c = await _ctx(request, user, sb, [t.model_dump() for t in body.transcript], body.screen,
                        {k: str(v) for k, v in body.ids.model_dump().items() if v})
+        c.subject, c.offer = body.subject, body.offer and str(body.offer)
         out = await brain.turn(c, st.agent_model, [{"id": str(s.id), "rev": s.rev} for s in body.cards], body.start)
     except BaseException:
         seen.pop(key, None)
@@ -97,12 +100,17 @@ async def approve(body: ApproveIn, request: Request, user: AuthUser = Depends(en
     c = await _ctx(request, user, sb)
     row = await store.get(sb, body.id)
     done = await brain.execute(c, row, body.rev, "press")
-    hint = ""
+    hint, waiting = "", None
     if not done["already"]:
         if row["result"]["action"] == "set_profile":
             c.profile = await c.api.maybe("/profile")
-        hint = await brain.next_hint(c, row["result"], done["page"])
-    return {**done, "say": f"{'כבר נשמר' if done['already'] else 'נשמר'}: {done['title']}. {hint}".strip(),
+        left = await store.open_items(sb, str(user.id))
+        if left:
+            waiting = brain.card_of(left[0])
+            hint = f"נשאר: {brain.spoken(waiting)}"
+        else:
+            hint = await brain.next_hint(c, row["result"], done["page"])
+    return {**done, "say": f"{'כבר נשמר' if done['already'] else 'נשמר'}: {done['title']}. {hint}".strip(), "offer": c.offered, "next": waiting,
             "items": [brain.summary(i) for i in await store.open_items(sb, str(user.id))]}
 
 

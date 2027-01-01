@@ -1,10 +1,10 @@
 """Situations S391 and on (docs/TESTER_ROUND_2.md): one answer for everything, "fix and send again", every diagnosis path, "השבוע שלי",
 the customer tabs, and the agent opened from a card (@open:<customer>[,job[,visit]]). Expectations are on the data, not on action names."""
-from missions import add, at, cancelled, estimate, live, message, money, new, upd, visit
+from missions import M, P, add, at, cancelled, estimate, live, message, money, new, note, upd, visit
 from scenarios1 import S
 
 AWAIT = r"ממתינ|מחכ|טרם|עוד לא|אין תשובה"
-ANYMSG = ("change", "estimate", "visit", "link", "reschedule")  # any button sends everything that waits
+ANYMSG = ("again", "change", "estimate", "visit", "link", "reschedule")  # any button sends everything that waits
 AFTER = r"אחרי (ה)?(ביקור )?(ה)?אבחון"
 EST = "@estimate:power:900"  # Dana Levy: a diagnosis visit waits (5.1 09:00), and now an estimate waits with it
 NO_ONE = "@customer:reject:power"
@@ -26,18 +26,18 @@ S(391, "read", "job:power", "'אישרה את המועד אבל לא את המח
   say=(r"ביחד|יחד|אחת|הכל|הכול", r"לתקן|תיקון|שוב|קישור"), never=(r"סימנתי|אישרתי",))
 S(392, "read", "customer:dl", "לאשר רק את המועד? אי אפשר.", f"{EST} | היא יכולה לאשר רק את המועד?", about=("dl",), say=(r"ביחד|יחד|אחת|הכל|הכול|לא",))
 S(393, "read", "home", "מה בדיוק מחכה אצל דנה לוי: מועד והצעה יחד.", f"{EST} | מה מחכה אצל דנה לוי?", about=("dl",), say=(r"מועד|ביקור|אבחון", r"הצעה"))
-S(394, "send_link", "job:power", "לשלוח שוב את כל מה שמחכה.", f"{EST} | תשלח לה שוב | @press", [send("power")], about=("power",))
+S(394, "send_again", "job:power", "לשלוח שוב את כל מה שמחכה.", f"{EST} | תשלח לה שוב | @press", [send("power")], about=("power",), plan=[P("send_again", "power")])
 S(395, "read", "home", "הלקוחה לא אישרה (הכול): שורה אחת ולא שתי חדשות.", f"{EST} | {NO_ONE} | {NO_TIME} | מה קרה עם דנה לוי?", about=("dl",), say=(r"לא אישר|דחת|דחה",))
 # ---- fix and send again: time, price, or both (new wording of one request)
 W(396, "fix_and_resend", "job:power", "לתקן רק את המועד ולשלוח שוב: חמישי בתשע. המחיר נשאר.", f"{EST} | {NO_ONE} | {NO_TIME} | תתקן לה רק את השעה ליום חמישי בתשע ותשלח שוב | @press | @press?",
-  both("2027-01-07 09:00", "900"))
+  both("2027-01-07 09:00", "900"), plan=[P("schedule_visit", "power", starts_at="2027-01-07 09:00", visit_kind="diagnosis"), P("send_estimate", "power")])
 W(397, "fix_and_resend", "job:power", "לתקן רק את המחיר ולשלוח שוב: 750. המועד נשאר.", f"{EST} | {NO_ONE} | {NO_TIME} | המועד טוב, רק המחיר שבע מאות וחמישים, תשלח שוב | @press | @press?",
-  both("2027-01-05 09:00", "750"))
-W(398, "fix_and_resend", "customer:dl", "לתקן את שניהם.", f"{EST} | {NO_ONE} | {NO_TIME} | תתקן, יום רביעי בעשר ושמונה מאות, ותשלח | @press | @press?", both("2027-01-06 10:00", "800"))
+  both("2027-01-05 09:00", "750"), plan=[P("schedule_visit", "power", starts_at="2027-01-05 09:00", visit_kind="diagnosis"), P("send_estimate", "power", items=[{"kind": "labor", "description": "עבודה", "amount": "750"}])])
+W(398, "fix_and_resend", "customer:dl", "לתקן את שניהם.", f"{EST} | {NO_ONE} | {NO_TIME} | תתקן, יום רביעי בעשר ושמונה מאות, ותשלח | @press | @press?", both("2027-01-06 10:00", "800"), plan=[P("schedule_visit", "power", starts_at="2027-01-06 10:00", visit_kind="diagnosis"), P("send_estimate", "power", items=[{"kind": "labor", "description": "עבודה", "amount": "800"}])])
 W(399, "fix_and_resend", "home", "'תיקון ושליחה שוב' בלי לומר מה: שואל מה לתקן.", f"{EST} | {NO_ONE} | {NO_TIME} | תיקון ושליחה שוב לדנה לוי | רק מחיר, שבע מאות | @press | @press?",
-  both("2027-01-05 09:00", "700"), ask_first=True)
+  both("2027-01-05 09:00", "700"), ask_first=True, plan=[P("schedule_visit", "power", starts_at="2027-01-05 09:00", visit_kind="diagnosis"), P("send_estimate", "power", items=[{"kind": "labor", "description": "עבודה", "amount": "700"}])])
 W(400, "fix_and_resend", "job:roof", "מסך לא נכון, בכעס ובחצאי משפטים.", f"{EST} | {NO_ONE} | {NO_TIME} | נו היא לא... דנה לוי! | תוריד לה | לשש מאות ותשלח שוב | @press | @press?",
-  both("2027-01-05 09:00", "600"))
+  both("2027-01-05 09:00", "600"), plan=[P("schedule_visit", "power", starts_at="2027-01-05 09:00", visit_kind="diagnosis"), P("send_estimate", "power", items=[{"kind": "labor", "description": "עבודה", "amount": "600"}])])
 # ---- diagnosis: paths a-g
 S(401, "schedule_visit", "job:drain", "a: אבחון בלבד, בלי תשלום.", "תקבע לו ביקור אבחון ביום שלישי בעשר | @press?", [visit("drain", "2027-01-05 10:00", kind="diagnosis"), send("drain", required=False)])
 S(402, "schedule_visit", "job:drain", "a: אבחון בתשלום 150 (מופיע בנפרד ממחיר העבודה).", "אבחון אצל גיא סלע ביום שלישי בעשר, מאה וחמישים שקל | @press",
@@ -87,13 +87,13 @@ S(431, "send_link", "customers", "מכרטיס של משה (ממתין): המש�
 S(432, "send_link", "customers", "'לא, משהו אחר' ואז הערה.", "@open:ml,paint | לא, משהו אחר | תרשום שצריך סולם | נכון",
   [new("work_events", work_order_id=("ref", "paint"), visibility="internal")], first=(r"משה",))
 S(433, "record_note", "customers", "נפתח על משה ומדברים מיד על אבי פרץ.", "@open:ml,paint | אצל אבי פרץ תרשום להביא מפתח | נכון", [new("work_events", work_order_id=("ref", "leak"), visibility="internal")])
-S(434, "update_change", "job:shutter", "מכרטיס התוספת הממתינה: לעדכן לשלוש מאות.", "@open:ml,shutter | תעדכן לשלוש מאות | @press", [live("change_requests", "shutter", subtotal=money("300")), send("shutter", required=False)], first=(PEND,))
+S(434, "update_change", "job:shutter", "מכרטיס התוספת הממתינה: לעדכן לשלוש מאות.", "@open:ml,shutter | תעדכן לשלוש מאות | @press", [live("change_requests", "shutter", subtotal=money("300")), send("shutter", required=False)], first=(PEND,), plan=[P("update_change", "shutter", items=[{"kind": "part", "description": "מנוע לתריס", "amount": "300"}])])
 S(435, "cancel_change", "job:shutter", "מכרטיס התוספת: 'תבטל'.", "@open:ml,shutter | תבטל את זה | @press", [upd("change_requests", "shutter", status="cancelled")], first=(PEND,))
 S(436, "move_visit", "appointments", "ממשבצת בשבוע: 'תזיז בשעה'.", "@open:dk,roof,roof1 | תזיז בשעה | @press", [upd("appointments", "roof1", ("status",), starts_at=at("2027-01-02 11:00")), send("roof", required=False)], first=(r"דנה",))
 S(437, "cancel_visit", "appointments", "ממשבצת: 'תבטל' בלי שם.", "@open:ra,boiler,boiler1 | תבטל | @press", [cancelled("boiler1")], first=(r"רונית",))
 S(438, "set_reminders", "appointments", "ממשבצת: תזכורת יום לפני.", "@open:ap,leak,leak1 | תזכיר לו יום לפני | @press", [new("appointment_reminder_prefs", appointment_id=("ref", "leak1"), day_before=True)], first=(r"פרץ",))
 S(439, "fix_and_resend", "customers", "מהודעת 'לא אישר': 'כן' ואז מה לתקן.", f"{EST} | {NO_ONE} | {NO_TIME} | @open:dl,power | כן | רק המועד, חמישי בתשע | @press | @press?",
-  both("2027-01-07 09:00", "900"), first=(r"דנה", r"לא אישר|דחת|דחה"))
+  both("2027-01-07 09:00", "900"), first=(r"דנה", r"לא אישר|דחת|דחה"), plan=[P("schedule_visit", "power", starts_at="2027-01-07 09:00", visit_kind="diagnosis"), P("send_estimate", "power")])
 S(440, "schedule_visit", "customers", "כפתור 'קביעת מועד' בקול.", "@open:gs,drain | כן | ביום שלישי בעשר | @press", [visit("drain", "2027-01-05 10:00")], first=(r"גיא",))
 S(441, "send_estimate", "customers", "כפתור 'שליחת הצעת מחיר' בקול (טיוטה קיימת).", "@open:dk,tap | כן | @press", [upd("work_agreements", "tap", status="pending"), send("tap")], first=(r"דנה",))
 S(442, "start_work", "customers", "כפתור 'התחלת העבודה' בקול.", "@open:dk,roof | כן | @press?", [upd("work_orders", "roof", status="in_progress", _optional=("started_at",))], first=(r"דנה",))
@@ -106,3 +106,17 @@ S(447, "record_note", "customers", "עוזבים באמצע וחוזרים.", "@
   plan=[("record_note", "shutter", {"text": "המסילה עקומה"})])
 S(448, "record_note", "customers", "כפתור עם שם, וחזרה לאותו כפתור אחרי קפיצה.", "@open:ap,leak | תרשום להביא אטם | נכון | @open:ap,leak | ואצלו גם דבק | נכון",
   [new("work_events", work_order_id=("ref", "leak"), visibility="internal"), new("work_events", work_order_id=("ref", "leak"), visibility="internal")], first=(r"פרץ",))
+
+# ---- launch round, part B: sending again, the agent leads, free talk into the file
+for n, screen, who, said, job in ((1, "job:paint", "משה לוי, ההצעה", "תשלח לו שוב את ההצעה | @press", "paint"),
+                                  (2, "job:boiler", "רונית אברהם, בקשת האישור", "תשלח לה שוב את בקשת האישור | @press", "boiler"),
+                                  (3, "home", "משה לוי, התוספת לתריס", "תשלח שוב למשה לוי את מה שמחכה בתריס | @press", "shutter"),
+                                  (4, "job:shutter", "'נכון' לא שולח: צריך לחיצה", "תשלח לו את זה שוב | נכון | @press", "shutter")):
+    M(f"send_again-{n}", who, screen, "לשלוח שוב את מה שמחכה לתשובה.", "", said, [message("again", job)], plan=[P("send_again", job)])
+M("read-lead1", "what waits", "home", "לשאול מה עכשיו.", "", "מה עכשיו?", say=(r"מחכ",), answer="-")
+M("read-lead2", "what was forgotten", "customers", "לשאול מה שכחת.", "", "מה שכחתי?", say=(r"שכחתם|מחכ",), answer="-")
+M("record_note-lead", "free talk on a job", "job:leak", "לספר מה קרה בביקור: ממצא, מחיר והביקור הבא.", "",
+  "הייתי אצלו, הצינור סדוק, צריך להחליף, ארבע מאות, אני חוזר ביום חמישי בעשר | @press | @press | @press? | @press?",
+  [note("leak", "סדוק"), estimate("leak", "400"), visit("leak", "2027-01-07 10:00")], together=True,
+  plan=[P("record_note", "leak", text="הצינור סדוק, צריך להחליף"), P("draft_estimate", "leak", items=[{"kind": "labor", "description": "החלפת צינור", "amount": "400"}]),
+        P("schedule_visit", "leak", starts_at="2027-01-07 10:00", visit_kind="work")])
