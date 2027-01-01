@@ -1275,8 +1275,9 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
     asked_now = not accepted and spoke and lead.WHAT_NOW.match(heard)
     if asked_now and re.search("סיימתי|גמרתי", heard) and any(i["action"]["key"] == "finish" for i in await lead.board(c)):
         asked_now = None  # a job is at work: "סיימתי" may mean finishing it
-    if asked_now and items and not c.profile:  # the card already holds what was said: never ask it again
-        out["cards"] = [card_of(items[-1])]
+    here = [i for i in items if any(x["id"] == str(i["id"]) for x in shown)]
+    if asked_now and items and (here or not c.profile):  # the card already holds what was said: it comes first, never asked again
+        out["cards"] = [card_of((here or items)[-1])]
         return finish(f"קודם נסיים: {spoken(out['cards'][0])}")
     if asked_now:
         say, first = await (guide.forgotten if "שכחתי" in asked_now[1] else guide.what_now)(c)

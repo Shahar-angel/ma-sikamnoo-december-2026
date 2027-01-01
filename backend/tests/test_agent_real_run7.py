@@ -300,3 +300,17 @@ def test_a_new_turn_cannot_cancel_a_closing_that_began(app, monkeypatch):
         await asyncio.sleep(0.01)
         assert ended == ["s"] and not st.agent_ending
     asyncio.run(go())
+
+
+def test_a_job_said_during_the_profile_is_still_there_after_it_is_saved(app, fake):
+    live_on(app, Script())
+    fake.tables["profiles"] = [p for p in fake.tables["profiles"] if p["id"] != A]
+    script(app).add([call("propose_set_profile", full_name="רועי טל", phone="050-2340000", a11y_contact_email="roy@example.co", notifications=False)])
+    t = Talk(app)
+    t.send("רועי טל, 050-2340000, roy@example.co, בלי התראות")
+    t.send("דניאל רז, 050-7654321, מזגן")
+    r = t.send("נכון")
+    r = t.send("מה עכשיו?")
+    assert "דניאל רז" in r["say"], r["say"]
+    r = t.send("נכון")
+    assert [w["title"] for w in fake.tables["work_orders"]] == ["מזגן"], r["say"]
