@@ -23,6 +23,7 @@ CLOSE = re.compile(r"^[\s.,!]*(?:אז |טוב )?(?:סגור|תסגור|לסגו�
 PRICE_FILL = {"הצעה", "הצעת", "מחיר", "של", "על", "תכין", "להכין", "תרשום", "שקל", "שקלים", 'ש"ח', "₪", "פלוס", "ועוד", "בתוספת", "בלי", "ללא", "לפני", 'מע"מ', "זה", "אז", "טוב"}
 NOT_A_NAME = {"טלפון", "הטלפון", "מספר", "המספר", "שלו", "שלה", "שלי", "תעדכן", "עדכן", "כתובת", "לקוח", "לקוחה", "חדש", "חדשה", "תרשום", "תוסיף", "תשלח", "זה", "הוא", "היא", "כן", "לא"}
 RECENT = timedelta(minutes=30)
+JUST_DUE = timedelta(minutes=20)  # "I am late" is often said just after the hour of the visit
 OPEN_JOB = ("open", "awaiting_customer_approval", "awaiting_action", "in_progress")
 
 
@@ -94,8 +95,8 @@ async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple
         c.sure = r.get("for_customer")
         return "move_visit", {"item_id": late["id"], "work_order_id": r.get("work_order_id"), "appointment_id": r.get("appointment_id"), "delay_minutes": minutes.pop()}
     if LATE.search(heard) and not c.ids.get("work_order_id") and not c.ids.get("customer_id") and not await _named(c, heard):
-        got = (await c.api.get(f"/appointments?from={quote(c.now.isoformat())}&to={quote((c.now + timedelta(days=2)).isoformat())}&limit=30"))["items"]
-        if nxt := next((a for a in sorted(got, key=lambda a: a["starts_at"]) if a["status"] not in ("cancelled", "declined")), None):
+        got = (await c.api.get(f"/appointments?from={quote((c.now - JUST_DUE).isoformat())}&to={quote((c.now + timedelta(days=2)).isoformat())}&limit=30"))["items"]
+        if nxt := next((a for a in sorted(got, key=lambda a: a["starts_at"]) if a["status"] not in ("cancelled", "declined", "completed")), None):
             c.sure = nxt["customer_id"]
             return "move_visit", {"work_order_id": nxt["work_order_id"], "appointment_id": nxt["id"], **({"delay_minutes": minutes.pop()} if len(minutes) == 1 else {})}
     if (person := new_person(heard)) and not await _named(c, person["customer_name"]):

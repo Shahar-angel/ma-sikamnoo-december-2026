@@ -2796,3 +2796,7 @@
 - עודכן: ` tools/agent-exam/scenarios4.py `
 - עודכן: ` tools/agent-exam/scenarios6.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:14] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_round5.py `

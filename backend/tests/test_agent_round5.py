@@ -139,3 +139,19 @@ def test_an_optional_detail_is_asked_once_and_never_instead_of_the_next_step(app
     t = Talk(app)
     first, again = t.send("מה עכשיו?")["say"], t.send("מה קודם?")["say"]
     assert "העסק" not in again and "לפתוח עבודה חדשה" in again, (first, again)
+
+
+def test_late_said_just_after_the_hour_is_that_visit(app, fake):
+    from datetime import timedelta, timezone
+    from tests.agent_helpers import Talk
+    from tests.test_agent import customer, job
+    from tests.conftest import hdr
+    _app(app)
+    cust = customer(app)
+    jobs = [job(app, cust), job(app, cust)]
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    ids = [app.post(f"/api/v1/work-orders/{w['id']}/appointments", json={"kind": "work", "starts_at": (now + timedelta(hours=h)).isoformat()}, headers=hdr()).json()["id"] for w, h in zip(jobs, (3, 20))]
+    next(a for a in fake.tables["appointments"] if a["id"] == ids[0])["starts_at"] = (now - timedelta(minutes=5)).isoformat()
+    t = Talk(app)
+    t.send("אני מאחר")
+    assert t.cards[0]["result"]["appointment_id"] == ids[0], t.last
