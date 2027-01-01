@@ -147,7 +147,7 @@ const noCard = () => page.waitForFunction(() => !(document.querySelector('.agent
 await step('286: the card stays the one of its customer when the screen moves to another; "נכון" saves that one', async () => {
   await home(); await page.click('#mic'); await page.waitForSelector('#agent-ok'); await page.click('#agent-ok'); await waitText('#agent-state', 'מקשיב'); await page.waitForSelector('.agent-frame');
   const before = await notes();
-  await note('להביא אטם'); await speak('אצל דנה כהן תרשום להביא אטם'); await waitApp('.agent-card', 'דנה כהן');
+  await note('להביא אטם'); await speak('אצל דנה כהן בנזילה תרשום להביא אטם'); await waitApp('.agent-card', 'דנה כהן');
   await toScreen(`/pages/customer.html?id=${ids.moshe}`); await waitApp('h1', 'משה');
   await waitApp('.agent-card', 'דנה כהן');
   await speak('נכון'); await waitSent('נשמר');
@@ -157,7 +157,7 @@ await step('286: the card stays the one of its customer when the screen moves to
 
 await step('295, 289, 210: an open card survives ending the call and a reload, and leaves the home list once saved', async () => {
   await home(); await openCall();
-  await note('להביא סולם'); await speak('אצל דנה כהן תרשום להביא סולם'); await waitApp('.agent-card', 'סולם');
+  await note('להביא סולם'); await speak('אצל דנה כהן בנזילה תרשום להביא סולם'); await waitApp('.agent-card', 'סולם');
   await hangUp(); await home();
   await page.waitForSelector('#open-items [data-item]');
   await page.reload({ waitUntil: 'networkidle0' }); await page.waitForSelector('#open-items [data-item]');
@@ -187,7 +187,7 @@ await step('296: the same card pressed in two tabs is saved once', async () => {
 
 await step('274: a profile change in the middle of a customer subject, and back', async () => {
   await home(); await openCall();
-  await note('להביא מסנן'); await speak('אצל דנה כהן תרשום להביא מסנן'); await waitApp('.agent-card', 'מסנן');
+  await note('להביא מסנן'); await speak('אצל דנה כהן בנזילה תרשום להביא מסנן'); await waitApp('.agent-card', 'מסנן');
   await script([{ name: 'propose_set_profile', args: { business_name: 'לוי בדיקה' } }]);
   await speak('רגע, תשנה את שם העסק ללוי בדיקה'); await waitApp('.agent-card', 'לוי בדיקה');
   await clickApp('.agent-card [data-yes]');
