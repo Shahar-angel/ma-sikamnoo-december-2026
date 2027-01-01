@@ -2819,4 +2819,23 @@
 - עודכן: ` docs/guide.html `
 - עודכן: ` frontend/js/agentbar.js `
 - עודכן: ` frontend/tests/live.e2e.mjs `
+## [2027-01-01 17:26] feature/agent-deep-exam
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios7.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:29] feature/agent-deep-exam
+- עודכן: ` tools/agent-exam/scenarios7.py `
+- עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:35] feature/agent-understanding
+- עודכן: ` README.md `
+- עודכן: ` backend/tests/test_agent_deep_exam.py `
+- עודכן: ` docs/AGENT_SCENARIOS.md `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+- נוסף: ` tools/agent-exam/scenarios7.py `
 - עודכן: ` wiki/log.md `
