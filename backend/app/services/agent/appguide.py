@@ -1,8 +1,16 @@
 """What the agent knows about the app (docs/LAUNCH_ROUND.md E4). VERSION changes with the screens. Only the entries that fit the question and
 the screen are given to the model. tests/test_agent_guide.py fails when a screen or an action has no entry."""
+import os
 import re
 
+from app.core.config import Settings
+from app.services.portal import AFTER_DONE_DAYS, APP_DAYS, MAX_LIVE_LINKS
+
 VERSION = "2027-01-01"
+
+LINK_DAYS = int(os.environ.get("PORTAL_TOKEN_DAYS") or Settings.portal_token_days)
+LINK_LIFE = (f"קישור תקף {LINK_DAYS} יום מהשליחה, ואחרי שהעבודה הסתיימה {AFTER_DONE_DAYS} יום לכל היותר. שליחה חוזרת יוצרת קישור חדש, "
+             f"ועד {MAX_LIVE_LINKS} קישורים פעילים לכל עבודה. לקוח ששמר את העבודה באפליקציה שלו: {APP_DAYS} יום מהשימוש האחרון כל עוד היא פתוחה.")
 
 SCREENS = {  # screen -> (its name, one line of what it is for, shown once)
     "home": ("בית", "כאן מדברים או כותבים עבודה חדשה, ורואים מה חדש מהלקוחות ומה מחכה לכם."),
@@ -27,7 +35,7 @@ ENTRIES = [
     (r"להתחיל|לסיים|סיום|לסגור|חשבון|הערה|תמונה|חתימה|מה היה", ("customer", "job"), ("start_work", "finish_job", "close_job", "record_note", "update_job"),
      "העבודה: התחלה אחרי שההצעה אושרה; בזמן העבודה הערות, תמונות ותוספות; בסיום כותבים מה נעשה ושולחים חשבון סופי. תמונה וחתימה רק בלחיצה בתיק העבודה."),
     (r"וואטסאפ|שליחה|לשלוח|קישור|הודעה|sms|מייל ללקוח", ("customer", "job", "customers"), ("send_link", "send_again", "stop_links"),
-     "שליחה ללקוח: האפליקציה לא שולחת לבד, היא פותחת וואטסאפ עם הודעה מוכנה ולוחצים שליחה. בהודעה כל הפרטים וקישור אחד; הקישור תקף 14 יום, שליחה חוזרת יוצרת חדש. קישור שהגיע לאדם הלא נכון: בתיק העבודה, \"עוד פעולות\" ואז \"ביטול הקישורים ללקוח\"."),
+     "שליחה ללקוח: האפליקציה לא שולחת לבד, היא פותחת וואטסאפ עם הודעה מוכנה ולוחצים שליחה. בהודעה כל הפרטים וקישור אחד; " + LINK_LIFE + " קישור שהגיע לאדם הלא נכון: בתיק העבודה, \"עוד פעולות\" ואז \"ביטול הקישורים ללקוח\"."),
     (r"מה הלקוח|הלקוח רואה|אפליקציית הלקוח|העבודות שלי", (), (),
      "הלקוח רואה בדף שמהקישור את אותם פרטים ושני כפתורים: מאשר או לא. מי שרוצה שומר את העבודה באפליקציה שלו. הערות פנימיות הוא לא רואה."),
     (r"התראה|התראות|איך אדע|ענה|חדש מהלקוחות", ("home", "profile"), ("mark_news_seen",),

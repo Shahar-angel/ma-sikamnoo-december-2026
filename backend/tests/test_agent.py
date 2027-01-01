@@ -300,6 +300,7 @@ def test_whole_job_from_estimate_to_final_bill(app, fake):
     def ready(name, said, **args):
         script(app).add([call(f"propose_{name}", work_order_id=w["id"], **args)])
         r = t.send(said)
+        script(app).steps.clear()  # some of these are decided without the model
         assert r["cards"] and r["cards"][0]["ready"], (name, r["say"])
         d = t.press()
         assert d.status_code == 200, (name, d.text)

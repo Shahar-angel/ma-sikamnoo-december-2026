@@ -2758,3 +2758,17 @@
 - עודכן: ` backend/app/services/agent/appguide.py `
 - עודכן: ` tools/agent-exam/scenarios5.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 17:00] feature/agent-understanding
+- עודכן: ` backend/app/agents/hebrew.py `
+- עודכן: ` backend/app/services/agent/appguide.py `
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- נוסף: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/app/services/agent/guide.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_agent_actions.py `
+- עודכן: ` backend/tests/test_agent_guide.py `
+- נוסף: ` backend/tests/test_agent_round5.py `
+- עודכן: ` backend/tests/test_agent_understanding.py `
+- עודכן: ` wiki/log.md `

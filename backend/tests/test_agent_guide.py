@@ -255,6 +255,7 @@ def test_a_whole_job_by_speech_equals_the_same_job_by_buttons(app, fake):
     def speak(tool, said, **args):
         script(app).add([call(f"propose_{tool}", **args)])
         t.send(said)
+        script(app).steps.clear()  # some of these are decided without the model
         assert t.cards and t.cards[-1]["ready"], (said, t.last["say"])
         done = t.press()
         assert done.status_code == 200, done.text

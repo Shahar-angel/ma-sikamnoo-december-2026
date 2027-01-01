@@ -13,7 +13,7 @@ from uuid import UUID
 
 from app.agents import hebrew as H
 from app.core.errors import AppError
-from app.services.agent import catalogue as C
+from app.services.agent import direct, catalogue as C
 from app.services import nextstep
 from app.services.agent import appguide, flow, guide, lead, pick, store
 from app.services.agent.spoken import _durations, DATE_QUESTION, Said, day_he, variants
@@ -30,6 +30,7 @@ _POLITE, _END = "תודה|רבה|אחי", r"(?:[\s.,!?]+|$)"
 YES = re.compile(rf"^[\s.,!?]*(?:(?:{_POLITE}){_END})*(?:(?:{_YES}){_END}(?:(?:{_POLITE}){_END})*)+$")
 CLAIMS = re.compile(r"(?<![֐-׿])ו?(נשמר|שמרתי|נשלח|שלחתי|קבעתי|ביטלתי|מחקתי|סגרתי|פתחתי|עדכנתי|בוצע)|(?<!כבר )(?<!לא )(?<!טרם )(?<![֐-׿])ו?(?:בוטל|נקבע|עודכן)[הו]?(?![֐-׿])")
 MONEY = re.compile(r"₪\s*[0-9][0-9,.]*|[0-9][0-9,.]*\s*(?:₪|שקלים|שקל|ש\"ח)")
+MONEY_ASKED = re.compile("כמה|מחיר|סכום|עלות|שילם|הצעה|אישר|כתוב|כלול|לשלם|חשבון")
 FALLBACK = "לא הצלחתי להבין כרגע. אפשר להגיד שוב, או להקליט ולהקליד כמו תמיד."
 TAP = "את זה מאשרים רק בלחיצה על הכפתור בכרטיס."
 
@@ -143,6 +144,7 @@ class Ctx:
         self.known, self.touched, self.navigate, self.ask, self.money_asked, self.seen = set(), {}, None, None, False, ""
         self.no_amounts = False  # finished jobs with no prices at all
         self.sent_back = False
+        self.sure = None  # a customer the server itself worked out (services/agent/direct.py)
         self.subject = False
         self.asked, self.asking, self.skipped, self.dismissed, self.skip = None, None, set(), set(), []  # the question asked, the next one, what they put off
         self.offer, self.offered = None, None  # the customer the last sentence offered a step for; the one this answer offers
@@ -335,6 +337,11 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
     """Merge the checked fields into the item, plan it, and store the card. `row` None = a new open item."""
     old = row["result"] if row else {}
     fields = {**old.get("fields", {}), **new}
+    other = None
+    if which and len(which["found"]) > 1 and old.get("asked", {}).get(which["key"]):
+        first, second = which["found"][:2]
+        targets = {**targets, "work_order_id": first["wo"], **{k: first[k] for k in ("appointment_id", "record_id") if k in first}}
+        other, which = (second, which["choices"]), None
     if action.name == "open_job" and fields.get("description"):  # the model sometimes puts the whole fault in the details
         fields.setdefault("title", _short(fields["description"]))
         if fields["description"] == fields["title"]:
@@ -373,6 +380,10 @@ async def save_proposal(c: Ctx, action: C.Action, row: dict | None, targets: dic
             asked.pop(k, None)
     result = _planned({"action": action.name, "fields": fields, **{k: v for k, v in targets.items() if v}, **({"done": old["done"]} if old.get("done") else {}),
                        **known_when, **({"for_customer": cid} if cid else {}), **({"choices": which["choices"]} if which else {}), **({"asked": asked} if asked else {}), **({"tried": tried} if tried else {})}, action, plan, missing)
+    if other:
+        when = f" ({C.card_value('starts_at', other[0]['at'].isoformat())})" if other[0].get("at") else ""
+        result["choices"] = other[1]
+        result["extra"] = [*result["extra"], ["לקחתי את הקרוב. האפשרות השנייה", f"{lead.short(other[0]['title'])}{when}. אמרו \"השני\" להחלפה", False]]
     if c.said.unwritten:
         result["extra"] = [*result["extra"], ["שימו לב", c.said.unwritten, False]]
     status = "needs_clarification" if missing else "completed"
@@ -535,7 +546,7 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
             c.ask = f"התכוונתם ל{other['full_name']}?"
             return None, c.ask
     asked_last = next((t["text"] for t in reversed(c.turns) if t["who"] != "user"), "")
-    certain = cid and (resolved or cid == await pick._on_screen(c) or (row and cid == row["result"].get("for_customer")))
+    certain = cid and (resolved or cid == c.sure or cid == await pick._on_screen(c) or (row and cid == row["result"].get("for_customer")))
     if cid and not certain:
         pointed, question = await pick.who(c, json.dumps(raw, ensure_ascii=False), allow_screen=False)
         certain = pointed == cid and not question
@@ -631,6 +642,11 @@ async def _propose(c: Ctx, name: str, args: dict, items: list[dict]) -> tuple[di
     new, asks = C.clean(raw, c.said, before)
     if again:
         new["starts_at"], asks = again["starts_at"], [x for x in asks if x[0] != "starts_at"]
+    if not row and not which and new and len(c.turns) > 1 and not re.search("שוב|עוד פעם|עוד אחד|עוד אחת|נוסף", latest):
+        for r in await direct.last_saved(c, timedelta(minutes=10)):
+            if r["action"] == name and r.get("for_customer") == cid and all(r.get(k) == v for k, v in targets.items() if v) and all(r.get("fields", {}).get(k) == v for k, v in new.items()):
+                c.ask = f"כבר נשמר: {r['title']}."
+                return None, c.ask
     saved = await save_proposal(c, action, row, targets, new, asks, cid, which)
     if name == "create_customer" and (rest := _unassigned(latest, saved["result"]["fields"])):  # kept on the card, offered after saving
         saved = await store.change(c.sb, saved, saved["status"], {**saved["result"], "rest": rest, "extra": [*saved["result"].get("extra", []), ["עוד אמרתם", rest, False]]}) or saved
@@ -858,6 +874,10 @@ def _website(heard: str) -> bool:
     return bool(re.search(r"(?<![א-ת])[ושלה]{0,2}אתר(?![א-ת])", heard) and re.search(r"אינטרנט|שלי|שלנו|נקודה|www|\.co", heard))
 
 
+def _figure(n: str) -> Decimal:
+    return Decimal(n.replace(",", "").rstrip(".") or 0)
+
+
 def _safe(text: str, c: Ctx, heard: str) -> str:
     """The model's own words, checked: no claim that something was done, no unasked amounts, no long number it made up."""
     text = " ".join(text.split())[:400]
@@ -876,8 +896,15 @@ def _safe(text: str, c: Ctx, heard: str) -> str:
     if any(false(p) for p in parts):
         kept = " ".join(p for p in parts if not false(p))
         text = f"{kept} עוד לא שמרתי ולא שלחתי כלום." if kept else "עוד לא שמרתי ולא שלחתי כלום. מה לעשות?"
-    if not c.money_asked and not re.search(r"כמה|מחיר|סכום|עלות|שילם", heard):
-        text = MONEY.sub("המחיר על המסך", text)
+    known = {_figure(n) for n in re.findall(r"[0-9][0-9,]*(?:\.[0-9]+)?", c.seen)} | c.said.amounts
+    asked_money = MONEY_ASKED.search(heard)
+
+    def unwanted(part: str) -> bool:  # a sum nobody asked for, or (asked about an estimate) one that is not in the records
+        return any(not (asked_money and all(_figure(n) in known for n in re.findall(r"[0-9][0-9,]*(?:\.[0-9]+)?", m))) for m in MONEY.findall(part))
+
+    if not c.money_asked and unwanted(text):  # the whole clause goes, never a stand-in inside a sentence
+        kept = " ".join(p for p in re.split(r"(?<=[.!?,;]) ", text) if not unwanted(p)).rstrip(" ,;")
+        text = kept or "הסכום מופיע על המסך."
     seen = re.sub(r"\D", "", " ".join(c.said.turns) + " " + c.seen)
     if any(re.sub(r"\D", "", n) not in seen for n in re.findall(r"[0-9][0-9-]{6,}", text)):
         return FALLBACK
@@ -932,6 +959,8 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             card = out["cards"][0] if out["cards"] else None
             if card and card["ready"]:
                 say = f"כן, זה כבר על המסך. נשאר רק ללחוץ על \"{card['button']}\"." if card["sensitive"] else "זה מה שרשמתי. לשמור?"
+        elif not start and previous == say and say.endswith("?"):  # not understood twice: never the same question again
+            say = f"לא הבנתי. {say.split('. ')[-1].rstrip('?')} – אפשר להגיד את השם המלא, או לפתוח את התיק."
         say = re.sub(r"(?<![0-9])(0[0-9]{2})([0-9]{3,7})(?![0-9])", r"\1-\2", say)
         if "אמרתי" in heard:
             say = f"סליחה. {say}"
@@ -1040,6 +1069,15 @@ async def turn(c: Ctx, model, shown: list[dict], start: bool = False) -> dict:
             return finish("כאן לא חסר כלום.")
         say, first = await guide.what_now(c)
         return finish(say)
+    if not accepted and spoke:
+        if got := await direct.answer(c, heard):
+            out["navigate"] = got[1]
+            return finish(got[0])
+        if step := await direct.proposal(c, heard, items, shown):
+            row, why = await _propose(c, step[0], step[1], items)
+            if not row:
+                return finish(why)
+            accepted = True
     if model is None and not accepted:
         out["fallback"] = True
         return finish(FALLBACK)

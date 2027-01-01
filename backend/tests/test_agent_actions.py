@@ -31,7 +31,9 @@ def two(app):
 
 def propose(app, talk, action, said, **args):
     script(app).add([call(f"propose_{action}", **args)])
-    return talk.send(said)
+    out = talk.send(said)
+    script(app).steps.clear()  # some words are decided without the model
+    return out
 
 
 @pytest.mark.parametrize("action", pick.VISIT)

@@ -150,6 +150,9 @@ async def entries(c, dismissed=()) -> list[dict]:
     elif c.screen != "profile" and all(e["kind"] == "waiting" for e in out):  # the profile's own gaps come when nothing else waits
         out += [_entry("missing", i["key"], f"חסר בפרופיל: {i['label']}.", i["question"], "להשלים", page("profile"), ask={"scope": "profile", "key": i["key"]})
                 for i in profile_missing(c)[:1]]
+    asked = " ".join(t["text"] for t in c.turns if t["who"] != "user")  # an optional detail is asked once, and never instead of the next step
+    optional = {i["question"] for i in profile_missing(c) if not i["required"]} if c.screen != "profile" else set()
+    out = [e for e in out if not (e["question"] in optional and (e["question"] in asked or not board))]
     seen, once = set(), []
     for e in out:  # one line per customer
         who = e["customer_id"] or e["sig"]

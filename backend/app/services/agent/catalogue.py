@@ -3,13 +3,13 @@ class "internal": may be approved by saying "נכון". class "sensitive" (sendi
 only by a press on the card. The model can only PROPOSE: it never runs a step. A test (tests/test_agent.py) fails when a route that changes data
 has no action here and no reason in NOT_HERE."""
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
 from app.agents import hebrew as H
 from app.services.agent.lead import FREE
-from app.services.agent.spoken import Said, _weekdays, day_he, phone_ok
+from app.services.agent.spoken import Said, _number_runs, _weekdays, day_he, phone_ok
 
 KIND_HE = {"diagnosis": "ביקור אבחון", "work": "ביקור עבודה"}
 ITEM_HE = {"part": "חלק", "labor": "עבודה", "other": "אחר"}
@@ -85,6 +85,16 @@ def action(name, cls, description, targets=(), fields=(), required=()):
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 
+def house_digits(address: str) -> str:
+    """"הבנים שמונה" -> "הבנים 8". A number inside a street's name stays: "ששת הימים", "אחד העם"."""
+    found = list(H.TOK.finditer(address))
+    toks = [m[0] for m in found]
+    for a, b, v in reversed(_number_runs(toks)):
+        if a and toks[a][-1] != "ת" and toks[a] not in ("שני", "שתי") and not (b < len(toks) and toks[b].startswith("ה")):
+            address = address[:found[a].start()] + str(v) + address[found[b - 1].end():]
+    return address
+
+
 def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]]:
     """The model's fields -> only what was really said or was already there, and the questions about what was refused (or only partly kept).
     A "when" value is the pair {"date", "time"}."""
@@ -112,6 +122,8 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
                 continue  # "בלי תשלום" is a visit with no price, never a question about the price
             v = said.amount(v)
             v = None if v is not None and Decimal(str(v)) == 0 else v
+        elif k == "hours_before" and said.number(v, hours=True) is None and not any("שע" in t for t in said.turns):
+            continue  # hours nobody spoke of are no hours, never a question about them
         elif kind == "int":
             v = said.number(v, hours=k == "hours_before")
         elif kind == "bool":
@@ -131,6 +143,7 @@ def clean(new: dict, said: Said, old: dict) -> tuple[dict, list[tuple[str, str]]
         elif kind == "address":
             given = str(v).strip()[:300]
             v, cut = said.address(given)
+            v = v and house_digits(v)
             if cut and said.tried.get(k) == given:
                 v = given
             elif cut:
@@ -417,6 +430,17 @@ async def _send_visit(c, f):
                 sensitive=True, button="פתיחת וואטסאפ", extra=[("מועד", card_value("starts_at", a["starts_at"]), False)])
 
 
+def day_before_at(starts_at: str) -> datetime:
+    """When the sender would send the day-before reminder: the same rule as reminder_shift in the database (no night messages)."""
+    t = H.to_local(datetime.fromisoformat(starts_at))
+    day, at = t.date() - timedelta(days=1), t.time()
+    if at.hour >= 21:
+        at = time(20)
+    elif at.hour < 7:
+        day, at = day - timedelta(days=1), time(20)
+    return H.from_local(datetime.combine(day, at))
+
+
 @action("set_reminders", "sensitive", "Choose the reminders of a visit (they are messages to the customer).", targets=("work_order_id", "appointment_id"),
         fields=("day_before", "hours_before"))
 async def _reminders(c, f):
@@ -427,7 +451,7 @@ async def _reminders(c, f):
     hours = f.get("hours_before", cur["hours_before"])
     body = {"day_before": f.get("day_before", cur["day_before"]), "hours_before": hours or None}
     missing = [] if "day_before" in f or "hours_before" in f else [("day_before", FIELDS["day_before"][2])]
-    if f.get("day_before") and datetime.fromisoformat(a["starts_at"]) - timedelta(days=1) <= c.now:
+    if f.get("day_before") and day_before_at(a["starts_at"]) <= c.now:
         missing.append(("hours_before", "כבר מאוחר לתזכורת של יום לפני. אפשר כמה שעות לפני, כמה?"))
     return Plan(f"תזכורות לביקור אצל {cust['full_name']}", [("PUT", f"/appointments/{a['id']}/reminders", body)], missing, _u("job", id=wo["id"]), sensitive=True, button="שמירת התזכורות", extra=[("מועד הביקור", card_value("starts_at", a["starts_at"]), False)])
 
