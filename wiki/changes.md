@@ -3003,3 +3003,7 @@
 - עודכן: ` frontend/tests/e2e.mjs `
 - עודכן: ` frontend/tests/live.e2e.mjs `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 20:57] feature/launch-round
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/security.md `
