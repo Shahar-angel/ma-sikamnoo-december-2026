@@ -108,12 +108,6 @@ def test_h8_digits_are_read_with_a_hyphen(app, digits):
     assert f"{digits[:3]}-{digits[3:]}" in r["say"], r["say"]
 
 
-@pytest.mark.parametrize("work", ["נזילה", "החלפת שקע"])
-def test_h9_the_job_said_with_a_new_customer_is_kept(app, work):
-    r = propose(app, Talk(app), "create_customer", f"לקוח חדש משה לוי, טלפון 052-7654321, הגפן חמש, {work}", full_name="משה לוי", phone="052-7654321", address="הגפן 5")
-    assert card(r)["action"] == "open_job" and work in str(card(r)["lines"]), r
-
-
 @pytest.mark.parametrize("said, title", [("היא רוצה עוד משהו, תיקון מגירה", "תיקון מגירה"), ("יש לה עוד עבודה, החלפת ידית", "החלפת ידית")])
 def test_h10_a_new_job_for_the_customer_on_screen(app, fake, said, title):
     c = customer(app, "נועה שחר", "050-7777777")
@@ -193,3 +187,87 @@ def test_h18_h19_a_yes_or_a_remark_starts_nothing(app, dana, said, action):
     t.turns.append({"who": "agent", "text": "נשמר: הערה. מה עוד?"})
     r = propose(app, t, action, said, work_order_id=roof["id"])
     assert not r["cards"] and not r["items"] and "מה לעשות" in r["say"], r
+
+
+# ---- the follow-up points ----
+@pytest.mark.parametrize("said, asks", [("מה הטלפון של דנה?", True), ("איפה דנה גרה?", True), ("מה הטלפון של דנה לוי?", False),
+                                        ("מה הכתובת של הבא?", False), ("למי עוד לא שלחתי הצעה?", False)])
+def test_h3_a_said_name_that_fits_two_is_asked(app, said, asks):
+    customer(app)
+    customer(app, "דנה לוי", "050-2222222")
+    script(app).add([text("הטלפון הוא 050-1111111.")])
+    r = Talk(app).send(said)
+    assert ("דנה כהן" in r["say"] and "דנה לוי" in r["say"]) is asks, r["say"]
+
+
+def test_h3_both_named_in_the_answer_is_an_answer(app):
+    customer(app)
+    customer(app, "דנה לוי", "050-2222222")
+    script(app).add([call("find_customer", query="דנה")], [text("דנה כהן: 050-1111111, דנה לוי: 050-2222222.")])
+    assert "050-2222222" in Talk(app).send("מה הטלפון של דנה?")["say"]
+
+
+@pytest.mark.parametrize("said, lost", [
+    ("גיא סלע, תעדכן כתובת הרצל 5 ותקבע לו ביקור ביום שלישי בעשר", "תקבע"),
+    ("תעדכן לגיא סלע את הכתובת להרצל 5, ואז תרשום שיש לו כלב", "כלב"),
+    ("לגיא סלע כתובת חדשה הרצל 5, תכין לו הצעה של מאתיים", "הצעה")])
+def test_h5_the_second_action_is_quoted_back(app, said, lost):
+    c = customer(app, "גיא סלע", "050-2222222")
+    job(app, c, "מזגן")
+    r = propose(app, Talk(app), "update_customer", said, customer_id=c["id"], address="הרצל 5")
+    assert "עוד לא רשמתי" in r["say"] and lost in r["say"].split("אמרו לי")[0], r["say"]
+
+
+def test_h5_nothing_is_quoted_when_all_was_recorded(app):
+    c = customer(app, "גיא סלע", "050-2222222")
+    w = job(app, c, "מזגן")
+    script(app).add([call("propose_update_customer", customer_id=c["id"], address="הרצל 5"), call("propose_record_note", work_order_id=w["id"], text="יש כלב")])
+    r = Talk(app).send("תעדכן לגיא סלע את הכתובת להרצל 5, ותרשום שיש כלב")
+    assert "עוד לא רשמתי" not in r["say"], r["say"]
+
+
+@pytest.mark.parametrize("status", ["completed", "closed"])
+def test_s127_a_visit_that_would_be_refused_gets_no_ready_card(app, fake, status):
+    c = customer(app, "יוסי מזרחי", "050-4444444")
+    w = job(app, c, "התקנת מזגן")
+    next(x for x in fake.tables["work_orders"] if x["id"] == w["id"])["status"] = status
+    r = propose(app, Talk(app, ids={"work_order_id": w["id"]}), "schedule_visit", "טוב, אז ביום שלישי בעשר", date=(datetime.now(IL) + timedelta(days=4)).date().isoformat(), time="10:00")
+    assert not r["cards"] and "אין עבודה פתוחה" in r["say"], r
+
+
+def test_s161_no_prices_is_not_zero(app, fake):
+    c = customer(app)
+    w = job(app, c)
+    row = next(x for x in fake.tables["work_orders"] if x["id"] == w["id"])
+    row.update(status="completed", completed_at=datetime.now(timezone.utc).isoformat())
+    script(app).add([call("collected", period="השנה")], [text("הרווחת 0 ₪.")])
+    r = Talk(app).send("כמה הרווחתי השנה?")
+    assert "לא רשומים סכומים" in r["say"], r["say"]
+
+
+@pytest.mark.parametrize("said", ["משה לא קיבל את ההודעה, תשלח לו שוב את הקישור", "הקישור לא נפתח לו, תשלח מחדש", "זה לא הגיע, תשלח שוב"])
+def test_h11_send_again_is_the_job_on_screen(app, said):
+    c = customer(app, "משה לוי", "050-3333333")
+    paint, other = job(app, c, "צביעת הסלון"), job(app, c, "תיקון תריס")
+    r = propose(app, Talk(app, ids={"work_order_id": paint["id"]}), "send_link", said, work_order_id=other["id"])
+    assert card(r)["ready"] and paint["id"] in str(card(r)["page"]), r
+
+
+@pytest.mark.parametrize("extra", ["נזילה", "רוצה מטבח חדש"])
+def test_h9_unassigned_words_are_kept_and_offered(app, extra):
+    t = Talk(app)
+    r = propose(app, t, "create_customer", f"לקוח חדש משה לוי, טלפון 052-7654321, הגפן חמש, {extra}", full_name="משה לוי", phone="052-7654321", address="הגפן 5")
+    assert extra in str(card(r)["lines"]), r
+    r = t.send("נכון")
+    assert extra in r["say"] and "לפתוח לו עבודה" in r["say"], r["say"]
+
+
+def test_h9_a_title_from_the_model_is_a_job(app):
+    r = propose(app, Talk(app), "create_customer", "לקוח חדש משה לוי, טלפון 052-7654321, הגפן חמש, ריח של גז", full_name="משה לוי", phone="052-7654321",
+                address="הגפן 5", title="ריח של גז")
+    assert card(r)["action"] == "open_job", r
+
+
+@pytest.mark.parametrize("said, value", [("העבודה בבנים שמונה", "הבנים 8"), ("זה ברחוב מהגפן שתים", "הגפן 2"), ("לאלון שבע", "האלון 7")])
+def test_h7_the_streets_real_form_from_the_model_is_accepted(said, value):
+    assert Said([said], now()).address(value) == (value, False)

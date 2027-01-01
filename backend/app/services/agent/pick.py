@@ -13,11 +13,13 @@ VISIT = ("cancel_visit", "move_visit", "send_visit", "set_reminders")
 RECORDS = {"cancel_change": ("changes", ("draft", "pending")), "apply_permission": ("changes", ("draft", "pending")),
            "revoke_permission": ("permissions", ("draft", "pending", "approved")), "withdraw_estimate": ("agreements", ("pending",))}
 STATUS = {"close_job": ("completed",), "start_work": ("open", "awaiting_action", "awaiting_customer_approval"),
-          "finish_job": ("open", "awaiting_action", "awaiting_customer_approval", "in_progress")}
+          "finish_job": ("open", "awaiting_action", "awaiting_customer_approval", "in_progress"),
+          "schedule_visit": ("open", "awaiting_action", "awaiting_customer_approval", "in_progress")}  # the database's own rule, known before the card
 # said once, with the next step, when the customer has nothing this action could act on
 NOTHING = {**dict.fromkeys(VISIT, "אין ביקור לשנות או לבטל"), "cancel_change": "אין תוספת פתוחה", "apply_permission": "אין תוספת ורשות שמתאימות",
            "revoke_permission": "אין רשות פעילה", "withdraw_estimate": "אין הצעה שמחכה ללקוח", "close_job": "אפשר לסגור רק עבודה שהסתיימה, ואין כזו",
-           "start_work": "אין עבודה שמחכה להתחלה", "add_change": "אין עבודה פתוחה"}
+           "start_work": "אין עבודה שמחכה להתחלה", "add_change": "אין עבודה פתוחה",
+           "schedule_visit": "אי אפשר לקבוע ביקור: אין עבודה פתוחה (מה שהסתיים כבר לא מקבל ביקורים)"}
 ORDINALS = {"הראשון": 0, "הראשונה": 0, "הקרוב": 0, "הקרובה": 0, "השני": 1, "השנייה": 1, "השניה": 1, "השלישי": 2, "השלישית": 2, "האחרון": -1, "האחרונה": -1}
 
 
@@ -165,6 +167,9 @@ async def pick(c, action: str, row: dict | None, targets: dict, cid: str) -> tup
     asked = old.get("choices")
     if asked:  # the answer to "which one?": among those that were listed, in that order
         found = [x for ref in asked for x in found if x[key] == ref] or found
+    screen_job = c.ids.get("work_order_id")
+    if action.startswith("send_") and re.search("שוב|לא קיבל|לא נפתח|לא הגיע|מחדש", c.said.turns[-1] if c.said.turns else ""):
+        found = [x for x in found if x["wo"] == screen_job] or found  # "send it again" is about the job in front of them
     hit = narrow(c, action, found)
     if len(hit) > 1 and (asked or action in VISIT):
         hit = ordinal(c, hit)

@@ -2141,3 +2141,10 @@
 - עודכן: ` backend/tests/test_agent.py `
 - נוסף: ` backend/tests/test_agent_real_run3.py `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 12:53] feature/agent-understanding
+- עודכן: ` backend/app/services/agent/brain.py `
+- עודכן: ` backend/app/services/agent/pick.py `
+- עודכן: ` backend/tests/test_agent.py `
+- עודכן: ` backend/tests/test_agent_real_run3.py `
+- עודכן: ` wiki/log.md `
