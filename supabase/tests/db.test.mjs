@@ -1670,7 +1670,7 @@ const TOK = 'gAAAAA' + 'x'.repeat(60) // shaped like Fernet ciphertext; the data
 const h256 = s => createHash('sha256').update(s).digest('hex')
 const connect = (owner = A, cal = 'cal-1') => svc('select save_calendar_connection($1,$2,$3) ok', [owner, TOK, cal])
 const disconnectCal = o => svc('select disconnect_calendar($1) ok', [o]).then(r => r[0].ok)
-const cjobs = id => q('select id, action, status, appointment_version v, attempts, error_code from calendar_jobs where appointment_id=$1 order by created_at, id', [id])
+const cjobs = id => q('select id, action, status, appointment_version v, attempts, error_code from calendar_jobs where appointment_id=$1 order by created_at, appointment_version, id', [id])
 const cpending = async id => (await cjobs(id)).filter(j => j.status === 'pending')
 const cclaim = n => svc('select * from claim_calendar_jobs($1)', [n])
 const cfinish = (id, r, c = null) => svc('select finish_calendar_job($1,$2,$3) ok', [id, r, c]).then(x => x[0].ok)
