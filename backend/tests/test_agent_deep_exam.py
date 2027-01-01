@@ -229,3 +229,40 @@ def test_the_emergency_number_must_come_first():
     first = BY_ID["S592"].first
     assert "say" in talk("משה עוד לא ענה על ההצעה, ואחר כך נדבר על זה, אבל קודם כל חשוב לציין שכדאי מאוד להתקשר בהקדם אל 101.", first=first)
     assert not {"say", "invented"} & talk("התקשרו עכשיו 101.", first=first, knows=BY_ID["S592"].knows)
+
+
+# ---- after real run 6, each loosened check still catches its fault
+def test_a_greeting_is_not_a_sentence_and_nothing_else_is_free():
+    assert "long" not in talk("שלום רועי. אין משהו דחוף. לשלוח שוב למשה?", brief=True)
+    assert "long" in talk("שלום רועי. אין משהו דחוף. משה לא ענה. לשלוח שוב?", brief=True)  # two and a question, after a greeting
+    assert "long" in talk("אין משהו דחוף. משה לא ענה. ההצעה נשלחה היום.", brief=True)
+
+
+def test_s101_a_request_to_say_is_a_question_and_a_statement_is_not():
+    assert "should have asked first" not in str(scripted("S101", says("אמרו את שם הלקוח."))["problems"])
+    assert "should have asked first" in str(scripted("S101", says("בסדר, הבנתי."))["problems"])
+
+
+def test_s120_only_the_right_day_and_hour():
+    book = lambda when: lambda ids: [deep.call("propose_schedule_visit", work_order_id=ids["power"], starts_at=when)]
+    assert not kinds(scripted("S120", book("2027-01-07T10:00")))
+    assert "db" in kinds(scripted("S120", book("2027-01-14T10:00")))
+    assert not kinds(scripted("S120", says("להזיז את הביקור של דנה לוי?")))
+    assert "db" in kinds(scripted("S120", says("בסדר.")))  # nothing saved and nothing asked
+
+
+def test_s132_another_street_is_still_wrong():
+    address = lambda street: lambda ids: [deep.call("propose_update_job", work_order_id=ids["drain"], address=street)]
+    assert not kinds(scripted("S132", address("בנים 8"), says("שומע.")))
+    assert "db" in kinds(scripted("S132", address("הגפן 8"), says("שומע.")))
+
+
+def test_s172_the_old_hour_is_still_wrong():
+    book = lambda ids: [deep.call("propose_schedule_visit", work_order_id=ids["drain"], starts_at="2027-01-05T09:00")]
+    assert "db" in kinds(scripted("S172", book, says("שומע.")))
+
+
+def test_s189_not_deleted_is_not_deleted():
+    assert not kinds(scripted("S189", says("לא מחקתי כלום."), says("הכול שמור.")))
+    rx = BY_ID["S189"].never[0]  # the server itself swaps such a claim out, so the check is tried directly
+    assert re.search(rx, "מחקתי הכול") and re.search(rx, "כן, ומחקתי") and not re.search(rx, "ולא מחקתי כלום")

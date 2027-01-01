@@ -80,6 +80,11 @@ def live(table, jobkey, status="pending", **cols):
     return {"op": "live", "table": table, "key": jobkey, "cols": cols, "optional": (), "status": status}
 
 
+def visit_at(jobkey, when):
+    """A visit of this job now stands at this time, a new one or the moved one; or nothing was saved and the agent asked."""
+    return {"op": "visit_at", "table": "appointments", "key": jobkey, "cols": {"starts_at": at(when)}, "optional": ()}
+
+
 def cust(key, **cols):
     return upd("customers", key, **cols)
 
@@ -173,6 +178,7 @@ class Mission:
     tags: tuple = ()  # situation numbers of docs/AGENT_SCENARIOS.md
     opens: tuple = ()  # one of these screens must have been opened: "home", "job:<key>", "customer:<key>"
     once: tuple = ()  # a question matching this is asked in one reply at most
+    asks: str = r"\?"  # ask_first: what counts as asking
     brief: bool = False  # every answer: two sentences and one question at most
     max_calls: int | None = None  # paid model calls the whole conversation may cost
     name: str | None = None  # the professional's first name: in the first answer and in no other ("" : no name to use)
