@@ -3027,3 +3027,8 @@
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/index.md `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 21:55] feature/launch-round
+- עודכן: ` backend/app/services/agent/direct.py `
+- עודכן: ` backend/tests/test_agent_real_run7.py `
+- עודכן: ` wiki/log.md `

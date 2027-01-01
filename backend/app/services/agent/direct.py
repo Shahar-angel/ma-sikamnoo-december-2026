@@ -195,6 +195,8 @@ async def proposal(c, heard: str, items: list[dict], shown: list[dict]) -> tuple
         fits = {"send": ("send_estimate", "send_again"), "start": ("start_work",), "finish": ("finish_job",), "close_job": ("close_job",)}[order]
         if step and step[0] in fits:
             return step
+        if order != "send":  # not its turn yet: the plan itself says what comes first; never "which customer?"
+            return fits[0], {"work_order_id": wo["id"]}
     return None
 
 

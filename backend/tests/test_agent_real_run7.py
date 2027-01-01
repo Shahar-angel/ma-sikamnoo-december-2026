@@ -314,3 +314,11 @@ def test_a_job_said_during_the_profile_is_still_there_after_it_is_saved(app, fak
     assert "דניאל רז" in r["say"], r["say"]
     r = t.send("נכון")
     assert [w["title"] for w in fake.tables["work_orders"]] == ["מזגן"], r["say"]
+
+
+@pytest.mark.parametrize("said", ["התחלתי", "סיימתי", "תסגור"])
+def test_an_order_out_of_turn_on_the_only_job_never_asks_which_customer(app, fake, said):
+    live_on(app, Script())
+    job(app, customer(app, "דניאל רז"), "מזגן")
+    r = Talk(app).send(said)
+    assert "איזה לקוח" not in r["say"] and "דניאל רז" in r["say"], r["say"]
