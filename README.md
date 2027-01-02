@@ -30,8 +30,8 @@
 
 <p align="center">
 <img src="docs/images/demo-landing.png" width="180" alt="דף הדמו">
-<img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום וחדש מהלקוחות">
-<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;הסוכן הבין&quot;">
+<img src="docs/images/demo-home.png" width="180" alt="הבית: ביקורי היום ומי מחכה לכם">
+<img src="docs/images/demo-ai-card.png" width="180" alt="כרטיס &quot;זה מה שהבנו&quot;">
 <img src="docs/images/demo-customer-card.png" width="180" alt="כרטיס הלקוח וקו השלבים">
 <img src="docs/images/demo-portal-estimate.png" width="180" alt="הלקוח רואה הצעת מחיר ומאשר">
 <img src="docs/images/demo-final-bill.png" width="180" alt="החשבון הסופי אצל הלקוח">
@@ -295,12 +295,12 @@ _החלקים הבאים נוצרים אוטומטית על ידי `.githooks/up
 ### עדכונים אחרונים
 
 <!-- AUTO:recent -->
+- `2027-01-02` הגרסה בלי סוכן ב-\`dev\` ובסביבת הניסויים
 - `2027-01-02` תיקוני סקירת האבטחה של הסנכרון (\`feature/main-plus\`)
 - `2027-01-02` הגרסה בלי סוכן (\`feature/main-plus\`)
 - `2027-01-01` סבב ההשקה ב-\`dev\` ובסביבת הניסויים
 - `2027-01-01` מדגם אחרון מול המודל האמיתי, ותיקון "מה עכשיו"
 - `2027-01-01` תיקוני סקירת האבטחה השלישית
-- `2027-01-01` איחוד סבב ההשקה: הסוכן, המסכים והלקוח בגרסה אחת
 <!-- /AUTO:recent -->
 
 עודכן לאחרונה: <!-- AUTO:updated -->
