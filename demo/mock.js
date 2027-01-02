@@ -186,7 +186,7 @@
     const when = (a) => { const d = new Date(a.starts_at), n = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY); return `${n === 0 ? "היום" : n === 1 ? "מחר" : `ב-${d.getDate()}.${d.getMonth() + 1}`} ב-${d.toTimeString().slice(0, 5)}`; };
     const items = db.customers.map((c) => {
       const w = db.wos.filter((x) => x.customer_id === c.id && x.status !== "closed").sort((a, b) => ts(b.created_at) - ts(a.created_at))[0];
-      const out = (group, tone, line, key, more = {}) => ({ id: c.id, full_name: c.full_name, phone: c.phone, address: c.address, title: w ? w.title : null, group, tone, line, action: { key, label: LABEL[key] }, ids: { customer_id: c.id, ...(w ? { work_order_id: w.id } : {}), ...more } });
+      const out = (group, tone, line, key, more = {}) => ({ id: c.id, full_name: c.full_name, phone: c.phone, address: c.address, title: w ? w.title : null, titles: db.wos.filter((x) => x.customer_id === c.id).map((x) => x.title), group, tone, line, action: { key, label: LABEL[key] }, ids: { customer_id: c.id, ...(w ? { work_order_id: w.id } : {}), ...more } });
       if (!w) return out("done", "hold", "אין עבודה פתוחה", "new_job");
       if (w.status === "completed") return out("done", "ok", "העבודה הסתיימה", "new_job");
       const appts = db.appts.filter((a) => a.work_order_id === w.id && a.status !== "cancelled").sort((a, b) => ts(a.starts_at) - ts(b.starts_at));
@@ -309,7 +309,8 @@
     let t = db.woToken[w.id];
     if (!t) { t = token43(); db.woToken[w.id] = t; }
     const exp = Date.now() + 14 * DAY; db.tokens[t] = { wo: w.id, exp };
-    return ok({ url: `${location.origin}${BASE}/pages/portal.html#${t}`, expires_at: isoMs(exp) }, 201);
+    const first = wa(cust(w.customer_id).phone) && !custTokens(w.customer_id).length;
+    return ok({ url: `${location.origin}${BASE}/pages/portal.html#${t}`, expires_at: isoMs(exp), ...(first ? { invite_url: invite(w.customer_id) } : {}) }, 201);
   });
 
   // appointments
@@ -419,6 +420,45 @@
       appointments: appts, overrun: null, updates: [], bill: bill(w.id), agreements: ags, permissions: [], changes: [], events, attachments: [],
       feedback: fb ? { text: fb.description.replace(/^משוב הלקוח: /, ""), created_at: fb.created_at } : null, can_feedback: !open && !fb });
   });
+  // joining the app (docs/CUSTOMER_SYNC.md): an invite and a member belong to a customer, never to one job
+  const wa = (phone) => /^(05\d{8}|9725\d{8})$/.test(String(phone || "").replace(/\D/g, ""));
+  const digits = (phone) => String(phone || "").replace(/\D/g, "").replace(/^0/, "972");
+  const custTokens = (cid, kind) => Object.entries(db.tokens).filter(([, t]) => t.cust === cid && (!kind || t.kind === kind));
+  const invite = (cid) => { const t = token43(); db.tokens[t] = { cust: cid, kind: "invite", exp: Date.now() + 14 * DAY }; return `${location.origin}${BASE}/pages/join.html#${t}`; };
+  const joined = (h, kind) => { const t = db.tokens[h["x-portal-token"] || ""]; return t && t.kind === kind && t.exp > Date.now() && cust(t.cust) ? t : null; };
+  const business = () => db.profile.business_name || db.profile.full_name;
+  R("GET", `/customers/${ID}/app`, (m) => {
+    const c = cust(m[1]); if (!c) return NOT_FOUND;
+    const phones = custTokens(c.id, "member").map(([, t]) => t.since).sort(), since = phones[0];
+    return ok({ connected_since: since || null, last_joined: phones.at(-1) || null, phones: phones.length, invite_open: custTokens(c.id, "invite").length > 0, can_invite: wa(c.phone) });
+  });
+  R("POST", `/customers/${ID}/app/invite`, (m) => (cust(m[1]) ? ok({ invite_url: invite(m[1]) }, 201) : NOT_FOUND));
+  R("DELETE", `/customers/${ID}/app`, (m) => {
+    if (!cust(m[1])) return NOT_FOUND;
+    const jobs = db.wos.filter((w) => w.customer_id === m[1]).map((w) => w.id);
+    for (const [k, t] of Object.entries(db.tokens)) if (t.cust === m[1] || (t.app && jobs.includes(t.wo))) delete db.tokens[k];
+    return ok({ disconnected: true });
+  });
+  R("GET", "/portal/join", (_m, _b, _q, h) => (joined(h, "invite") ? ok({ business: business() }) : NOT_FOUND));
+  R("POST", "/portal/join", (_m, _b, _q, h) => {
+    const i = joined(h, "invite"); if (!i) return NOT_FOUND;
+    const token = token43(), id = uid();
+    db.tokens[token] = { cust: i.cust, kind: "member", id, since: isoMs(Date.now()), exp: Date.now() + 90 * DAY };
+    return ok({ token, id, customer: i.cust, business: business() }, 201);
+  });
+  R("POST", "/portal/leave", (_m, _b, _q, h) => { if (!joined(h, "member")) return NOT_FOUND; delete db.tokens[h["x-portal-token"]]; return ok({ left: true }); });
+  R("POST", "/portal/sync", (_m, b, _q, h) => {
+    const me = joined(h, "member"); if (!me) return NOT_FOUND;
+    const phone = digits(cust(me.cust).phone), held = b?.jobs || [];
+    const sent = db.wos.filter((w) => db.woToken[w.id] && db.tokens[db.woToken[w.id]] && digits(cust(w.customer_id).phone) === phone).map((w) => w.id);
+    const jobs = sent.filter((w) => !held.includes(w)).map((w) => {
+      const token = token43(), id = uid();
+      db.tokens[token] = { wo: w, exp: Date.now() + 30 * DAY, app: id };
+      return { token, id, job: w, expires_at: isoMs(db.tokens[token].exp) };
+    });
+    return ok({ business: business(), jobs, mine: held.filter((w) => sent.includes(w)), gone: held.filter((w) => !sent.includes(w)) });
+  });
+
   // the customer's side of the app: a saved job gets its own (made-up) token; no notifications in the demo
   const saved = (h) => { const x = portalCtx(h); return x && x.t.app ? x : null; };
   R("POST", "/portal/app", (_m, _b, _q, h) => {
@@ -463,66 +503,8 @@
     return ok({ recorded: true }, 201);
   });
 
-  // ---- the agent's sample conversation: fixed lines and answers, real screens ----
-  const PAGE = (p) => `${BASE}/pages/${p}`;
-  const line = (label, value, type = "text", money = false) => ({ key: "", label, value, raw: value, type, money });
-  const card = (id, rev, action, title, lines, button, sensitive, page) => ({ id, rev, action, title, lines, missing: [], ready: true, sensitive, button, page });
-  const GIL = "גיל בן דוד";
-  const gil = () => { const c = db.customers.find((x) => x.full_name === GIL); return { c, w: c && db.wos.find((x) => x.customer_id === c.id) }; };
-  const openCard = () => card("sim-open", 1, "open_job", `פתיחת עבודה – ${GIL}`, [line("שם", GIL), line("טלפון", "050-000-3333"), line("כתובת", "הרצל 3, חיפה"), line("העבודה", "נזילה במקלחת")], "נכון", false, PAGE("home.html"));
-  const estimateCard = () => card("sim-estimate", 1, "draft_estimate", `הצעת מחיר – ${GIL}`, [line("ברז", "₪120"), line("עבודה", "₪80"), line("סה\"כ כולל מע\"מ", "₪236")], "שמירת ההצעה", true, PAGE(`customer.html?id=${gil().c.id}`));
-  const sendCard = () => card("sim-send", 1, "send_estimate", `שליחת ההצעה – ${GIL}`, [line("לקוח", GIL), line("סכום", "₪236")], "שליחה ללקוח", true, PAGE(`customer.html?id=${gil().c.id}`));
-  const SIM = [
-    { line: "לקוח חדש, גיל בן דוד, 050-000-3333, הרצל 3 בחיפה, נזילה במקלחת", answer: () => ({ say: "פתיחת עבודה לגיל בן דוד, נזילה במקלחת. הפרטים על המסך. נכון?", cards: [openCard()] }) },
-    { line: "רגע, קודם: מה הביקורים שלי היום?", answer: () => ({ say: "הביקורים שאושרו נמצאים על המסך, לפי ימים. העבודה של גיל עוד מחכה לאישור.", navigate: PAGE("appointments.html") }) },
-    { line: "נכון", answer: () => {
-      const now = Date.now();
-      const c = { id: uid(), created_at: iso(now), updated_at: iso(now), full_name: GIL, phone: "050-000-3333", email: null, address: "הרצל 3, חיפה" };
-      const w = { id: uid(), created_at: iso(now), updated_at: iso(now), customer_id: c.id, title: "נזילה במקלחת", description: null, address: c.address, status: "open", opened_at: iso(now), completed_at: null };
-      db.customers.push(c); db.wos.push(w);
-      return { say: "נשמר. נפתחה עבודה לגיל. מה הצעד הבא, הצעת מחיר?", done: "sim-open", navigate: PAGE(`customer.html?id=${c.id}`) };
-    } },
-    { line: "תכין לו הצעה, ברז 120 ועבודה 80", answer: () => ({ say: "ההצעה לגיל על המסך. הסכום כתוב שם. מאשרים בלחיצה.", cards: [estimateCard()], navigate: PAGE(`customer.html?id=${gil().c.id}`) }) },
-    { press: "שמירת ההצעה", approve: () => {
-      const { w } = gil(), items = [{ kind: "part", description: "ברז", amount: "120.00" }, { kind: "labor", description: "עבודה", amount: "80.00" }];
-      db.ags.push({ id: uid(), work_order_id: w.id, currency: "ILS", terms: "הצעת מחיר", version: 1, status: "draft", created_at: isoMs(Date.now()), items, is_estimate: true, overrun_cap: null, add_vat: true, ...price(items, true) });
-      return { say: "ההצעה נשמרה כטיוטה. לשלוח אותה לגיל?", page: PAGE(`customer.html?id=${gil().c.id}`) };
-    } },
-    { line: "כן, תשלח לו", answer: () => ({ say: "שליחה ללקוח מאשרים רק בלחיצה, גם אחרי שאמרתם כן.", cards: [sendCard()] }) },
-    { press: "שליחה ללקוח", approve: () => {
-      const { w } = gil();
-      db.ags.find((a) => a.work_order_id === w.id).status = "pending";
-      return { say: "ההצעה מוכנה אצל גיל לאישור. ההודעה עם הקישור מחכה ללחיצה שלכם.", after: { message: "estimate", work_order_id: w.id } };
-    } },
-  ];
-  const simStep = () => SIM[db.sim || 0];
-  const simCards = () => (simStep()?.line === "נכון" || db.sim === 1 ? [openCard()] : simStep()?.press === "שמירת ההצעה" ? [estimateCard()] : simStep()?.press ? [sendCard()] : []);
-  const simItems = () => simCards().map((c) => ({ id: c.id, rev: c.rev, title: c.title, missing: [], status: "completed" }));
-  const simMoved = () => window.dispatchEvent(new Event("ms-sim"));
-  window.msDemoNext = () => { db = load() || db || seed(); return simStep() && { line: simStep().line, press: simStep().press }; };
-  R("POST", "/ai/voice/session", () => ok({ id: uid(), sdp: "v=0 demo", max_seconds: 600 }, 201));
-  R("DELETE", "/ai/voice/session/[0-9a-f-]+", () => ({ status: 204, body: null }));
-  R("GET", "/agent/items", () => ok({ items: simItems(), cards: simCards() }));
-  R("POST", "/agent/turn", (_m, b) => {
-    const reply = (x) => ok({ say: x.say, cards: x.cards || [], navigate: x.navigate || null, after: null, done: x.done || null, fallback: false, items: simItems() });
-    if (b?.start) {
-      if (!simStep()) db.sim = 0;
-      return reply({ say: "שלום אבי. במה לעזור?" });
-    }
-    const s = simStep();
-    if (!s?.line) return reply({ say: "בהדגמה ממשיכים לפי המשפטים המוכנים.", cards: simCards() });
-    const out = s.answer(); db.sim = (db.sim || 0) + 1; setTimeout(simMoved, 400);
-    return reply(out);
-  });
-  R("POST", "/agent/approve", (_m, b) => {
-    const s = simStep();
-    if (!s?.press || simCards()[0].id !== b?.id) return E(409, "stale_version", "הכרטיס כבר טופל");
-    const out = s.approve(); db.sim += 1; setTimeout(simMoved, 400);
-    return ok({ say: out.say, page: out.page || null, after: out.after || null, done: b.id });
-  });
-
   async function route(full, init) {
-    db = load() || db || seed(); // the conversation and the screen inside it are two windows of one demo
+    db = load() || db || seed();
     const u = new URL("http://x" + full), method = (init.method || "GET").toUpperCase();
     let body; try { body = typeof init.body === "string" ? JSON.parse(init.body) : undefined; } catch { body = undefined; }
     const h = {}; for (const [k, v] of Object.entries(init.headers || {})) h[k.toLowerCase()] = v;
@@ -577,6 +559,8 @@
     const pre = document.createElement("pre"); pre.className = "demo-wa-text"; pre.textContent = text;
     const row = document.createElement("div"); row.className = "demo-wa-actions";
     if (link) { const a = document.createElement("a"); a.className = "btn primary"; a.href = link; a.textContent = "לפתוח את הקישור כלקוח"; row.append(a); }
+    const inv = (/https?:\/\/\S*\/pages\/join\.html#[A-Za-z0-9_-]{43}/.exec(text) || [null])[0];
+    if (inv) { const a = document.createElement("a"); a.className = `btn ${link ? "secondary" : "primary"}`; a.id = "demo-join"; a.href = inv; a.textContent = "להצטרף לאפליקציה כלקוח"; row.append(a); }
     const close = document.createElement("button"); close.type = "button"; close.className = "btn secondary"; close.textContent = "סגירה"; close.addEventListener("click", () => dlg.close()); row.append(close);
     dlg.append(h, pre, row); dlg.addEventListener("close", () => dlg.remove());
     document.body.append(dlg); dlg.showModal(); close.focus();

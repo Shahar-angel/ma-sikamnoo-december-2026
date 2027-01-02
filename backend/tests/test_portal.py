@@ -40,13 +40,13 @@ def test_link_created_once_only_hash_stored_url_format(client, fake):
     m = re.fullmatch(r"https://portal\.example\.test/portal\.html#([A-Za-z0-9_-]{43})", url)
     assert m
     token = m.group(1)
-    row = fake.tables["portal_tokens"][0]
+    (row,) = [t for t in fake.tables["portal_tokens"] if t["kind"] == "link"]
     assert row["token_hash"] == sha(token) and row["owner_id"] == A and row["work_order_id"] == w["id"]
     assert token not in json.dumps(fake.tables, default=str) and token not in json.dumps(fake.log, default=str)
     days = (datetime.fromisoformat(row["expires_at"]) - datetime.now(timezone.utc)).days
     assert days in (29, 30)
     assert r.headers["cache-control"] == "no-store" and r.headers["referrer-policy"] == "no-referrer"
-    assert [a["action"] for a in fake.tables["audit_log"]] == ["portal_link_created"]
+    assert [a["action"] for a in fake.tables["audit_log"]] == ["app_invite_created", "portal_link_created"]  # the first message also invites to the app
     assert token not in json.dumps(fake.tables["audit_log"])
 
 
@@ -222,7 +222,7 @@ def test_decisions_full_flow_totals_and_audit(client, fake):
     r = decide(client, tok, "agreement", v["agreements"][0])
     assert r.status_code == 200 and r.json() == {"type": "agreement", "id": a["id"], "decision": "approved", "recorded": True}
     assert r.headers["cache-control"] == "no-store"
-    token_row = fake.tables["portal_tokens"][0]
+    token_row = next(t for t in fake.tables["portal_tokens"] if t["kind"] == "link")
     ap = fake.tables["approvals"][0]
     assert ap["customer_identity_reference"] == token_row["id"] and ap["request_version"] == 1 and ap["owner_id"] == A
     assert ap["snapshot"]["customer"]["full_name"] and ap["snapshot"]["work_order"]["title"]
@@ -410,7 +410,7 @@ def test_secrets_not_in_logs_or_errors(client, fake, caplog):
 def test_live_links_per_job_are_bounded_and_finishing_the_job_ends_them_all(client, fake):
     w = open_wo(client)
     tokens = [link(client, w) for _ in range(7)]
-    live = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None]
+    live = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None and t["kind"] == "link"]
     assert len(live) == 5 and client.get(f"{API}/portal", headers=ptok(tokens[-1])).status_code == 200
     assert [client.get(f"{API}/portal", headers=ptok(t)).status_code for t in tokens].count(404) == 2
     for row in live:  # as if they had months left

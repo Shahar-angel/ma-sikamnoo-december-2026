@@ -13,9 +13,10 @@ from app.core.ratelimit import client_ip
 from app.models.records import AppointmentStatus as AS, EventType, Kind, SourceType, Status, Visibility
 from app.models.work_order import WorkOrderStatus
 from app.services import audit, ics, push
+from app.services.messaging import normalize_phone
 from app.services.bill import build as build_bill, money as _money, opt as _opt
 from app.services.summary import summarize
-from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_of, eq
+from app.services.supabase import IS_NULL, NOT_NULL, Supabase, any_ids, any_of, eq
 
 log = logging.getLogger("app")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")  # token_urlsafe(32)
@@ -24,7 +25,14 @@ AFTER_DONE_DAYS = 14  # a link stops this long after the job is finished (it sti
 MAX_LIVE_LINKS = 5  # per job: an earlier message still opens, but a forwarded or forgotten one does not stay alive for ever
 USED_EVERY = timedelta(minutes=1)  # last_used_at is written at most this often per link
 APP_DAYS = 30  # a job saved on the customer's phone: this long from the last use while the job is open
-MAX_APP_TOKENS = 5  # per job, counted apart from the links
+MAX_APP_TOKENS = 5  # per job, counted apart from the links and from the tokens the members got
+# the full sync (docs/CUSTOMER_SYNC.md): an invite in the first message, a member per joined phone, one app token per member and job
+MEMBER_DAYS = 90  # from the last use
+MAX_MEMBERS = 5  # per customer card, a further join is refused
+MAX_INVITES = 5  # per customer card
+INVITE_AGAIN = timedelta(minutes=10)  # the professional pressed send again before anyone opened the first invite
+INVITE_AFTER_JOIN = timedelta(hours=24)  # a used invite stays this long: an iPhone opens it again, a message forwarded later opens nothing
+SYNC_MAX = 100
 SHOWN = {  # statuses the customer sees; draft, cancelled, superseded and revoked stay hidden
     Kind.agreement: {Status.pending, Status.approved, Status.rejected},
     Kind.permission: {Status.pending, Status.approved, Status.rejected},
@@ -64,7 +72,7 @@ async def create_link(factory, settings, owner_id: UUID, wo_id: UUID) -> dict:
 async def _cap(sv: Supabase, owner_id: UUID, wo_id: UUID, kind: str, keep: int) -> None:
     """Only the newest `keep` tokens of this kind stay alive for the job."""
     live = await sv.select("portal_tokens", {"work_order_id": eq(wo_id), "owner_id": eq(owner_id), "kind": f"eq.{kind}", "revoked_at": IS_NULL,
-                                             "order": "created_at.desc,id.desc"})
+                                             "member_id": IS_NULL, "order": "created_at.desc,id.desc"})  # a member's token is bounded by the members, so phones never count each other out
     for old in live[keep:]:
         await sv.update("portal_tokens", {"id": eq(UUID(old["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
 
@@ -82,15 +90,21 @@ async def cap_links(factory, owner_id: UUID, wo_id: UUID) -> None:
 
 
 async def revoke_links(factory, owner_id: UUID, wo_id: UUID) -> int:
-    n = len(await _revoke(factory.service(), owner_id, wo_id))
+    sv = factory.service()
+    n = len(await _revoke(sv, owner_id, wo_id))
+    wo = await sv.select("work_orders", {"id": eq(wo_id), "owner_id": eq(owner_id)})
+    if wo:  # an invitation in an earlier message would open what is sent next
+        _, group = await phone_group(sv, owner_id, UUID(wo[0]["customer_id"]))
+        await sv.update("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.invite", "revoked_at": IS_NULL},
+                        {"revoked_at": datetime.now(timezone.utc).isoformat()})
     await audit.record(factory, owner_id, wo_id, "professional", "portal_link_revoked", {"count": n})
     return n
 
 
 # ---- portal side ----
 
-async def resolve(request) -> tuple[Supabase, dict]:
-    """Rate limits first, then format, then the database. Every failure is the same 404."""
+async def resolve(request, kinds: tuple[str, ...] = ("link", "app")) -> tuple[Supabase, dict]:
+    """Rate limits first, then format, then the database. Every failure is the same 404, a token of another kind included."""
     st = request.app.state
     st.portal_limiter.hit("ip:" + client_ip(request))
     token = request.headers.get("x-portal-token", "")
@@ -102,7 +116,7 @@ async def resolve(request) -> tuple[Supabase, dict]:
     rows = await sv.select("portal_tokens", {"token_hash": f"eq.{h}"})  # h is a local sha256 hex digest
     try:
         t = rows[0]
-        ok = t["revoked_at"] is None and datetime.fromisoformat(t["expires_at"]) > datetime.now(timezone.utc)
+        ok = t["revoked_at"] is None and datetime.fromisoformat(t["expires_at"]) > datetime.now(timezone.utc) and t.get("kind", "link") in kinds
     except (IndexError, KeyError, TypeError, ValueError):
         ok = False
     if not ok:
@@ -113,22 +127,25 @@ async def resolve(request) -> tuple[Supabase, dict]:
             await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"last_used_at": datetime.now(timezone.utc).isoformat()})
         except AppError:
             pass  # a bookkeeping column: never fails the customer's request
-    if t.get("kind") == "app":
+    if t.get("kind") in ("app", "member"):
         await _extend(sv, t)
     return sv, t
 
 
 async def _extend(sv: Supabase, t: dict) -> None:
     """A saved job in use stays for APP_DAYS more, written at most once a day, and only while the job is open: a finished job keeps the end
-    that cap_links gave it. Conditional on the end that was read, so a completion in between is not undone."""
+    that cap_links gave it. A member stays MEMBER_DAYS from its last use. Conditional on the end that was read, so a completion in between is not undone."""
     now = datetime.now(timezone.utc)
-    if datetime.fromisoformat(t["expires_at"]) - now >= timedelta(days=APP_DAYS - 1):
+    member = t.get("kind") == "member"
+    days = MEMBER_DAYS if member else APP_DAYS
+    if datetime.fromisoformat(t["expires_at"]) - now >= timedelta(days=days - 1):
         return
     try:
-        wo = await sv.select("work_orders", _wo(t))
-        if not wo or wo[0]["status"] not in OPEN_WO:
-            return
-        until = (now + timedelta(days=APP_DAYS)).isoformat()
+        if not member:
+            wo = await sv.select("work_orders", _wo(t))
+            if not wo or wo[0]["status"] not in OPEN_WO:
+                return
+        until = (now + timedelta(days=days)).isoformat()
         if await sv.update("portal_tokens", {"id": eq(UUID(t["id"])), "expires_at": f"eq.{t['expires_at']}", "revoked_at": IS_NULL}, {"expires_at": until}):
             t["expires_at"] = until
     except AppError:
@@ -546,16 +563,9 @@ async def appointment_ics(request, id: UUID) -> str:
 
 
 # ---- the customer's side of the app: a saved job. A device knows only the jobs it holds a token for; nothing is ever looked up by a name or a number ----
-async def _resolve_kind(request, kind: str) -> tuple[Supabase, dict]:
-    sv, t = await resolve(request)
-    if t.get("kind", "link") != kind:
-        raise NOT_FOUND
-    return sv, t
-
-
 async def app_create(request) -> dict:
     """A live LINK token makes an app token for the same job; an app token never makes another."""
-    sv, t = await _resolve_kind(request, "link")
+    sv, t = await resolve(request, ("link",))
     wo = await sv.select("work_orders", _wo(t))
     if not wo:
         raise NOT_FOUND
@@ -581,7 +591,7 @@ async def app_create(request) -> dict:
 
 async def app_card(request) -> dict:
     """The one line of the customer's job list."""
-    sv, t = await _resolve_kind(request, "app")
+    sv, t = await resolve(request, ("app",))
     v = await _load(sv, t)
     appts = await _appt_rows(sv, t)
     prof = (await sv.select("profiles", {"id": eq(UUID(t["owner_id"]))}) or [{}])[0]
@@ -598,20 +608,23 @@ async def app_card(request) -> dict:
 
 async def app_remove(request) -> dict:
     """"Remove from this phone": the device's own token ends."""
-    sv, t = await _resolve_kind(request, "app")
+    sv, t = await resolve(request, ("app",))
     await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
     await audit.record(request.app.state.sb, t["owner_id"], t["work_order_id"], "customer", "app_removed", {})
     return {"removed": True}
 
 
+PUSH_KINDS = ("app", "member")  # a member's subscription hears of a job that is new to the phone
+
+
 async def push_config(request) -> dict:
-    await _resolve_kind(request, "app")
+    await resolve(request, PUSH_KINDS)
     p = request.app.state.push
     return {"enabled": p.enabled, "public_key": p.public_key if p.enabled else None}
 
 
 async def push_on(request, body) -> dict:
-    sv, t = await _resolve_kind(request, "app")
+    sv, t = await resolve(request, PUSH_KINDS)
     if not request.app.state.push.enabled:
         raise AppError(503, "push_unavailable", "התראות לטלפון עדיין לא זמינות")
     row = {"endpoint": body.endpoint, "p256dh": body.p256dh, "auth": body.auth}
@@ -621,6 +634,201 @@ async def push_on(request, body) -> dict:
 
 
 async def push_off(request) -> dict:
-    sv, t = await _resolve_kind(request, "app")
+    sv, t = await resolve(request, PUSH_KINDS)
     await sv.update("customer_push_subscriptions", {"token_id": eq(UUID(t["id"]))}, {"disabled_at": datetime.now(timezone.utc).isoformat()})
     return {"subscribed": False}
+
+
+# ---- the full sync (docs/CUSTOMER_SYNC.md) ----
+# An invite and a member belong to a customer card. What they reach: the jobs that were SENT, of that card and of the same professional's other cards
+# with the same phone number. Never another professional's.
+
+def wa_phone_ok(phone: str | None) -> bool:
+    """The same rule as waUrl in the frontend: a number a WhatsApp message can be opened to."""
+    d = re.sub(r"[^0-9+]", "", phone or "")
+    d = d[1:] if d.startswith("+") else d[2:] if d.startswith("00") else "972" + d[1:] if d.startswith("0") else d
+    return re.fullmatch(r"[0-9]{9,15}", d) is not None
+
+
+async def phone_group(sv: Supabase, owner_id: UUID, customer_id: UUID) -> tuple[dict, set[UUID]]:
+    """(the card, the ids of this owner's cards with the same phone). A number that cannot be normalised matches only its own card,
+    and so do a filler number (050-0000000) and the professional's own: they stand for "no number", not for one person.
+    shortcut: reads the owner's customers each time; a stored normalised column when a professional has thousands."""
+    rows = await sv.select_all("customers", {"owner_id": eq(owner_id), "order": "created_at.asc,id.asc"})
+    me = next((c for c in rows if c["id"] == str(customer_id)), None)
+    if me is None:
+        raise NOT_FOUND
+    n = normalize_phone(me["phone"])
+    if n and len(set(n[-7:])) == 1:
+        n = None
+    if n and n == normalize_phone((await sv.select("profiles", {"id": eq(owner_id)}) or [{}])[0].get("phone")):
+        n = None
+    return me, {customer_id, *(UUID(c["id"]) for c in rows if n and normalize_phone(c["phone"]) == n)}
+
+
+async def _sent_jobs(sv: Supabase, owner_id: UUID, customers: set[UUID]) -> dict[str, str]:
+    """job id -> until when a phone may keep it now. Sent: it has a link that was not revoked (the cap always leaves the newest ones, while a stop,
+    a phone change and anonymising revoke them all). Finished: no longer than its links, as AFTER_DONE_DAYS set them."""
+    jobs = await sv.select_all("work_orders", {"owner_id": eq(owner_id), "customer_id": any_ids(customers), "order": "created_at.desc,id.desc"})
+    jobs = [w for w in jobs if w["status"] != WorkOrderStatus.draft]
+    if not jobs:
+        return {}
+    links = await sv.select_all("portal_tokens", {"owner_id": eq(owner_id), "work_order_id": any_ids({UUID(w["id"]) for w in jobs}),
+                                                  "kind": "eq.link", "revoked_at": IS_NULL, "order": "created_at.asc,id.asc"})
+    last: dict[str, datetime] = {}
+    for t in links:
+        end = datetime.fromisoformat(t["expires_at"])
+        last[t["work_order_id"]] = max(end, last.get(t["work_order_id"], end))
+    now = datetime.now(timezone.utc)
+    return {w["id"]: (now + timedelta(days=APP_DAYS) if w["status"] in OPEN_WO else last[w["id"]]).isoformat()
+            for w in jobs if w["id"] in last and (w["status"] in OPEN_WO or last[w["id"]] > now)}
+
+
+async def _business(sv: Supabase, owner_id: str) -> str:
+    p = (await sv.select("profiles", {"id": eq(UUID(owner_id))}) or [{}])[0]
+    return p.get("business_name") or p.get("full_name") or "בעל המקצוע"
+
+
+async def _cap_customer(sv: Supabase, owner_id: UUID, customer_id: UUID, kind: str, keep: int) -> None:
+    live = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": eq(customer_id), "kind": f"eq.{kind}", "revoked_at": IS_NULL,
+                                             "order": "created_at.desc,id.desc"})
+    for old in live[keep:]:
+        await _end(sv, old["id"])
+
+
+async def _end(sv: Supabase, token_id: str) -> None:
+    await sv.update("portal_tokens", {"id": eq(UUID(token_id))}, {"revoked_at": datetime.now(timezone.utc).isoformat()})
+
+
+async def create_invite(factory, settings, owner_id: UUID, customer_id: UUID) -> str:
+    """The route has verified that the card is the user's. Returns the address of the join page; only the hash is kept."""
+    if not settings.portal_base_url:
+        raise UNAVAILABLE
+    sv = factory.service()
+    token = secrets.token_urlsafe(32)
+    await sv.insert("portal_tokens", {"owner_id": str(owner_id), "customer_id": str(customer_id), "kind": "invite", "token_hash": hash_token(token),
+                                      "expires_at": (datetime.now(timezone.utc) + timedelta(days=settings.portal_token_days)).isoformat()})
+    await _cap_customer(sv, owner_id, customer_id, "invite", MAX_INVITES)
+    await audit.record(factory, owner_id, None, "professional", "app_invite_created", {"customer_id": str(customer_id)})
+    return f"{settings.portal_base_url}/join.html#{token}"
+
+
+async def first_invite(factory, settings, owner_id: UUID, wo_id: UUID) -> str | None:
+    """The invite of the customer's FIRST message, or None. Never fails the sending."""
+    try:
+        sv = factory.service()
+        wo = await sv.select("work_orders", {"id": eq(wo_id), "owner_id": eq(owner_id)})
+        if not wo:
+            return None
+        cid = UUID(wo[0]["customer_id"])
+        me, group = await phone_group(sv, owner_id, cid)
+        if not wa_phone_ok(me["phone"]):
+            return None
+        made = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "order": "created_at.desc,id.desc", "limit": "50"})
+        if made:  # again only while nothing of it was opened and it is minutes old: the professional pressed send twice
+            newest = made[0]
+            if newest["kind"] != "invite" or newest["revoked_at"] or newest.get("last_used_at") or datetime.now(timezone.utc) - datetime.fromisoformat(newest["created_at"]) >= INVITE_AGAIN:
+                return None
+        return await create_invite(factory, settings, owner_id, cid)
+    except AppError:
+        log.warning("invite not added to the message")
+        return None
+
+
+async def app_status(factory, owner_id: UUID, customer_id: UUID) -> dict:
+    sv = factory.service()
+    me, group = await phone_group(sv, owner_id, customer_id)
+    live = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.member", "revoked_at": IS_NULL,
+                                             "order": "created_at.asc,id.asc"})
+    now = datetime.now(timezone.utc)
+    phones = [t["created_at"] for t in live if datetime.fromisoformat(t["expires_at"]) > now]  # oldest first
+    invites = await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.invite", "revoked_at": IS_NULL})
+    return {"connected_since": phones[0] if phones else None, "last_joined": phones[-1] if phones else None, "phones": len(phones),
+            "invite_open": any(datetime.fromisoformat(t["expires_at"]) > now for t in invites), "can_invite": wa_phone_ok(me["phone"])}
+
+
+async def app_disconnect(factory, owner_id: UUID, customer_id: UUID) -> dict:
+    """"ניתוק מהאפליקציה": invites, members and the saved jobs of this customer end. The links in the messages keep working."""
+    sv = factory.service()
+    _, group = await phone_group(sv, owner_id, customer_id)
+    now = {"revoked_at": datetime.now(timezone.utc).isoformat()}
+    await sv.update("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "revoked_at": IS_NULL}, now)  # members take their tokens with them
+    jobs = await sv.select_all("work_orders", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "order": "created_at.asc,id.asc"})
+    if jobs:
+        await sv.update("portal_tokens", {"owner_id": eq(owner_id), "work_order_id": any_ids({UUID(w["id"]) for w in jobs}), "kind": "eq.app",
+                                          "revoked_at": IS_NULL}, now)
+    await audit.record(factory, owner_id, None, "professional", "app_disconnected", {"customer_id": str(customer_id)})
+    return {"disconnected": True}
+
+
+async def join_preview(request) -> dict:
+    sv, t = await resolve(request, ("invite",))
+    return {"business": await _business(sv, t["owner_id"])}
+
+
+async def join(request) -> dict:
+    """A press on the join page. An invite works until it expires: an iPhone needs it in Safari and again in the installed app."""
+    sv, t = await resolve(request, ("invite",))
+    business = await _business(sv, t["owner_id"])
+    owner, cid = UUID(t["owner_id"]), UUID(t["customer_id"])
+    token = secrets.token_urlsafe(32)
+    row = await sv.insert("portal_tokens", {"owner_id": t["owner_id"], "customer_id": t["customer_id"], "kind": "member", "token_hash": hash_token(token),
+                                            "expires_at": (datetime.now(timezone.utc) + timedelta(days=MEMBER_DAYS)).isoformat()})
+    again = await sv.select("portal_tokens", {"id": eq(UUID(t["id"]))})  # a disconnect or a new phone number in between did not see this row
+    if not again or again[0]["revoked_at"] is not None:
+        await _end(sv, row["id"])
+        raise NOT_FOUND
+    now = datetime.now(timezone.utc)
+    seats = await sv.select("portal_tokens", {"owner_id": eq(owner), "customer_id": eq(cid), "kind": "eq.member", "revoked_at": IS_NULL,
+                                              "order": "created_at.asc,id.asc"})
+    seats = [s["id"] for s in seats if datetime.fromisoformat(s["expires_at"]) > now]
+    if row["id"] not in seats[:MAX_MEMBERS]:  # full: the new phone is refused, a joined one is never pushed out
+        await _end(sv, row["id"])
+        raise NOT_FOUND
+    if datetime.fromisoformat(t["expires_at"]) > now + INVITE_AFTER_JOIN:
+        await sv.update("portal_tokens", {"id": eq(UUID(t["id"]))}, {"expires_at": (now + INVITE_AFTER_JOIN).isoformat()})
+    await audit.record(request.app.state.sb, owner, None, "customer", "app_joined", {"customer_id": t["customer_id"]})
+    return {"token": token, "id": row["id"], "customer": t["customer_id"], "business": business}
+
+
+async def leave(request) -> dict:
+    sv, t = await resolve(request, ("member",))
+    await _end(sv, t["id"])  # the database ends the app tokens it got
+    await audit.record(request.app.state.sb, t["owner_id"], None, "customer", "app_left", {"customer_id": t["customer_id"]})
+    return {"left": True}
+
+
+async def sync(request, held: list[UUID]) -> dict:
+    """The phone says which jobs it already has; it gets an app token for each sent job it lacks, and hears which of its own are not available."""
+    sv, t = await resolve(request, ("member",))
+    owner, cid = UUID(t["owner_id"]), UUID(t["customer_id"])
+    _, group = await phone_group(sv, owner, cid)
+    ok = await _sent_jobs(sv, owner, group)
+    have = list(dict.fromkeys(str(x) for x in held))
+    made = []
+    todo = [(j, u) for j, u in ok.items() if j not in have][:SYNC_MAX]
+    if todo:  # each such call writes a row per job: a phone that asks again and again is slowed
+        request.app.state.sync_limiter.hit("member:" + t["id"])
+    for job, until in todo:
+        await sv.update("portal_tokens", {"owner_id": eq(owner), "member_id": eq(UUID(t["id"])), "work_order_id": eq(UUID(job)), "revoked_at": IS_NULL},
+                        {"revoked_at": datetime.now(timezone.utc).isoformat()})  # one live token per member and job
+        token = secrets.token_urlsafe(32)
+        row = await sv.insert("portal_tokens", {"owner_id": t["owner_id"], "work_order_id": job, "kind": "app", "member_id": t["id"],
+                                                "token_hash": hash_token(token), "expires_at": until})
+        made.append({"token": token, "id": row["id"], "job": job, "expires_at": until})
+    if made:
+        # again after the inserts: a stop, a finish, a disconnect or a new phone number in between did not see these rows
+        me = await sv.select("portal_tokens", {"id": eq(UUID(t["id"]))})
+        still = {}
+        if me and me[0]["revoked_at"] is None:
+            still = await _sent_jobs(sv, owner, (await phone_group(sv, owner, cid))[1])
+        for m in list(made):
+            if m["job"] not in still:
+                await _end(sv, m["id"])
+                made.remove(m)
+            elif datetime.fromisoformat(still[m["job"]]) < datetime.fromisoformat(m["expires_at"]):
+                await sv.update("portal_tokens", {"id": eq(UUID(m["id"]))}, {"expires_at": still[m["job"]]})
+                m["expires_at"] = still[m["job"]]
+        if made:
+            await audit.record(request.app.state.sb, owner, None, "customer", "app_synced", {"customer_id": t["customer_id"], "count": len(made)})
+    return {"business": await _business(sv, t["owner_id"]), "jobs": made, "mine": [j for j in have if j in ok], "gone": [j for j in have if j not in ok]}

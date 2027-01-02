@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from app.services.supabase import eq
+from app.services.supabase import any_ids, eq
 
 log = logging.getLogger("app")
 # the push services browsers use; a subscription to any other host is refused (the server would otherwise POST to an address the client chose)
@@ -143,7 +143,15 @@ async def notify_customer(state, owner_id: UUID, work_order_id: UUID, waiting: b
             return
         sv = state.sb.service()
         tokens = await sv.select("portal_tokens", {"work_order_id": eq(work_order_id), "owner_id": eq(owner_id), "kind": "eq.app", "revoked_at": "is.null"})
+        wo = await sv.select("work_orders", {"id": eq(work_order_id), "owner_id": eq(owner_id)})
         now = datetime.now(timezone.utc)
+        links = await sv.select("portal_tokens", {"work_order_id": eq(work_order_id), "owner_id": eq(owner_id), "kind": "eq.link", "revoked_at": "is.null"})
+        # joined phones of this customer, after the saved jobs: a phone with both is told once, and opens the job.
+        # Only for a job that was sent: otherwise the phone has nothing to show for it.
+        if wo and any(datetime.fromisoformat(t["expires_at"]) > now for t in links):
+            from app.services.portal import phone_group  # portal imports this module
+            _, group = await phone_group(sv, owner_id, UUID(str(wo[0]["customer_id"])))
+            tokens += await sv.select("portal_tokens", {"owner_id": eq(owner_id), "customer_id": any_ids(group), "kind": "eq.member", "revoked_at": "is.null"})
         biz, sent = None, set()
         for t in tokens:
             if datetime.fromisoformat(t["expires_at"]) <= now:
@@ -157,7 +165,7 @@ async def notify_customer(state, owner_id: UUID, work_order_id: UUID, waiting: b
                     p = (await sv.select("profiles", {"id": eq(owner_id)}) or [{}])[0]
                     biz = (p.get("business_name") or p.get("full_name") or "בעל המקצוע")[:60]
                 status = await push.send(s, {"title": "מה סיכמנו", "body": f"{biz}: {'מחכה לך תשובה' if waiting else 'יש עדכון'}",
-                                             "url": f"/pages/portal.html?app={t['id']}", "tag": f"c-{work_order_id}"})
+                                             "url": "/pages/my.html?list=1" if t["kind"] == "member" else f"/pages/portal.html?app={t['id']}", "tag": f"c-{work_order_id}"})
                 if status in (404, 410):
                     await sv.update("customer_push_subscriptions", mine, {"disabled_at": now.isoformat()})
     except Exception as e:

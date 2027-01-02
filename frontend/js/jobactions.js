@@ -18,10 +18,10 @@ const billOf = (w) => api(`/work-orders/${w.id}/bill`);
 
 // a textarea with its own mic
 function talkBox(id, label, value = "", long = false) {
-  const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.value = value;
+  const i = el("textarea", { id, name: id, rows: 3, maxlength: 1500 }); i.defaultValue = value; // a prefilled text is not unsaved input (ui.js quiet)
   return { i, node: el("div", { class: "field" }, el("label", { for: id }, label), i, micFor(i, label, "text", { long }), el("span", { class: "error", id: id + "-err" })) };
 }
-// A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet go to the agent with the sentence; it returns the rows after the correction.
+// A correction by words: "הברז 250 לא 200", "תוסיף עוד אטם 30". The rows on the sheet are sent with the sentence; the server returns them after the correction.
 // Nothing is saved or sent from here: the owner still reads the rows and confirms.
 function correctionBox(id, ed, path, redraw) {
   const t = talkBox(id, "תיקון במילים (אפשר להקליד או להקליט)");

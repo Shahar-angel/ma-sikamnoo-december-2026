@@ -21,3 +21,20 @@ assert.equal(until("2027-01-03T07:00:00Z", now), "עכשיו");
 assert.equal(until("2027-01-04T07:00:00Z", now), "מחר");
 assert.equal(until("2027-01-08T07:00:00Z", now), "בעוד 5 ימים");
 console.log("week: ok");
+
+// ---- the hour grid ----
+import { hourOf, hours, layout } from "../js/week.js";
+const v = (id, starts_at, duration_minutes = 60) => ({ id, starts_at, duration_minutes });
+const at = (blocks) => blocks.map((b) => [b.a.id, b.top, b.len, b.col, b.cols]);
+assert.equal(hourOf("2027-01-03T06:30:00Z"), 8.5);
+assert.equal(hourOf("2027-07-03T06:30:00Z"), 9.5); // summer clock
+assert.deepEqual(at(layout([v("a", "2027-01-03T07:00:00Z", 120), v("b", "2027-01-03T08:00:00Z"), v("c", "2027-01-03T09:00:00Z")])), [["a", 9, 2, 0, 2], ["b", 10, 1, 1, 2], ["c", 11, 1, 0, 1]]);
+assert.deepEqual(at(layout([v("a", "2027-01-03T07:00:00Z", 240), v("b", "2027-01-03T07:30:00Z", 30), v("c", "2027-01-03T08:30:00Z", 30)])).map((x) => x.slice(3)), [[0, 2], [1, 2], [1, 2]]); // one long visit beside two short ones
+assert.deepEqual(at(layout([v("a", "2027-01-03T07:00:00Z", 15), v("b", "2027-01-03T07:20:00Z")])).map((x) => x.slice(3)), [[0, 2], [1, 2]]); // a short one still takes a finger's room
+assert.deepEqual(hours([]), [7, 19]);
+assert.deepEqual(hours([v("early", "2027-01-03T03:30:00Z"), v("late", "2027-01-03T19:00:00Z", 90)]), [5, 23]);
+assert.deepEqual(hours([v("night", "2027-01-03T21:00:00Z", 180)]), [7, 24]); // 23:00 for three hours stops at midnight
+assert.deepEqual(at(layout([v("night", "2027-01-03T21:00:00Z", 180)])), [["night", 23, 1, 0, 1]]);
+assert.equal(layout([v("midnight", "2027-01-02T22:00:00Z")])[0].top, 0);
+assert.equal(layout([v("dst", "2027-03-26T01:00:00Z")])[0].top, 4); // the night the clock moves forward: 01:00 UTC is 04:00 on the wall
+console.log("calendar: ok");

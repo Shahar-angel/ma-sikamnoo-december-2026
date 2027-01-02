@@ -64,7 +64,7 @@ const call = async (method, path, body) => {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(data)}`);
   return data;
 };
-await call('PUT', '/profile', { full_name: 'בעל מקצוע בדוי', business_name: 'אינסטלציה בדויה', phone: '050-000-1111' });
+await call('PUT', '/profile', { full_name: 'בעל מקצוע בדוי', business_name: 'אינסטלציה בדויה', phone: '050-000-1111', diagnosis_enabled: true });
 for (const p of [pro, desk]) {
   await go(p, '/pages/login.html'); await p.type('#email', MAIL); await p.type('#password', PASS);
   await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('#submit')]);
@@ -91,7 +91,7 @@ async function answers(yes) { await click(cust, yes ? '#ans-ok' : '#ans-no'); aw
 // what the screen puts first under its head: the first headed block that is on screen
 const first = async (p) => p.$eval('#content', (n) => [...n.querySelectorAll('h2')].filter((h) => h.offsetParent && !h.closest('details')).slice(0, 2).map((h) => h.textContent.replace(/\s+/g, ' ').trim()).join(' / ') || '-');
 const guide = async (p) => p.evaluate(() => document.querySelector('#agent-guide-text')?.textContent.trim() || '-');
-const row = async (stage, got, back, p = pro) => table.push([stage, got, back, await first(p), await guide(p)]);
+const row = async (stage, got, back, p = pro) => table.push([stage, got, back, await first(p)]);
 
 await step('inquiry: the job page says what is missing and offers the visit; nothing went to the customer', async () => {
   await go(pro, jobPage); await pro.waitForSelector('#set-visit');
@@ -132,10 +132,10 @@ await step('estimate: lines, VAT and total are sent; the customer declines; the 
   has(await text(desk, '.sum-line'), '590', 'home: money that waits');
   await answers(false); await comeBack(pro); await waitText(pro, 'לא אישר');
   await comeBack(desk); await waitText(desk, 'דנה כהן', '#content');
-  // the refusal is said once at home: in "מחכה לכם", above the news, which does not repeat it, nor a message on top
+  // home says it under "מחכה לכם", and has no box of news
   if ((await text(desk, '#status')).includes('דחה')) throw new Error('the refusal is written again on top');
-  await desk.waitForFunction(() => { const m = document.querySelector('.mine-card'), n = document.querySelector('.card.news'); return m && !m.hidden && m.textContent.includes('דנה כהן') && (!n || n.hidden); });
-  if (!(await desk.$eval('#content', (c) => Boolean(c.querySelector('.sum-line').compareDocumentPosition(c.querySelector('.mine-card')) & 4 && c.querySelector('.mine-card').compareDocumentPosition(c.querySelector('.card.news')) & 4)))) throw new Error('order: counters, what waits, news');
+  await desk.waitForFunction(() => { const m = document.querySelector('.mine-card'); return m && !m.hidden && m.textContent.includes('דנה כהן') && !document.querySelector('.news'); });
+  if (!(await desk.$eval('#content', (c) => Boolean(c.querySelector('.sum-line').compareDocumentPosition(c.querySelector('.mine-card')) & 4)))) throw new Error('order: counters, what waits');
   if (!(await pro.$eval('#es-edit', (e) => Boolean(e.compareDocumentPosition(document.querySelector('#es-send')) & 4)))) throw new Error('the main button is not first');
   // one way to write money and VAT, on both sides
   for (const [pg, who] of [[pro, 'professional'], [cust, 'customer']]) { const t = await text(pg); if (/\d\.00(?!\d)/.test(t)) throw new Error(`${who}: .00 in ${t.match(/.{0,100}\d\.00(?!\d).{0,40}/)[0]}`); has(t, '18%', who + ' vat'); }
@@ -244,7 +244,7 @@ await step('variant: nothing was answered and the link expired: the customer is 
   await go(cust, '/pages/my.html?list=1'); await go(cust, '/pages/portal.html#' + again); await waitText(cust, 'פג תוקף');
 });
 
-console.log('\n| שלב | מה הלקוח קיבל | התשובה חזרה | מה המסך שם ראשון | שורת ההנחיה |\n|---|---|---|---|---|');
+console.log('\n| שלב | מה הלקוח קיבל | התשובה חזרה | מה המסך שם ראשון |\n|---|---|---|---|');
 for (const r of table) console.log(`| ${r.join(' | ')} |`);
 await browser.close();
 stop();

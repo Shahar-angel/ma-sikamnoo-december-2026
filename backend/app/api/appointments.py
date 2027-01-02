@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 
-from app.services.agent.flow import latest_estimate
+from app.services.flow import latest_estimate
 from app.api.deps import db, get_work_order, page
 from app.core.auth import AuthUser, current_user
 from app.core.errors import NOT_FOUND, AppError

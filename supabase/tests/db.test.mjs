@@ -403,12 +403,11 @@ test('profile vat_mode: default add, only add/exempt, the owner can change it', 
   await pro(B, `update profiles set vat_mode='add' where id=$1`, [B])
 })
 
-test('profile diagnosis_enabled: default true (since 1.1.2027), boolean, the owner can switch it', async () => {
-  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
-  await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
-  await pro(B, `update profiles set diagnosis_enabled=false where id=$1`, [B])
+test('profile diagnosis_enabled: default false (since 2.1.2027), boolean, the owner can switch it', async () => {
   assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, false)
+  await denied(pro(B, `update profiles set diagnosis_enabled=null where id=$1`, [B]), /null value/)
   await pro(B, `update profiles set diagnosis_enabled=true where id=$1`, [B])
+  assert.equal((await pro(B, 'select diagnosis_enabled from profiles where id=$1', [B]))[0].diagnosis_enabled, true)
 })
 
 test('profile a11y contact: nullable, the owner can set it, length is bounded', async () => {
@@ -1104,7 +1103,7 @@ test('appointments: exact column privileges, and the only definer function is no
   assert.deepEqual(await cols('service_role', 'INSERT'), [])
   assert.deepEqual(await cols('anon', 'SELECT'), [])
   const defs = (await db.query(`select proname from pg_proc where pronamespace='public'::regnamespace and prosecdef`)).rows.map(r => r.proname)
-  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', 'drop_customer_push', 'phone_revokes_links', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
+  assert.deepEqual(defs.sort(), ['accept_terms', 'appointment_invite', 'appointment_log', 'appointment_reminders', 'appointment_sync_calendar', 'calendar_backfill', 'calendar_enqueue', 'calendar_prefs_sync', 'drop_customer_push', 'end_member_tokens', 'phone_revokes_links', ...SERVICE_FNS.filter(f => f !== 'apply_preapproved_change' && f !== 'answer_request') /* both invoker */, 'reminder_prefs_apply', 'reminders_enqueue_times'].sort())
   assert.equal((await db.query(`select has_function_privilege('public', 'public.appointment_log()', 'EXECUTE') ok`)).rows[0].ok, false)
 })
 
@@ -1514,7 +1513,7 @@ test('reminders: finish only from sending, retry with backoff, three attempts, u
 
 test('reminders: definer functions pin search_path, and a pg_temp type or function cannot hijack the triggers', async () => {
   const defs = await q(`select proname, array_to_string(proconfig, ',') c from pg_proc where pronamespace='public'::regnamespace and prosecdef order by 1`)
-  assert.equal(defs.length, 31) // customer app: drop_customer_push, phone_revokes_links; voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
+  assert.equal(defs.length, 32) // customer sync: end_member_tokens; customer app: drop_customer_push, phone_revokes_links; voice_seconds; round 4 added 12 definer functions; Grok batch 2: accept_terms, anonymise_customer, usage_hit; messaging: message_gate, unsubscribe, response_pushed, message_housekeeping, message_key_check; appointment mail: appointment_invite, reminder_calendar
   for (const d of defs) assert.match(d.c, /search_path=pg_catalog, pg_temp$/, d.proname)
   const wo = await newWO('open')
   await pro(A, `create function pg_temp.f(t pg_catalog.text) returns boolean language sql as $$ select t not in ('customer','sms','hours_before','changed') $$`)
@@ -2253,13 +2252,13 @@ test('owner notes: push_subscriptions are the owner\'s, https only, one per devi
   await pro(A, `update push_subscriptions set disabled_at = now() where endpoint like '%cap%'`)
 })
 
-test('tester round: a new profile has diagnosis visits on, an explicit choice stays', async () => {
+test('a new profile has diagnosis visits off, an explicit choice stays', async () => {
   const C = '00000000-0000-4000-8000-00000000000c', D = '00000000-0000-4000-8000-00000000000d'
   await db.exec(`insert into auth.users values ('${C}','c@example.test', now()), ('${D}','d@example.test', now())`)
   await pro(C, `insert into profiles (id, full_name) values ($1,'ג')`, [C])
-  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', false)`, [D])
-  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, true)
-  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, false)
+  await pro(D, `insert into profiles (id, full_name, diagnosis_enabled) values ($1,'ד', true)`, [D])
+  assert.equal((await pro(C, 'select diagnosis_enabled d from profiles'))[0].d, false)
+  assert.equal((await pro(D, 'select diagnosis_enabled d from profiles'))[0].d, true)
 })
 
 test('messaging: the gate, removal, caps, skipped result and push-delivered answer; no role reaches the new tables', async () => {
@@ -2582,4 +2581,39 @@ test('customer app: token kind defaults to link; only the service role reads tok
   await add(ep)
   await db.query(`delete from portal_tokens where id = $1`, [app.id]) // only the database owner can delete: the subscription goes with it
   assert.equal((await svc(`select * from customer_push_subscriptions where token_id = $1`, [app.id])).length, 0)
+})
+
+test('customer sync: invites and members belong to a customer, never to a job or another owner, and everything that ends access ends them', async () => {
+  const mkCust = async (owner, phone) => (await pro(owner, `insert into customers (owner_id, full_name, phone, address) values ($1,'ד',$2,'ד') returning id`, [owner, phone]))[0].id
+  const c = await mkCust(A, '050-1111111'), other = await mkCust(B, '050-1111111')
+  const wo = (await pro(A, `insert into work_orders (owner_id, customer_id, title) values ($1,$2,'ד') returning id`, [A, c]))[0].id
+  const tok = async ({ owner = A, kind, job = null, cust = null, member = null }) => (await svc(`insert into portal_tokens (owner_id, work_order_id, customer_id, member_id, kind, token_hash, expires_at)
+    values ($1,$2,$3,$4,$5,$6, now() + interval '5 days') returning id`, [owner, job, cust, member, kind, createHash('sha256').update(randomUUID()).digest('hex')]))[0].id
+  for (const bad of [{ kind: 'link', cust: c }, { kind: 'app', job: wo, cust: c }, { kind: 'invite', job: wo }, { kind: 'member', job: wo, cust: c }, { kind: 'member' }, { kind: 'link' }, { kind: 'link', job: wo, member: randomUUID() }]) {
+    await denied(tok(bad), /check constraint|foreign key/)
+  }
+  await denied(tok({ kind: 'member', cust: other }), /foreign key/) // another owner's customer
+  await denied(tok({ owner: B, kind: 'invite', cust: c }), /foreign key/)
+  for (const [role, uid] of [['anon', null], ['authenticated', A]]) {
+    await denied(as(role, uid, 'select customer_id from portal_tokens'), /permission denied/)
+    await denied(as(role, uid, `update portal_tokens set revoked_at = now()`), /permission denied/)
+  }
+  await denied(svc('delete from portal_tokens'), /permission denied/)
+  const ended = async id => (await svc('select revoked_at from portal_tokens where id=$1', [id]))[0].revoked_at !== null
+  const set = async () => {
+    const invite = await tok({ kind: 'invite', cust: c }), member = await tok({ kind: 'member', cust: c }), link = await tok({ kind: 'link', job: wo })
+    const app = await tok({ kind: 'app', job: wo, member }), own = await tok({ kind: 'app', job: wo })
+    return { invite, member, link, app, own }
+  }
+  // ending a member ends the app tokens it got, and nothing else
+  let t = await set()
+  await svc('update portal_tokens set revoked_at = now() where id = $1', [t.member])
+  assert.deepEqual(await Promise.all([t.member, t.app, t.own, t.link, t.invite].map(ended)), [true, true, false, false, false])
+  // a new phone number, then anonymising: invites, members and the jobs' tokens all end
+  t = await set()
+  await pro(A, `update customers set phone = '050-2222222' where id = $1`, [c])
+  assert.deepEqual(await Promise.all(Object.values(t).map(ended)), [true, true, true, true, true])
+  t = await set()
+  assert.equal((await svc('select anonymise_customer($1,$2) ok', [A, c]))[0].ok, true)
+  assert.deepEqual(await Promise.all(Object.values(t).map(ended)), [true, true, true, true, true])
 })

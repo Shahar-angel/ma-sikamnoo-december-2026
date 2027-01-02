@@ -58,6 +58,7 @@ def test_the_board_route_orders_by_urgency_and_shows_only_my_customers(client):
     assert [g["key"] for g in body["groups"]] == ["mine", "customer", "work", "done"]
     assert [(i["full_name"], i["group"], i["title"]) for i in body["items"]] == [(name, "mine", "נזילה"), ("בלי עבודה", "done", None)]
     assert body["items"][0]["ids"]["work_order_id"] and "rank" not in body["items"][0]
+    assert [i["titles"] for i in body["items"]] == [["נזילה"], []]  # the search finds by job titles; only my own (B sees nothing below)
     assert http.get(f"{API}/customers/board", headers=hdr(B)).json()["items"] == []
     assert http.get(f"{API}/customers/board").status_code == 401
 

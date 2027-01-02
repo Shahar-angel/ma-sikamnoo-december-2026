@@ -7,7 +7,7 @@ export function initMenu() {
   const btn = $("#menu-btn"), menu = $("#menu");
   if (!btn || !menu) return;
   const how = el("button", { type: "button", class: "link", id: "menu-how" }, "איך זה עובד");
-  menu.append(how);
+  menu.insertBefore(how, menu.querySelector("#signout")); // signing out is always the last, lowest item
   const set = (open) => { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
   for (const a of menu.querySelectorAll("a")) if (new URL(a.href).pathname === location.pathname) a.setAttribute("aria-current", "page");
   how.addEventListener("click", () => { set(false); showIntro(btn); });

@@ -1,9 +1,10 @@
 // my.html, the customer's "העבודות שלי": one card per saved job. A press opens the SAME page as the WhatsApp link (portal.js).
-// Nothing here can be done that the link cannot: look, answer there, remove from this phone.
-import { $, announce, clearAnnounce, el, focusHeading, showErrors, stateBox } from "./dom.js";
+// Nothing here can be done that the link cannot: look, answer there, remove from this phone. A joined phone (docs/CUSTOMER_SYNC.md) asks here for
+// the jobs it lacks, on load, on return and on the timer.
+import { $, announce, clearAnnounce, el, focusHeading, openSheet, showErrors, stateBox } from "./dom.js";
 import { det } from "./disc.js";
-import { GONE, forget, jobs, portalCall, saveJob, setRole, write } from "./device.js";
-import { bdi, fmtDT, guard } from "./ui.js";
+import { GONE, forget, jobs, leave, members, portalCall, saveJob, setRole, sync, write } from "./device.js";
+import { bdi, fmtDT, guard, liveRefresh, redraw } from "./ui.js";
 import { findToken } from "./link.js";
 import { cover, pushBlock } from "./custpush.js";
 import { ios, standalone } from "./notify.js";
@@ -49,11 +50,15 @@ function addBox() {
     clearAnnounce();
     const base = window.MS_CONFIG.portalBase;
     let theirs = null; try { theirs = base && new URL(base).origin; } catch { /* only this address */ }
-    const token = findToken(box.value, [location.origin, theirs]);
-    if (!token) { fail(box.value.trim() ? NOT_OURS : "יש להדביק כאן את הקישור."); return; }
+    const ours = [location.origin, theirs];
+    const token = findToken(box.value, ours), invite = findToken(box.value, ours, "join.html");
+    if (!token && !invite) { fail(box.value.trim() ? NOT_OURS : "יש להדביק כאן את הקישור."); return; }
     showErrors([box], []);
     busy = true; go.setAttribute("aria-disabled", "true");
     try {
+      if (invite) { // the join page asks before anything is joined. A message with a dead invitation still saves its job.
+        try { await portalCall(invite, "/portal/join"); location.assign(`/pages/join.html#${invite}`); return; } catch (e) { if (!e.gone || !token) throw e; }
+      }
       const made = await saveJob(token);
       setRole("customer");
       await cover(jobs().find((j) => j.id === made.id).token);
@@ -79,8 +84,33 @@ function item(card) {
 const how = () => det("איך זה עובד", [el("ol", {}, el("li", {}, "מקבלים הודעה בוואטסאפ מבעל המקצוע, עם כל הפרטים והקישור."),
   el("li", {}, "שומרים את העבודה כאן: לוחצים על הקישור ושומרים, או מדביקים את ההודעה."), el("li", {}, "כשמשהו מחכה לכם, לוחצים \"מאשר/ת\" או \"לא מאשר/ת\". זהו."))]);
 
-let first = true;
-async function load(message) {
+// "יציאה מהאפליקציה": one small line per business this phone joined, asked first
+function leaveLine() {
+  const all = members();
+  if (!all.length) return null;
+  return el("div", { class: "links noprint cust-leave" }, ...all.map((m) => {
+    const open = el("button", { type: "button", class: "link" }, `יציאה מהאפליקציה של ${m.business}`);
+    open.addEventListener("click", () => {
+      const yes = el("button", { type: "button", class: "btn primary block", id: "leave-yes" }, "כן, לצאת");
+      const no = el("button", { type: "button", class: "btn secondary block" }, "לא, להישאר");
+      const dlg = openSheet("לצאת מהאפליקציה?", el("div", { class: "form" }, el("p", {}, `העבודות של ${m.business} יוסרו מהטלפון ולא יתעדכנו יותר. הקישורים בוואטסאפ ממשיכים לעבוד.`), yes, no), open);
+      no.addEventListener("click", () => dlg.close());
+      yes.addEventListener("click", async () => {
+        yes.setAttribute("aria-disabled", "true");
+        try { await leave(m); } catch (e) { yes.removeAttribute("aria-disabled"); announce(e.message, { error: true }); return; }
+        dlg.close();
+        await guard(content, () => load(`✓ יצאתם מהאפליקציה של ${m.business}`));
+        focusHeading();
+      });
+    });
+    return open;
+  }));
+}
+
+let first = true, shown = "";
+async function load(message, silent = false) {
+  const synced = members().length ? await sync() : null;
+  for (const t of synced?.added || []) await cover(t);
   let removed = false;
   try { removed = !!sessionStorage.getItem("ms.cust.gone"); sessionStorage.removeItem("ms.cust.gone"); } catch { /* no line */ }
   const cards = (await Promise.all(jobs().map(async (j) => {
@@ -89,13 +119,19 @@ async function load(message) {
       forget(j.id); removed = true; return null;
     }
   }))).filter(Boolean).sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
-  if (first && !removed && !new URLSearchParams(location.search).has("list") && cards.length === 1) { location.replace(open(cards[0].id)); return; }
+  if (synced?.failed && !cards.length) throw synced.failed; // an empty list would say there is nothing
+  // one job opens directly, except on a joined phone: new jobs appear in the list
+  if (first && !removed && !members().length && !new URLSearchParams(location.search).has("list") && cards.length === 1) { location.replace(open(cards[0].id)); return; }
   first = false;
-  content.replaceChildren(...[
-    cards.length ? el("ul", { class: "list" }, ...cards.map(item)) : stateBox("empty", "כאן יופיעו העבודות ששלחו לכם. העתיקו את ההודעה מהוואטסאפ והדביקו אותה למטה."),
-    cards.length ? det("הוספת עבודה", [addBox()]) : addBox(), pushBlock(), install, how(),
+  const sig = JSON.stringify([cards.map(({ token, ...c }) => c), members().map((m) => m.id)]);
+  if (silent && sig === shown) return;
+  const draw = () => content.replaceChildren(...[
+    cards.length ? el("ul", { class: "list" }, ...cards.map(item)) : stateBox("empty", members().length ? "כאן יופיעו העבודות ששלחו לכם, לבד. אין כרגע מה להציג." : "כאן יופיעו העבודות ששלחו לכם. העתיקו את ההודעה מהוואטסאפ והדביקו אותה למטה."),
+    cards.length || members().length ? det("הוספת עבודה", [addBox()]) : addBox(), pushBlock(), install, how(), leaveLine(),
     el("p", { class: "links noprint" }, el("a", { class: "link", id: "to-pro", href: "/pages/start.html?as=pro" }, "אני בעל מקצוע")),
   ].filter(Boolean));
+  if (!silent) draw(); else if (!redraw(draw)) return false;
+  shown = sig;
   drawInstall();
   if (removed) announce(GONE); // one quiet line, at the top
   let gone = false;
@@ -105,3 +141,4 @@ async function load(message) {
 }
 
 guard(content, load);
+liveRefresh(() => (first ? undefined : load(null, true)));

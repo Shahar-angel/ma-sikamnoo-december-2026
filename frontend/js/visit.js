@@ -5,8 +5,8 @@ import { micIcon } from "./agent.js";
 import { attachMic, canRecord } from "./voice.js";
 import { announce, clearAnnounce, el, openSheet, setError, showErrors, put } from "./dom.js";
 import { fmtDT, fmtT, grp, ilDate, ilInstant, newWindow } from "./ui.js";
-import { LABEL, VISIT_KIND, fullText, msgVisit, withRequest } from "./messages.js";
-import { diagOn, loadProfile, vatMode } from "./wrap.js";
+import { LABEL, VISIT_KIND, fullText, inviteLines, msgVisit, withRequest } from "./messages.js";
+import { diagOn, loadProfile, vatMode, wrapText } from "./wrap.js";
 import { VISIT_BUTTON } from "./stage.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -163,12 +163,21 @@ export function waOption({ phone, hasVisit, id = "wa" }) {
 // body(profile) -> { body, label } from messages.js (it may be async); the link goes alone on the last line.
 export async function sendWa({ woId, phone, name, body }) {
   // the link and the profile are fetched together with the message body: the shorter the wait after the press, the likelier the browser still lets WhatsApp open
-  const [{ url }, own, prof, job, request] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), api(`/work-orders/${woId}`), api(`/work-orders/${woId}/request`)]);
+  const [{ url, invite_url }, own, prof, job, request] = await Promise.all([post(`/work-orders/${woId}/portal-link`), loadProfile().then((p) => body(p)), loadProfile(), api(`/work-orders/${woId}`), api(`/work-orders/${woId}/request`)]);
   if (own.label === LABEL.approve && request.expired) throw new Error("המועד של הביקור כבר עבר. קבעו מועד חדש ואז שלחו");
   const m = withRequest(own, request);
-  const link = waUrl(phone, fullText(m, name, prof, url, job));
+  const link = waUrl(phone, fullText(m, name, prof, url, job, invite_url));
   if (!link) throw new Error("אין טלפון תקין ללקוח");
   window.open(link, "_blank", "noopener"); // with noopener the browser returns null even when it opened: a refusal cannot be seen, so the result sheet always shows the button too
+  return link;
+}
+
+// the invitation on its own, from the customer's card
+export async function sendInvite(customer, prof) {
+  const { invite_url } = await post(`/customers/${customer.id}/app/invite`);
+  const link = waUrl(customer.phone, wrapText(inviteLines(invite_url), customer.full_name, prof));
+  if (!link) throw new Error("אין טלפון תקין ללקוח");
+  window.open(link, "_blank", "noopener");
   return link;
 }
 

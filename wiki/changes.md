@@ -3036,3 +3036,144 @@
 ## [2027-01-01 22:15] docs/launch-round-deployed
 - עודכן: ` docs/status.html `
 - עודכן: ` wiki/log.md `
+
+## [2027-01-01 22:51] feature/customer-sync
+- נוסף: ` docs/CUSTOMER_SYNC.md `
+
+## [2027-01-01 23:19] feature/customer-sync
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/services/agent/appguide.py `
+- עודכן: ` backend/app/services/agent/catalogue.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/test_ai.py `
+- עודכן: ` backend/tests/test_appointments.py `
+- נוסף: ` backend/tests/test_customer_sync.py `
+- עודכן: ` backend/tests/test_flow_focus.py `
+- עודכן: ` backend/tests/test_grok2.py `
+- עודכן: ` backend/tests/test_portal.py `
+- עודכן: ` backend/tests/test_round3_work.py `
+- נוסף: ` supabase/migrations/20270103090000_customer_sync.sql `
+- עודכן: ` supabase/tests/db.test.mjs `
+- עודכן: ` tools/agent-exam/deep.py `
+- עודכן: ` tools/agent-exam/missions.py `
+
+## [2027-01-01 23:19] feature/customer-sync
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` frontend/js/agentcard.js `
+- עודכן: ` frontend/js/api.js `
+- עודכן: ` frontend/js/appointments.js `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/customers.js `
+- עודכן: ` frontend/js/custpush.js `
+- עודכן: ` frontend/js/device.js `
+- עודכן: ` frontend/js/home.js `
+- עודכן: ` frontend/js/job.js `
+- עודכן: ` frontend/js/jobactions.js `
+- נוסף: ` frontend/js/join.js `
+- עודכן: ` frontend/js/link.js `
+- עודכן: ` frontend/js/messages.js `
+- עודכן: ` frontend/js/my.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/ui.js `
+- עודכן: ` frontend/js/visit.js `
+- נוסף: ` frontend/pages/join.html `
+- נוסף: ` frontend/tests/customer-sync.e2e.mjs `
+- עודכן: ` frontend/tests/package.json `
+
+## [2027-01-01 23:41] feature/customer-sync
+- עודכן: ` demo/build.mjs `
+- עודכן: ` demo/mock.js `
+- עודכן: ` demo/test.mjs `
+- נוסף: ` docs/images/demo-join.png `
+- נוסף: ` docs/images/demo-my-joined.png `
+
+## [2027-01-02 01:00] feature/main-plus
+- עודכן: ` .githooks/update-readme.mjs `
+- עודכן: ` .github/workflows/ci.yml `
+- עודכן: ` README.md `
+- עודכן: ` backend/.env.example `
+- עודכן: ` backend/app/agents/extract.py `
+- עודכן: ` backend/app/agents/hebrew.py `
+- נוסף: ` backend/app/agents/profile_said.py `
+- עודכן: ` backend/app/api/ai.py `
+- עודכן: ` backend/app/api/appointments.py `
+- עודכן: ` backend/app/api/bindings.py `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/api/news.py `
+- עודכן: ` backend/app/api/portal.py `
+- עודכן: ` backend/app/api/profile.py `
+- עודכן: ` backend/app/api/push.py `
+- נוסף: ` backend/app/api/unsubscribe.py `
+- עודכן: ` backend/app/api/work_orders.py `
+- עודכן: ` backend/app/core/auth.py `
+- עודכן: ` backend/app/core/config.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/schemas/appointments.py `
+- עודכן: ` backend/app/schemas/customer.py `
+- עודכן: ` backend/app/schemas/portal.py `
+- עודכן: ` backend/app/schemas/profile.py `
+- עודכן: ` backend/app/schemas/work_order.py `
+- נוסף: ` backend/app/services/flow.py `
+- עודכן: ` backend/app/services/messaging.py `
+- נוסף: ` backend/app/services/missing.py `
+- נוסף: ` backend/app/services/nextstep.py `
+- עודכן: ` backend/app/services/portal.py `
+- נוסף: ` backend/app/services/providers.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/app/services/reminders.py `
+- עודכן: ` backend/run_local.py `
+- עודכן: ` backend/run_reminders.py `
+- עודכן: ` backend/tests/appointment_flow.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/fake_supabase.py `
+- עודכן: ` backend/tests/helpers.py `
+- עודכן: ` backend/tests/money_flow.py `
+- ועוד 148
+
+## [2027-01-02 01:02] feature/main-plus
+- עודכן: ` README.md `
+- עודכן: ` docs/ACCESSIBILITY.md `
+- עודכן: ` docs/API_SPEC.md `
+- עודכן: ` docs/CUSTOMER_APP.md `
+- עודכן: ` docs/DATABASE_SCHEMA.md `
+- עודכן: ` docs/DEPLOYMENT.md `
+- עודכן: ` docs/LLM_REQUIREMENTS.md `
+- עודכן: ` docs/MAIN_PLUS.md `
+- עודכן: ` docs/PRD.md `
+- עודכן: ` docs/UX.md `
+- עודכן: ` video/compositions/card.html `
+- עודכן: ` video/compositions/intro.html `
+- עודכן: ` video/compositions/voice.html `
+- עודכן: ` video/prepare.mjs `
+- עודכן: ` wiki/decisions.md `
+- עודכן: ` wiki/index.md `
+
+## [2027-01-02 01:42] feature/main-plus
+- עודכן: ` CLAUDE.md `
+- עודכן: ` backend/app/api/customers.py `
+- עודכן: ` backend/app/main.py `
+- עודכן: ` backend/app/services/portal.py `
+- עודכן: ` backend/app/services/push.py `
+- עודכן: ` backend/tests/e2e_server.py `
+- עודכן: ` backend/tests/test_customer_sync.py `
+- עודכן: ` demo/mock.js `
+- עודכן: ` docs/CUSTOMER_SYNC.md `
+- עודכן: ` docs/guide.html `
+- עודכן: ` docs/images/demo-appointments.png `
+- עודכן: ` docs/images/demo-customers.png `
+- עודכן: ` docs/status.html `
+- עודכן: ` frontend/css/base.css `
+- עודכן: ` frontend/js/customer.js `
+- עודכן: ` frontend/js/portal.js `
+- עודכן: ` frontend/js/profile.js `
+- עודכן: ` frontend/pages/privacy.html `
+- עודכן: ` frontend/tests/customer-sync.e2e.mjs `
+- עודכן: ` wiki/log.md `
+- עודכן: ` wiki/security.md `

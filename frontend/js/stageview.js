@@ -8,7 +8,7 @@ import { base, step } from "./steps.js";
 import { STAGE_NAMES, VISIT_BUTTON, visitKindFor } from "./stage.js";
 import { sendForApproval, visitSheet, waLinkNode, waUrl } from "./visit.js";
 import { waitingCards } from "./waiting.js";
-import { APPT_KIND, fmtD, money, newWindow, q, row, stateTag, withMic } from "./ui.js";
+import { APPT_KIND, fmtD, money, newWindow, q, row, stateTag } from "./ui.js";
 
 let cur = null, forced = false, mounted = false; // the freshest data; "the estimate screen was opened from an earlier stage"; the base history entry exists
 
@@ -28,9 +28,6 @@ function draw() {
   const parts = body.filter(Boolean);
   if (!forced) parts.push(...[c.page === "job" ? gapLine(c, parts) : null, previous(c)].filter(Boolean));
   c.host.replaceChildren(...c.top, ...parts, ...c.bottom);
-  // the agent's one-line hint (the slim row) fits the stage of the job on the screen
-  const eg = document.querySelector(".vc-eg");
-  if (eg) eg.textContent = `אפשר לומר: "${HINT[forced ? "estimate" : c.flow.key === "work" && c.w.status !== "in_progress" ? "ready" : c.flow.key]}"`;
 }
 // the estimate was saved or sent: leave its screen the way the browser's back would, then show the job as it is now
 function leaveEstimate() {
@@ -44,8 +41,6 @@ function backLink() {
   b.addEventListener("click", () => history.back());
   return b;
 }
-
-const HINT = { inquiry: "ביקור אבחון מחר בעשר", diagnosis: "הצעה 500 שקל", estimate: "הצעה 500 שקל", ready: "מחר בעשר", work: "יש תוספת", done: "סיימתי" };
 
 // ---- the stage line ----
 export function stageLine(flow, at = flow.key) {
@@ -93,7 +88,7 @@ function notice(c) {
     ? btn("fix-send", "תיקון ושליחה שוב", "primary", (b) => fixSheet({ w: c.w, cust: c.cust, appt: declined, est, opener: b, saved: c.again }))
     : btn("new-time", "קביעת מועד חדש", "primary", (b) => rescheduleSheet({ w: c.w, cust: c.cust, appt: late, address: c.w.address || c.cust.address, opener: b, saved: c.again }));
   return el("div", { class: "card job-notice", role: "group", "aria-labelledby": "notice-h" }, el("h2", { id: "notice-h" }, head), el("p", {}, say),
-    actions(withMic(next, { customer_id: c.w.customer_id, work_order_id: c.w.id, appointment_id: (declined || late).id }, c.cust.full_name), wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
+    actions(next, wa ? el("a", { class: "btn secondary block", id: "notice-wa", href: wa, target: "_blank", rel: "noopener" }, "וואטסאפ ללקוח", newWindow()) : null));
 }
 
 // ---- what is still missing, after the stage's own button and never in its way: at most two, each opens its place. The list is the server's (services/missing.py) ----

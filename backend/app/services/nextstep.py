@@ -1,9 +1,9 @@
 """The ONE place that decides where a customer's job stands and what the next step is (docs/TESTER_ROUND_2.md §3, §6).
-The customers board, the home screen and the agent read it. Pure: rows in, a dict out."""
+The customers board and the home screen read it. Pure: rows in, a dict out."""
 from datetime import datetime, timedelta
 
 from app.agents.hebrew import IL
-from app.services.agent.flow import flow_of, latest_estimate
+from app.services.flow import flow_of, latest_estimate
 
 GROUPS = {"mine": "מחכה לכם", "customer": "מחכה ללקוח", "work": "בעבודה", "done": "הסתיים"}
 ACTIONS = {"visit": "קביעת מועד", "estimate": "שליחת הצעת מחיר", "resend": "שליחה שוב", "fix": "תיקון ושליחה שוב",
@@ -36,7 +36,7 @@ def _days(then: datetime, now: datetime) -> int:
     return (now.astimezone(IL).date() - then.astimezone(IL).date()).days
 
 
-# what was forgotten, most important first; the card shows the line and the agent says it
+# what was forgotten, most important first; the card shows the line
 FACTS = ("no_work_time", "no_estimate", "visit_passed", "no_answer")
 
 

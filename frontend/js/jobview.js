@@ -35,7 +35,7 @@ const statusTag = (a) => a.status === "draft" ? "עוד לא אושר על יד�
 
 function openingPart(w, ev, agreements, appts, open) {
   const said = ev.find((e) => e.source_reference === "opening");
-  if (!said && !w.description) return null; // a job opened by the agent has a description and no opening words
+  if (!said && !w.description) return null; // a job may have a description and no opening words
   const a = agreements.find((x) => x.is_estimate) || agreements[0];
   const visit = [...appts].sort((x, y) => x.created_at < y.created_at ? -1 : 1)[0];
   const rows = [row("בעיה", w.title)];

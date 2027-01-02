@@ -23,17 +23,12 @@ from app.core.envfile import DEV_REF, load
 HOST, PORT = "127.0.0.1", 8080
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 STATIC_DIRS = ("pages", "css", "js", "assets")  # nothing else under frontend/ (tests, specs) is ever served
-# With the voice agent on, these signed-in screens may be shown in a frame of this same site, above the agent's bar (js/agentbar.js).
-# Every other page (login, terms, the customer's page, the removal page) keeps refusing to be framed by anyone.
-FRAMEABLE = tuple(f"/pages/{n}.html" for n in ("home", "profile", "customers", "customer", "job", "open", "appointments"))
 REQUIRED = ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY")
 
 
 def config_js(settings: Settings, supabase_url: str | None = None) -> str:
     cfg = {"apiBase": "/api/v1", "supabaseUrl": supabase_url or settings.supabase_url, "supabasePublishableKey": settings.publishable_key, "site": settings.site, "customerEmail": settings.customer_email,
            "portalBase": settings.portal_base_url}
-    if settings.live_voice and settings.openai_api_key:
-        cfg["live"] = {"maxSeconds": settings.live_max_seconds}  # the page shows the conversation button only then
     return "window.MS_CONFIG=" + json.dumps(cfg) + ";\n"
 
 
@@ -81,9 +76,6 @@ def mount_frontend(app: FastAPI, settings: Settings, frontend: Path = FRONTEND, 
             res.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
         else:
             res.headers["Content-Security-Policy"] = policy
-            if settings.live_voice and settings.openai_api_key and request.url.path in FRAMEABLE:
-                res.headers["X-Frame-Options"] = "SAMEORIGIN"
-                res.headers["Content-Security-Policy"] = policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
             res.headers["Referrer-Policy"] = "no-referrer"
             res.headers["Cache-Control"] = "no-store"
         return res

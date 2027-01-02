@@ -71,9 +71,7 @@ class Jwks:
 
 async def current_user(request: Request) -> AuthUser:
     st = request.app.state
-    internal = request.scope.get("agent_internal", False)  # set only by the in-process transport (services/agent/api.py): the turn itself was limited
-    if not internal:
-        st.limiter.hit("ip:" + client_ip(request))  # before any crypto or network work
+    st.limiter.hit("ip:" + client_ip(request))  # before any crypto or network work
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token or len(token) > MAX_TOKEN:
         raise UNAUTHORIZED
@@ -95,6 +93,5 @@ async def current_user(request: Request) -> AuthUser:
         user = AuthUser(UUID(claims["sub"]), token, email if isinstance(email, str) and len(email) <= 254 else None)
     except (jwt.PyJWTError, ValueError, TypeError):
         raise UNAUTHORIZED
-    if not internal:
-        st.user_limiter.hit(f"user:{user.id}")  # its own table: anonymous IP traffic cannot evict it
+    st.user_limiter.hit(f"user:{user.id}")  # its own table: anonymous IP traffic cannot evict it
     return user

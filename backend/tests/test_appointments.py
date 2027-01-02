@@ -240,7 +240,7 @@ def test_confirm_decline_only_and_their_rules(client, fake, w):
     out = respond(client, tok, it, "confirm", note="מתאים מאוד")
     assert out == {"id": ap["id"], "status": "confirmed", "version": 2, "recorded": True}
     row = fake.tables["appointments"][0]
-    assert row["responded_by"] == fake.tables["portal_tokens"][0]["id"] and row["response_note"] == "מתאים מאוד" and row["last_actor"] == "customer"
+    assert row["responded_by"] == _link(fake)["id"] and row["response_note"] == "מתאים מאוד" and row["last_actor"] == "customer"
     err(client.post(f"{_API}/portal/appointments/{ap['id']}/response", json={"version": 1, "view_hash": it["view_hash"], "response": "confirm"},
                     headers=ptok(tok)), 409, "stale_version")  # replay of the same page
     after = item(client, tok, ap["id"])
@@ -297,11 +297,11 @@ def test_portal_response_refusals(client, fake, w):
     assert client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(otok)).status_code == 404
     assert view(client, otok)["appointments"] == []
     err(client.post(f"{_API}/portal/appointments/{'0' * 8}-0000-4000-8000-{'0' * 12}/response", json=body, headers=ptok(tok)), 404, "not_found")
-    fake.tables["portal_tokens"][0]["expires_at"] = "2020-01-01T00:00:00+00:00"
+    _link(fake)["expires_at"] = "2020-01-01T00:00:00+00:00"
     assert client.post(path, json=body, headers=ptok(tok)).status_code == 404
-    fake.tables["portal_tokens"][0]["expires_at"] = "2099-01-01T00:00:00+00:00"
+    _link(fake)["expires_at"] = "2099-01-01T00:00:00+00:00"
     assert client.post(path, json=body, headers=ptok(tok)).status_code == 200
-    fake.tables["portal_tokens"][0]["revoked_at"] = "2026-01-01T00:00:00+00:00"
+    _link(fake)["revoked_at"] = "2026-01-01T00:00:00+00:00"
     assert client.post(path, json=body, headers=ptok(tok)).status_code == 404
     assert client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics", headers=ptok(tok)).status_code == 404
     assert client.get(f"{_API}/portal/appointments/{ap['id']}/calendar.ics").status_code == 404
@@ -548,3 +548,7 @@ def test_timeline_wording_author_and_reserved_reference(client, fake, w):
     assert authors == ["professional", "customer", "professional", "professional"]
     for ref in ("appointment x", "Appointment 1"):
         assert post(client, f"/work-orders/{w['id']}/events", {"event_type": "new_finding", "description": "x", "source_type": "original", "source_reference": ref}).status_code == 422
+
+
+def _link(fake):  # the first job link: an app invite (docs/CUSTOMER_SYNC.md) may be the row before it
+    return next(t for t in fake.tables["portal_tokens"] if t["kind"] == "link")

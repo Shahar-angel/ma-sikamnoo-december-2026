@@ -160,31 +160,3 @@ def test_every_page_has_the_shell():
         assert 'href="#main"' in t and "<title>" in t, p.name
         if p.name != "accessibility.html":
             assert 'href="/pages/accessibility.html"' in t and 'role="status"' in t and 'role="alert"' in t, p.name
-
-
-def test_only_signed_in_screens_may_be_framed_and_only_with_the_voice_agent_on():
-    """The agent keeps the conversation while screens change by showing them in a frame of the same site."""
-    def headers(path, **kw):
-        s = settings(**kw)
-        c = TestClient(run_local.mount_frontend(create_app(s, FakeSupabase(KEY.public_key(), KID).transport()), s), base_url="http://127.0.0.1")
-        r = c.get(path)
-        assert r.status_code == 200
-        return r.headers["x-frame-options"], "frame-ancestors 'self'" in r.headers["content-security-policy"]
-
-    on = {"live_voice": True, "openai_api_key": "sk-test"}
-    for path in ("/pages/home.html", "/pages/job.html", "/pages/profile.html"):
-        assert headers(path, **on) == ("SAMEORIGIN", True)
-        assert headers(path) == ("DENY", False)  # off: exactly as before
-    for path in ("/pages/login.html", "/pages/portal.html", "/pages/stop.html", "/pages/terms.html", "/pages/forgot.html"):
-        assert headers(path, **on) == ("DENY", False)
-
-
-def test_the_agents_own_calls_pass_the_host_check(fake):
-    """The agent calls the app's routes in process; with the pages mounted only known hosts are served."""
-    from tests.agent_helpers import Talk, live_on
-    s = settings()
-    app = run_local.mount_frontend(create_app(s, fake.transport()), s, hosts=["app.example.co"])
-    with TestClient(app, base_url="http://app.example.co") as c:
-        live_on(c, None)
-        fake.tables["profiles"].clear()
-        assert "איך קוראים לכם" in Talk(c).send(start=True)["say"]

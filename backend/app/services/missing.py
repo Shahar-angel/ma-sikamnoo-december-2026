@@ -1,8 +1,8 @@
-"""The ONE list of what a job (and the profile) still lacks at its stage (docs/LAUNCH_ROUND.md D). The agent asks it, the screens show it.
+"""The ONE list of what a job (and the profile) still lacks at its stage (docs/LAUNCH_ROUND.md D). The screens show it.
 Pure: rows (or a draft's partial dicts) in, ordered items out: {key, label, question, required, where}. Required items come first."""
 from datetime import datetime, timedelta, timezone
 
-from app.services.agent.flow import flow_of, latest_estimate
+from app.services.flow import flow_of, latest_estimate
 
 # where: the place a screen opens to fill it in: customer | job | visit | note | estimate | changes | finish | profile
 _ITEMS = {

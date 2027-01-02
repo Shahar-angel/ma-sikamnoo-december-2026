@@ -20,8 +20,8 @@ cpSync(join(root, 'frontend', 'manifest.webmanifest'), join(out, 'manifest.webma
 
 const tok = (name) => (name + 'x'.repeat(43)).slice(0, 43); // the same two tokens that demo/mock.js seeds
 const tokens = { estimate: tok('demoEstimateRonit'), bill: tok('demoFinalBillYael') };
-writeFileSync(join(out, 'config.js'), 'window.MS_CONFIG=' + JSON.stringify({ apiBase: 'https://demo.invalid/api/v1', supabaseUrl: 'https://demo.invalid', supabasePublishableKey: 'demo', site: {}, live: { maxSeconds: 600, silenceMs: 600000 }, base, demo: true, demoTokens: tokens }) + ';\n');
-for (const f of ['mock.js', 'sim.js', 'demo.css', 'landing.js']) cpSync(join(here, f), join(out, 'demo', f));
+writeFileSync(join(out, 'config.js'), 'window.MS_CONFIG=' + JSON.stringify({ apiBase: 'https://demo.invalid/api/v1', supabaseUrl: 'https://demo.invalid', supabasePublishableKey: 'demo', site: {}, base, demo: true, demoTokens: tokens }) + ';\n');
+for (const f of ['mock.js', 'demo.css', 'landing.js']) cpSync(join(here, f), join(out, 'demo', f));
 
 const walk = (d) => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
 const ABS = /(["'`(=])\/(pages\/|js\/|css\/|assets\/|config\.js|manifest\.webmanifest)/g;
@@ -35,8 +35,8 @@ for (const f of ['pages', 'js', 'css'].flatMap((d) => walk(join(out, d)))) {
   if (f.endsWith('.html')) {
     const cfg = `<script src="${base}/config.js"></script>`;
     if (!s.includes(cfg)) throw new Error(`${f}: no config.js script to hook`);
-    s = s.replace(cfg, `<link rel="stylesheet" href="${base}/demo/demo.css">${cfg}<script src="${base}/demo/mock.js"></script><script src="${base}/demo/sim.js"></script>`);
-    const portal = f.endsWith('portal.html') || f.endsWith('my.html');
+    s = s.replace(cfg, `<link rel="stylesheet" href="${base}/demo/demo.css">${cfg}<script src="${base}/demo/mock.js"></script>`);
+    const portal = f.endsWith('portal.html') || f.endsWith('my.html') || f.endsWith('join.html');
     s = /<a class="skip"[^>]*>[^<]*<\/a>/.test(s) ? s.replace(/(<a class="skip"[^>]*>[^<]*<\/a>)/, `$1${bar(portal)}`) : s.replace(/(<body[^>]*>)/, `$1${bar(portal)}`);
   }
   writeFileSync(f, s);

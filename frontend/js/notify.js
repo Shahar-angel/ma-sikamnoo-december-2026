@@ -20,7 +20,7 @@ export const pushKey = (b64) => Uint8Array.from(atob(b64.replace(/-/g, "+").repl
 
 // Chrome may show only a quiet prompt (the question stays unanswered), and a blocked site is never asked again: both say where to allow it
 const WAITING = "מחכים לאישור בדפדפן. לא קפצה שאלה? לחצו על הסמל שליד הכתובת, ואז הרשאות, התראות, אישור.";
-const ON_HOME = "תשובות מלקוחות תמיד מופיעות בדף הבית, תחת \"חדש מהלקוחות\".";
+const ON_HOME = "תשובות מלקוחות תמיד מופיעות בתיק העבודה ובמסך הלקוחות.";
 const BLOCKED = "הדפדפן חסם התראות. " + ON_HOME + " להפעלה: לוחצים על הסמל שליד הכתובת, ואז הרשאות, התראות, אישור, ומרעננים את הדף. צריך שגם בהגדרות הטלפון יהיו מותרות התראות ל-Chrome.";
 
 let cfg = null;

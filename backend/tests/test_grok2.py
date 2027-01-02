@@ -122,14 +122,14 @@ def test_portal_does_not_send_the_customer_phone_but_the_hash_still_covers_it(cl
 def test_links_stop_14_days_after_completion_and_new_ones_too(client, fake):
     w = open_wo(client)
     tok = link(client, w)
-    row = fake.tables["portal_tokens"][0]
+    row = _link(fake)
     assert (datetime.fromisoformat(row["expires_at"]) - datetime.now(timezone.utc)).days >= 29
     assert post(client, f"/work-orders/{w['id']}/complete").status_code == 200
     left = datetime.fromisoformat(row["expires_at"]) - datetime.now(timezone.utc)
     assert timedelta(days=13) < left <= timedelta(days=14)
     assert view(client, tok)["expires_at"]
     tok2 = link(client, w)  # a link made after completion is capped as well
-    row2 = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None][0]
+    row2 = [t for t in fake.tables["portal_tokens"] if t["revoked_at"] is None and t["kind"] == "link"][-1]
     assert timedelta(days=13) < datetime.fromisoformat(row2["expires_at"]) - datetime.now(timezone.utc) <= timedelta(days=14)
     assert tok2
 
@@ -137,7 +137,7 @@ def test_links_stop_14_days_after_completion_and_new_ones_too(client, fake):
 def test_last_used_is_written_at_most_once_a_minute(client, fake):
     w = open_wo(client)
     tok = link(client, w)
-    row = fake.tables["portal_tokens"][0]
+    row = _link(fake)
     assert row["last_used_at"] is None
     view(client, tok)
     first = row["last_used_at"]
@@ -276,3 +276,7 @@ def test_an_old_or_odd_version_cannot_be_recorded_and_no_auth_is_401(client):
     assert client.post(f"{API}/terms", json={"version": "2020-01-01"}, headers=hdr()).status_code == 409
     assert client.post(f"{API}/terms", json={"version": "<b>x</b>", "extra": 1}, headers=hdr()).status_code == 422
     assert client.get(f"{API}/terms").status_code == 401 and client.post(f"{API}/terms", json={"version": "x"}).status_code == 401
+
+
+def _link(fake):  # the first job link: an app invite (docs/CUSTOMER_SYNC.md) may be the row before it
+    return next(t for t in fake.tables["portal_tokens"] if t["kind"] == "link")

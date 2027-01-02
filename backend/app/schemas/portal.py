@@ -23,5 +23,9 @@ class EmailIn(In):
     email: Email
 
 
+class SyncIn(In):
+    jobs: list[UUID] = Field(max_length=100)  # the jobs this phone already holds
+
+
 class FeedbackIn(In):
     text: Block(1000)

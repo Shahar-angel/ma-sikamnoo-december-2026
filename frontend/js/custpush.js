@@ -1,7 +1,7 @@
 // The customer's phone notifications: off until a press on "להדליק התראות", which is the only thing that ever asks the browser.
 // One browser subscription, registered once for every saved job. Turning it off never unsubscribes the browser: a professional on the same phone shares it.
 import { announce, el } from "./dom.js";
-import { jobs, portalCall, read, write } from "./device.js";
+import { jobs, members, portalCall, read, write } from "./device.js";
 import { askDevice, canPush, ios, pushKey, registration, standalone } from "./notify.js";
 
 const FLAG = "ms.cust.push";
@@ -15,6 +15,9 @@ async function subscribe(tokens, publicKey) {
   const j = sub.toJSON();
   for (const t of tokens) await portalCall(t, "/portal/push", "POST", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
 }
+
+// every token on this phone: the saved jobs, and the joinings (which hear of a job that is new)
+const all = () => [...jobs(), ...members()].map((j) => j.token);
 
 // a job saved after notifications were turned on is covered too; never fails the saving
 export async function cover(token) {
@@ -37,7 +40,7 @@ export function pushBlock() {
     if (busy) return;
     busy = true; btn.setAttribute("aria-disabled", "true");
     try {
-      const tokens = jobs().map((j) => j.token);
+      const tokens = all();
       if (isOn()) {
         for (const t of tokens) await portalCall(t, "/portal/push/off", "POST");
         write(FLAG, null); announce("ההתראות כבויות");
@@ -52,10 +55,10 @@ export function pushBlock() {
   }
   btn.addEventListener("click", press);
   (async () => {
-    if (!jobs().length) return;
+    if (!all().length) return;
     if (ios && !standalone) { note.textContent = IOS; node.hidden = false; return; }
     if (!canPush) return;
-    try { cfg = await portalCall(jobs()[0].token, "/portal/push"); } catch { return; }
+    try { cfg = await portalCall(all()[0], "/portal/push"); } catch { return; }
     if (!cfg.enabled) return;
     draw(); node.hidden = false;
   })();

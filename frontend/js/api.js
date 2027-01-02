@@ -13,17 +13,22 @@ export const MSG = {
   generic: "משהו השתבש. נסו שוב.",
 };
 
+// how many requests are running: a screen is not drawn again under one (ui.js quiet)
+let running = 0;
+export const inFlight = () => running > 0;
+
 // fetch with a timeout; a network failure or a timeout becomes an ApiError with retry:true.
 export async function send(url, { method = "GET", headers = {}, body, timeout = 15000, keepalive = false } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
+  running++;
   try {
     const form = body instanceof FormData; // an upload: the browser sets the multipart type and boundary
     return await fetch(url, { method, headers: { Accept: "application/json", ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}), ...headers },
       body: body === undefined ? undefined : form ? body : JSON.stringify(body), signal: ctl.signal, credentials: "omit", cache: "no-store", keepalive });
   } catch (e) {
     throw new ApiError(0, e.name === "AbortError" ? "timeout" : "offline", e.name === "AbortError" ? MSG.slow : MSG.offline, { retry: true });
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); running--; }
 }
 
 export async function readJson(res) {

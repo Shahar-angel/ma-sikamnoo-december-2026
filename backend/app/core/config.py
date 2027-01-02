@@ -13,6 +13,7 @@ class Settings:
     portal_base_url: str = ""
     portal_token_days: int = 30
     portal_rate_limit_per_minute: int = 60
+    portal_ip_rate_limit_per_minute: int = 0  # 0: the same as the per-token limit. Open screens poll, and many customers share one address
     allowed_origins: tuple[str, ...] = ()
     trust_proxy: bool = False
     rate_limit_per_minute: int = 120
@@ -23,16 +24,6 @@ class Settings:
     openai_stt_model: str = "gpt-4o-mini-transcribe"  # OPENAI_STT_MODEL (short fields)
     openai_stt_model_long: str = "gpt-4o-transcribe"  # OPENAI_STT_MODEL_LONG (the opening and the visit notes)
     openai_api_key: str = field(default="", repr=False)  # AI_ENGINE=openai; blank = the rules answer
-    # Live voice conversation (services/live.py). Off unless LIVE_VOICE=on; it uses OPENAI_API_KEY.
-    live_voice: bool = False
-    openai_live_model: str = "gpt-live-1.2"  # OPENAI_LIVE_MODEL
-    live_voice_name: str = "meridian"  # LIVE_VOICE_NAME: there is no Hebrew voice, try others
-    live_max_seconds: int = 600  # LIVE_MAX_SECONDS per conversation (the screen warns before the end)
-    live_user_daily: int = 20  # LIVE_USER_DAILY: conversations per user per day
-    live_global_daily: int = 100  # LIVE_GLOBAL_DAILY: conversations per day, everyone together
-    live_user_monthly_minutes: int = 300  # LIVE_USER_MONTHLY_MINUTES: voice minutes per professional per calendar month, measured here
-    agent_user_daily: int = 400  # AGENT_USER_DAILY: turns a professional may have understood per day (each is up to 5 model calls)
-    agent_global_daily: int = 2000  # AGENT_GLOBAL_DAILY: turns per day, everyone together
     messaging: str = "simulated"  # "live": TextMe and Resend (services/providers.py checks the rest, at startup); anything else fails at startup
     textme_username: str = ""  # the three TEXTME_ settings: all blank = no SMS
     textme_token: str = field(default="", repr=False)
@@ -121,20 +112,6 @@ class Settings:
         stt_long = opt("OPENAI_STT_MODEL_LONG", "gpt-4o-transcribe")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", stt_long):
             raise RuntimeError("OPENAI_STT_MODEL_LONG is not a valid model name")
-        live_on = env.get("LIVE_VOICE", "").strip().lower() == "on"
-        live_model, live_name = opt("OPENAI_LIVE_MODEL", "gpt-live-1.2"), opt("LIVE_VOICE_NAME", "meridian")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", live_model):
-            raise RuntimeError("OPENAI_LIVE_MODEL is not a valid model name")
-        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", live_name):
-            raise RuntimeError("LIVE_VOICE_NAME is not a valid voice name")
-        if live_on and not env.get("OPENAI_API_KEY", "").strip():
-            raise RuntimeError("LIVE_VOICE=on needs OPENAI_API_KEY")  # names only
-        live = {}
-        for name, default, low, high in (("LIVE_MAX_SECONDS", 600, 30, 600), ("LIVE_USER_DAILY", 20, 1, 1000), ("LIVE_GLOBAL_DAILY", 100, 1, 10000), ("LIVE_USER_MONTHLY_MINUTES", 300, 1, 10000), ("AGENT_USER_DAILY", 400, 1, 10000), ("AGENT_GLOBAL_DAILY", 2000, 1, 100000)):
-            value = opt(name, str(default))
-            if not re.fullmatch(r"[0-9]{1,5}", value) or not low <= int(value) <= high:
-                raise RuntimeError(f"{name} must be {low}..{high}")
-            live[name.lower()] = int(value)
         days = int(opt("PORTAL_TOKEN_DAYS", "30"))
         if not 1 <= days <= 365:
             raise RuntimeError("PORTAL_TOKEN_DAYS must be 1..365")
@@ -192,12 +169,12 @@ class Settings:
             allowed_origins=origins,
             trust_proxy=env.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
             rate_limit_per_minute=int(opt("RATE_LIMIT_PER_MINUTE", "120")),
+            portal_ip_rate_limit_per_minute=int(opt("PORTAL_IP_RATE_LIMIT_PER_MINUTE", "300")),
             ai_engine=opt("AI_ENGINE", "mock").lower(),
             openai_api_key=env.get("OPENAI_API_KEY", "").strip(),
             openai_model=openai_model,
             openai_stt_model=stt_model,
             openai_stt_model_long=stt_long,
-            live_voice=live_on, openai_live_model=live_model, live_voice_name=live_name, **live,
             messaging=opt("MESSAGING", "simulated").lower(),
             customer_email=customer_email == "on",
             **{n.lower(): env.get(n, "").strip() for n in ("TEXTME_USERNAME", "TEXTME_TOKEN", "TEXTME_SOURCE", "RESEND_API_KEY", "EMAIL_FROM", "MESSAGING_ALLOWLIST", "MESSAGE_HASH_KEY")},

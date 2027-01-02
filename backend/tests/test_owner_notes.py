@@ -141,16 +141,16 @@ def test_mark_all_hides_old_answers_but_not_waiting_ones(client, fake):
 
 
 # ---- 2. profile default ----
-def test_new_profile_starts_with_diagnosis_visits_and_switching_off_stays(client, fake):
+def test_new_profile_starts_without_diagnosis_visits_and_a_saved_choice_stays(client, fake):
     C = str(uuid.uuid4())
     r = client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C))  # a brand-new user saves only a name
-    assert r.status_code == 200 and r.json()["diagnosis_enabled"] is True
+    assert r.status_code == 200 and r.json()["diagnosis_enabled"] is False
     w = open_wo(client, C)
-    assert client.get(f"{API}/customers/board", headers=hdr(C)).json()["items"][0]["line"] == "אין מועד לאבחון"  # the first step is the diagnosis visit
+    assert client.get(f"{API}/customers/board", headers=hdr(C)).json()["items"][0]["line"] == "אין עדיין הצעת מחיר"  # no visit step while it is off
+    assert client.put(f"{API}/profile", json={"full_name": "חדש", "diagnosis_enabled": True}, headers=hdr(C)).json()["diagnosis_enabled"] is True
     assert post(client, f"/work-orders/{w['id']}/appointments", {"kind": "diagnosis", "starts_at": (datetime.now(timezone.utc) + timedelta(days=2)).replace(second=0, microsecond=0).isoformat()}, C).status_code == 201
-    assert client.put(f"{API}/profile", json={"full_name": "חדש", "diagnosis_enabled": False}, headers=hdr(C)).json()["diagnosis_enabled"] is False
-    assert client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C)).json()["diagnosis_enabled"] is False  # a saved choice stays
-    assert client.get(f"{API}/profile", headers=hdr(C)).json()["diagnosis_enabled"] is False
+    assert client.put(f"{API}/profile", json={"full_name": "חדש"}, headers=hdr(C)).json()["diagnosis_enabled"] is True  # a saved choice stays
+    assert client.get(f"{API}/profile", headers=hdr(C)).json()["diagnosis_enabled"] is True
 
 
 # ---- 6. Web Push ----

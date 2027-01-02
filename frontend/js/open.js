@@ -49,7 +49,7 @@ function cardScreen() {
     try { sessionStorage.setItem("ms.open", JSON.stringify(draft)); } catch { /* the draft is only a convenience */ }
     go1();
   });
-  content.replaceChildren(el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" }, el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form.node, el("div", { class: "choice" }, yes, fix)));
+  content.replaceChildren(el("div", { class: "card ai", role: "group", "aria-label": "זה מה שהבנו – עוד לא אושר", tabindex: "-1" }, el("span", { class: "tag" }, "זה מה שהבנו – עוד לא אושר"), form.node, el("div", { class: "choice" }, yes, fix)));
 }
 const go1 = () => step(step1);
 const go2 = (who) => step(() => step2(who), { who });

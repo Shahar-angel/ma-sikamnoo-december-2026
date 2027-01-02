@@ -1,5 +1,5 @@
-// The voice agent, simulated until round 4: the sentence is typed. One component for every flow:
-// text -> the existing ai route -> "הסוכן הבין – עוד לא אושר" card -> "נכון" (confirm, then the returned prefill goes to the normal route) / "לתקן".
+// Speaking or typing to the app. One component for every flow:
+// text -> the existing ai route -> "זה מה שהבנו – עוד לא אושר" card -> "נכון" (confirm, then the returned prefill goes to the normal route) / "לתקן".
 // Nothing is saved before "נכון": a proposal is an ai_tasks row; the real routes run only inside `done`.
 import { api } from "./api.js";
 import { $, announce, clearAnnounce, el, put, showErrors } from "./dom.js";
@@ -87,8 +87,7 @@ function notFound(box, cfg, task, said) {
   box.replaceChildren(form); announce(task.question, { error: true }); input.focus(); input.select();
 }
 
-// cfg.inline (the live conversation): the card is drawn into `box` without taking focus or a history entry, and update(task) refills it
-export function proposal(box, cfg, task, said) {
+function proposal(box, cfg, task, said) {
   const cands = cfg.candidates?.(task) || null;
   const many = cands && cands.length > 1;
   const err = el("span", { class: "error", id: "pick-err" });
@@ -97,20 +96,16 @@ export function proposal(box, cfg, task, said) {
   const form = cfg.form?.(task); // an editable card (opening): every field can be changed before "נכון"
   const yes = el("button", { type: "button", class: "btn", id: "yes" }, "נכון");
   const fix = el("button", { type: "button", class: "btn", id: "fix" }, "לתקן");
-  const card = el("div", { class: "card ai", role: "group", "aria-label": "הסוכן הבין – עוד לא אושר", tabindex: "-1" },
-    el("span", { class: "tag" }, "הסוכן הבין – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
+  const card = el("div", { class: "card ai", role: "group", "aria-label": "זה מה שהבנו – עוד לא אושר", tabindex: "-1" },
+    el("span", { class: "tag" }, "זה מה שהבנו – עוד לא אושר"), form ? form.node : el("ul", { class: "receipt" }, ...cfg.describe(task)),
     !form && task.result.engine === "rules" ? el("p", { class: "warn", id: "ai-fallback" }, "הובן בכללים (הבינה המלאכותית לא זמינה)") : null, fs, el("div", { class: "choice" }, yes, fix));
   const approved = task.result.data.question && !many ? el("p", { class: "mut" }, task.result.data.question) : null; // an advisory question that the next screen settles
-  let cardId = null;
-  if (cfg.inline) put(box, card);
-  else {
-    base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
-    const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
-    cardId = step(showCard);
-  }
+  base(() => talk(box, cfg, { text: said })); // the sentence is one screen, the card the next: back goes from the card to the sentence, with the text
+  const showCard = () => { put(box, card, approved); clearAnnounce(); card.focus(); };
+  const cardId = step(showCard);
   // announced from a hidden live region inside the card: a visible message above it would push the "נכון" button down 30 ms after it appeared, under the finger
   const live = el("span", { class: "sr-only", role: "status" }); card.append(live);
-  setTimeout(() => { live.textContent = "הסוכן הבין. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
+  setTimeout(() => { live.textContent = "זה מה שהבנו. עוד לא אושר. בדקו ולחצו נכון או לתקן."; }, 30);
   let busy = false;
   yes.addEventListener("click", async () => {
     if (busy) return;
@@ -120,7 +115,6 @@ export function proposal(box, cfg, task, said) {
     if (form && !edited) return; // an error is shown on the field
     err.textContent = ""; busy = true; yes.setAttribute("aria-disabled", "true"); clearAnnounce();
     try {
-      cfg.confirming?.();
       const out = await post(`/ai/tasks/${task.id}/confirm`, pick ? { customer_id: pick } : undefined);
       try { sessionStorage.removeItem(draftKey(cfg.kind)); } catch { /* ignore */ }
       await cfg.done(task, out, pick, edited);
@@ -129,13 +123,8 @@ export function proposal(box, cfg, task, said) {
   });
   fix.addEventListener("click", async () => {
     post(`/ai/tasks/${task.id}/dismiss`).catch(() => {}); // housekeeping only: the proposal is dropped
-    if (cfg.inline) cfg.fix();
-    else if (history.state?.ms === cardId) history.back(); else talk(box, cfg, { text: said }); // the browser's back is the same step
+    if (history.state?.ms === cardId) history.back(); else talk(box, cfg, { text: said }); // the browser's back is the same step
   });
-  return { card, yes, form, update(next) {
-    post(`/ai/tasks/${task.id}/dismiss`).catch(() => {});
-    task = next; form.update(next.result.data);
-  } };
 }
 
 // ---- the flows ----
@@ -264,40 +253,21 @@ export function homeFlow(extra = {}) {
 
 // The mic + "להקליד במקום" + the hint: the same component on home (big) and on the other pages (compact, still a 48px target).
 // slot: where it lives; hide(true|false): hides the rest of the page while the box is open ("one thing per screen").
-// agent (LIVE_VOICE on): the big button talks to the app's agent (agentbar.js) and recording and typing are two small links under it;
-// on the other screens the agent's bar is the button, so only the two links are here.
-export function mountVoice(slot, { page, examples, big = false, hide = () => {}, agent = null }) {
-  const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר עם הסוכן", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
+export function mountVoice(slot, { page, examples, big = false, hide = () => {} }) {
+  const mic = el("button", { type: "button", class: big ? "mic" : "btn secondary mic-btn", id: "mic", "aria-label": "לדבר", "aria-describedby": "mic-hint" }, micIcon(), big ? null : "לדבר");
   const typing = el("button", { type: "button", class: "link", id: "typing" }, "להקליד במקום");
   const hint = el("div", { class: "mic-hint", id: "mic-hint" }, el("span", {}, "אפשר לומר:"), el("ul", {}, ...examples.map((x) => el("li", {}, x))));
-  const rec = el("button", { type: "button", class: "link", id: "record" }, "להקליט");
-  const drawAgent = () => {
-    mic.setAttribute("aria-label", "דברו עם הסוכן"); typing.textContent = "להקליד";
-    put(slot, ...(big ? [mic, el("p", { class: "mic-label" }, "דברו עם הסוכן")] : []), el("div", { class: "row agent-alt" }, canRecord() ? rec : null, typing), big ? hint : null);
-  };
-  // away from home: one slim row (the agent's microphone, one example, typing), so the screen's own content is seen first
-  const drawSlim = () => {
-    mic.className = "mic-agent"; typing.textContent = "להקליד";
-    mic.replaceChildren(micIcon());
-    slot.replaceChildren(el("div", { class: "vc-row" }, mic, el("p", { class: "vc-eg", id: "mic-hint" }, "אפשר לומר: ", examples[0]), typing));
-  };
-  // the place of the guide's written line (agentbar.js fills it), right under the microphone; room is kept until it arrives, so nothing jumps
-  const guide = el("div", { "data-agent-guide": "", class: agent && window.MS_CONFIG.live ? "vc-slot vc-wait" : "vc-slot" });
-  new MutationObserver((_, seen) => { guide.classList.remove("vc-wait"); seen.disconnect(); }).observe(guide, { childList: true });
-  slot.after(guide);
-  const draw = !big ? drawSlim : agent ? drawAgent : () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
+  const draw = () => slot.replaceChildren(...(big ? [mic, el("p", { class: "mic-label" }, "לחצו ודברו")] : [el("div", { class: "row" }, mic, typing)]), ...(big ? [el("div", { class: "row" }, typing)] : []), hint);
   const open = (via) => () => {
     hide(true);
-    guide.classList.add("vc-away");
     const back = el("button", { type: "button", class: "link", id: "back" }, "חזרה");
-    back.addEventListener("click", () => { draw(); hide(false); guide.classList.remove("vc-away"); ($("#mic") || $("#typing")).focus(); });
+    back.addEventListener("click", () => { draw(); hide(false); $("#mic").focus(); });
     talk(slot, { ...homeFlow({ page }), back: () => back }, { note: NOTE, autoMic: via === "mic" });
   };
-  mic.addEventListener("click", agent ? () => agent(open("mic")) : open("mic")); typing.addEventListener("click", open("typing")); rec.addEventListener("click", open("mic"));
+  mic.addEventListener("click", open("mic")); typing.addEventListener("click", open("typing"));
   draw();
 }
 
-const LIVE_EXAMPLES = { customer: ["\"מה עכשיו?\""], job: ["\"מה שכחתי?\""] }; // the agent's own questions, about the job on the screen
 export const EXAMPLES = {
   home: ["פתח עבודה: \"דנה כהן, נזילה…\"", "\"תראה לי את הלקוחות\"", "\"מה השבוע שלי?\"", "\"מה המצב אצל דנה?\""],
   customers: ["\"חפש את משה\"", "\"תפתח את דנה כהן\"", "\"מה השבוע שלי?\""],
@@ -310,8 +280,5 @@ export const EXAMPLES = {
 export function voiceOn(page) {
   const content = $("#content"), slot = el("div", { id: "voice", class: "voice-compact" });
   content.before(slot);
-  // with the agent, the microphone starts it (its idle bar is hidden here, css); where it cannot run, the microphone records as usual
-  const press = (record) => { const a = window.top.document.querySelector("#agent-start"); if (a) a.click(); else record(); };
-  const examples = (window.MS_CONFIG.live && LIVE_EXAMPLES[page]) || EXAMPLES[page];
-  mountVoice(slot, { page, examples, hide: (h) => { content.hidden = h; }, agent: window.MS_CONFIG.live ? press : null });
+  mountVoice(slot, { page, examples: EXAMPLES[page], hide: (h) => { content.hidden = h; } });
 }

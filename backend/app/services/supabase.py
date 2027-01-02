@@ -119,12 +119,6 @@ class Supabase:
             raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
         return out
 
-    async def rpc_int(self, fn: str, args: dict) -> int:
-        out = await self._send("POST", f"{self.base}/rest/v1/rpc/{fn}", "rpc " + fn, body=args)
-        if type(out) is not int:
-            raise AppError(502, "upstream_error", "שירות הנתונים אינו זמין כרגע")
-        return out
-
     async def rpc_rows(self, fn: str, args: dict) -> list[dict]:
         out = await self._send("POST", f"{self.base}/rest/v1/rpc/{fn}", "rpc " + fn, body=args)
         if not isinstance(out, list):

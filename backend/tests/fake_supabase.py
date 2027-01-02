@@ -528,7 +528,7 @@ class FakeSupabase:
         row.update(id=row["id"], updated_at=now())
         if any(r["id"] == row["id"] for r in self.tables["profiles"]):
             raise Err(409, "23505")
-        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": True, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
+        row.update({"phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False, "a11y_contact_name": None, "a11y_contact_phone": None, "a11y_contact_email": None, "website": None, "owner_email": None, "news_seen_at": None, **row})
         if row["vat_mode"] not in ("add", "exempt"):
             raise Err(400, "23514")
 
@@ -689,14 +689,24 @@ class FakeSupabase:
         gone = set()
         if table == "portal_tokens" and row.get("revoked_at"):
             gone.add(row["id"])
+            if row.get("kind") == "member":
+                for t in self.tables["portal_tokens"]:
+                    if t.get("member_id") == row["id"] and t["revoked_at"] is None:
+                        t["revoked_at"] = row["revoked_at"]
+                        gone.add(t["id"])
         if table == "customer_push_subscriptions" and row.get("disabled_at"):
             gone.add(row["token_id"])
         if table == "customers" and old["phone"] != row["phone"]:
             jobs = {w["id"] for w in self.tables["work_orders"] if w["customer_id"] == row["id"]}
             for t in self.tables["portal_tokens"]:
-                if t["work_order_id"] in jobs and t["revoked_at"] is None:
+                if (t["work_order_id"] in jobs or t.get("customer_id") == row["id"]) and t["revoked_at"] is None:
                     t["revoked_at"] = datetime.now(timezone.utc).isoformat()
                     gone.add(t["id"])
+                    if t.get("kind") == "member":  # the database's second trigger
+                        for a in self.tables["portal_tokens"]:
+                            if a.get("member_id") == t["id"] and a["revoked_at"] is None:
+                                a["revoked_at"] = t["revoked_at"]
+                                gone.add(a["id"])
         if gone:
             self.tables["customer_push_subscriptions"][:] = [s for s in self.tables["customer_push_subscriptions"] if s["token_id"] not in gone]
 
@@ -726,8 +736,15 @@ class FakeSupabase:
             raise Err(400, "23514")
         if any(t["token_hash"] == row["token_hash"] for t in self.tables["portal_tokens"]):
             raise Err(409, "23505")
-        self.wo_fk(row)
-        row.update({"revoked_at": None, "last_used_at": None, "kind": "link", **row})
+        row.update({"revoked_at": None, "last_used_at": None, "kind": "link", "work_order_id": None, "customer_id": None, "member_id": None, **row})
+        job, cust = row["work_order_id"], row["customer_id"]
+        if (row["kind"] in ("link", "app")) != (job is not None and cust is None) or (row["kind"] in ("invite", "member")) != (cust is not None and job is None) \
+                or (row["member_id"] and row["kind"] != "app"):
+            raise Err(400, "23514")
+        if job:
+            self.wo_fk(row)
+        elif not self.exists("customers", cust, owner_id=row["owner_id"]):
+            raise Err(409, "23503")
 
     def new_approvals(self, row, role, sub):
         """apply_approval trigger: exact version, pending only, snapshot, status change, event."""

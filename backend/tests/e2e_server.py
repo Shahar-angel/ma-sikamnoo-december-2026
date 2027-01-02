@@ -24,10 +24,8 @@ from fastapi.responses import PlainTextResponse, Response
 
 from app.api.terms import VERSION as TERMS_VERSION
 from app.main import create_app
-from app.services.live import Live
 from app.services.push import b64e
 from run_local import FRONTEND, mount_frontend
-from tests.agent_helpers import Script, call, text
 from tests.conftest import KEY, KID, jwk, settings
 from tests.fake_supabase import FakeSupabase
 from tests.helpers import asked_other_time
@@ -93,8 +91,7 @@ def build(port: int):
         push_keys = {"vapid_private_key": b64e(k.private_numbers().private_value.to_bytes(32, "big")), "vapid_subject": "mailto:e2e@example.test",
                      "vapid_public_key": b64e(k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)),
                      "portal_rate_limit_per_minute": 100_000}  # the customer run sends hundreds a minute from one address; the real limit has its own tests
-    live_on = bool(os.getenv("E2E_LIVE"))  # frontend/tests/live.e2e.mjs: the conversation with a scripted provider
-    s = settings(rate_limit_per_minute=100_000, customer_email=True, **push_keys, **({"live_voice": True, "openai_api_key": "sk-e2e-fake"} if live_on else {}))  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
+    s = settings(rate_limit_per_minute=100_000, customer_email=True, **push_keys)  # one browser session makes hundreds of calls a minute; the real default (120) is covered by its own tests
     app = create_app(s, fake.transport())
     if push_keys:
         async def push_service(req: httpx.Request):
@@ -102,23 +99,8 @@ def build(port: int):
             return httpx.Response(201)
         app.state.push.http = httpx.AsyncClient(transport=httpx.MockTransport(push_service))
     for lim in app.state.ai_limiters: lim.limit = 10**6  # the browser run sends far more than 10 sentences a minute
+    app.state.sync_limiter.limit = 10**6  # the sync run reloads far more than a person does
     for lim in app.state.field_text_limiters: lim.limit = 10**6  # the same for the field-text and search routes
-    provider = {"status": 201, "creates": 0, "closes": 0}
-    script = Script()
-    if live_on:
-        async def openai(req: httpx.Request):
-            provider["creates"] += 1
-            if provider["status"] == 0:
-                raise httpx.ReadTimeout("scripted")
-            return httpx.Response(provider["status"], json={"session": {"id": f"live_{provider['creates']}"}, "transport": {"type": "webrtc", "sdp": "v=0\r\ns=fake\r\n"}})
-
-        async def close(key, sid):
-            provider["closes"] += 1
-            return True
-        app.state.live = Live("sk-e2e-fake", "gpt-live-1.2", "meridian", 600, httpx.AsyncClient(transport=httpx.MockTransport(openai)), ws_close=close)
-        for lim in [*app.state.live_limiters, *app.state.agent_limiters]:
-            lim.limit = 10**6
-        app.state.agent_model = script  # the understanding is scripted too: POST /_ctl/agent
     mount_frontend(app, s, supabase_url=f"http://127.0.0.1:{port}/_sb", extra={"/fixtures": FIXTURES})
 
     @app.api_route("/_sb/{path:path}", methods=["GET", "POST", "PUT", "DELETE"], include_in_schema=False)
@@ -126,12 +108,6 @@ def build(port: int):
         r = httpx.Request(request.method, f"{s.supabase_url}/{path}", params=request.query_params, headers=request.headers.raw, content=await request.body())
         out = fake.handle(r)
         return Response(out.content, status_code=out.status_code, media_type=out.headers.get("content-type"))
-
-    @app.post("/_ctl/agent", include_in_schema=False)
-    async def agent_steps(request: Request):
-        """The next answers of the scripted understanding model: a list of steps, each a list of {"name", "args"} or {"text"}."""
-        script.steps = [[call(o["name"], **o["args"]) if "name" in o else text(o["text"]) for o in step] for step in await request.json()]
-        return PlainTextResponse("ok")
 
     @app.get("/_ctl/{what}/{value}", include_in_schema=False)
     async def ctl(what: str, value: str):
@@ -163,7 +139,7 @@ def build(port: int):
             asked_other_time(fake, appt, when, "בבוקר בבקשה")
         elif what == "expire":  # every portal link of this work order has expired a minute ago
             for t in fake.tables["portal_tokens"]:
-                if t["work_order_id"] == value:
+                if value in (t["work_order_id"], t.get("customer_id")):  # a customer id: its app invitations
                     t["expires_at"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
         elif what == "stoptoken":  # a removal link as a sent message would carry it
             fake.unsubscribe_tokens[hashlib.sha256(value.encode()).hexdigest()] = ("sms", "e2e-" + value)
@@ -178,13 +154,6 @@ def build(port: int):
             u = fake.users[value]
             fake.tables["profiles"].append({"id": u["id"], "notifications": False, "full_name": "יוסי בדוי", "phone": None, "business_name": None, "vat_mode": "add", "diagnosis_enabled": False,
                                             "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-01T00:00:00+00:00"})
-        elif what == "live":  # "status:429" / "max:40" script the provider; "seen" reports what reached it
-            key, _, n = value.partition(":")
-            if key == "status":
-                provider["status"] = int(n)
-            elif key == "max":
-                app.state.live.max_seconds = int(n)
-            return PlainTextResponse(json.dumps(provider))
         elif what == "count":  # rows in a table: "nothing is saved before נכון"
             return PlainTextResponse(str(len(fake.tables[value])))
         elif what == "statuses":

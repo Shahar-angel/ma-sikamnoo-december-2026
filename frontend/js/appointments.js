@@ -1,14 +1,14 @@
-// appointments.html, "השבוע שלי": the visits the customers approved, seven days from today (arrows move by a week). On a phone: a strip of days and the
-// chosen day as a timeline; on a wide screen the seven days side by side. A press on a visit opens its actions: job file, navigation, WhatsApp, move, cancel, reminders, calendar file.
+// appointments.html, "השבוע שלי": the visits the customers approved, seven days from today (arrows move by a week), on an hour grid like a calendar.
+// On a phone: a strip of days and the chosen day; on a wide screen the seven days side by side. A press on a visit opens its actions: job file, navigation, WhatsApp, move, cancel, reminders, calendar file.
 // The 30-minute rule is the database's: the answer's status says what happened.
 import { api, download } from "./api.js";
 import { $, announce, clearAnnounce, el, focusHeading, openSheet, put, showErrors, stateBox } from "./dom.js";
 import { rescheduleFlow, talk, voiceOn } from "./agent.js";
-import { agentMic, boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, lasts, money, newWindow, q, stateTag, liveRefresh } from "./ui.js";
+import { boot, APPT_KIND, bdi, dayStart, fmtD, fmtDT, fmtT, guard, ilDate, ilInstant, lasts, money, newWindow, q, stateTag, liveRefresh, redraw } from "./ui.js";
 import { connectButton, reconnectBox } from "./gcal.js";
 import { requestedBox } from "./reqtime.js";
 import { visitFields, waUrl } from "./visit.js";
-import { dayKey, until, weekDays, weekRange } from "./week.js";
+import { dayKey, hourOf, hours, layout, weekDays, weekRange } from "./week.js";
 
 const content = $("#content");
 const post = (path, body) => api(path, { method: "POST", body });
@@ -24,31 +24,40 @@ let shown = "";
 // silent: a refresh while the week is open; it re-draws only when something changed
 async function load(silent = false) {
   const days = weekDays(offset), range = weekRange(days), t = ilDate(), today = dayStart(t.y, t.m, t.d);
-  // the week on the screen, and what is ahead from today (for "הבא בתור" and for what still waits for approval)
+  // the week on the screen, and what still waits for approval from today on
   const [week, ahead, cal] = await Promise.all([list(range.from, range.to), list(today, dayStart(t.y, t.m, t.d + 90)), api("/calendar/google")]);
   const sig = JSON.stringify([week, ahead, cal]);
   if (silent === true && sig === shown) return;
+  const draw = () => {
+    const confirmed = week.filter((a) => a.status === "confirmed");
+    const waiting = ahead.filter((a) => a.status === "proposed" && Date.parse(a.starts_at) > Date.now()).length;
+    const of = (key) => confirmed.filter((a) => dayKey(a.starts_at) === key);
+    if (!days.some((d) => d.key === chosen) || (offset === 0 && !load.picked)) chosen = (offset ? days.find((d) => of(d.key).length) : days[0])?.key || days[0].key; // this week opens on today
+    const box = content.querySelector(".cal"), at = box?.scrollTop;
+    put(content,
+      waiting ? el("a", { class: "wk-waiting", id: "wk-waiting", href: "/pages/customers.html?show=customer" }, waiting === 1 ? "ביקור אחד מחכה לאישור" : `${waiting} ביקורים מחכים לאישור`) : null,
+      weekBar(days),
+      strip(days, of),
+      confirmed.length ? null : el("div", { class: "form", id: "wk-empty" }, stateBox("empty", "אין ביקורים מאושרים בשבוע הזה."), el("a", { class: "btn secondary block", href: "/pages/customers.html" }, "ללקוחות, לקביעת מועד")),
+      calendar(days, of, confirmed),
+      calendarRow(cal));
+    open(content.querySelector(".cal"), at);
+  };
+  if (silent !== true) draw(); else if (!redraw(draw)) return false;
   shown = sig;
-  const confirmed = week.filter((a) => a.status === "confirmed");
-  const waiting = ahead.filter((a) => a.status === "proposed" && Date.parse(a.starts_at) > Date.now()).length;
-  const next = offset === 0 ? ahead.find((a) => a.status === "confirmed" && Date.parse(a.starts_at) > Date.now()) : null;
-  const of = (key) => confirmed.filter((a) => dayKey(a.starts_at) === key);
-  if (!days.some((d) => d.key === chosen)) chosen = (days.find((d) => of(d.key).length) || days[0]).key;
-  if (offset === 0 && !of(chosen).length && !load.picked) chosen = days[0].key; // this week opens on today
-  content.replaceChildren(...[
-    waiting ? el("a", { class: "wk-waiting", id: "wk-waiting", href: "/pages/customers.html?tab=customer" }, waiting === 1 ? "ביקור אחד מחכה לאישור" : `${waiting} ביקורים מחכים לאישור`) : null,
-    weekBar(days),
-    strip(days, of),
-    next ? nextCard(next) : null,
-    el("div", { class: "wk-days" }, ...days.map((d) => dayColumn(d, of(d.key), days, of, next))),
-    confirmed.length ? null : el("div", { class: "form", id: "wk-empty" }, stateBox("empty", "אין ביקורים מאושרים בשבוע הזה."), el("a", { class: "btn secondary block", href: "/pages/customers.html" }, "ללקוחות, לקביעת מועד")),
-    calendarRow(cal)].filter(Boolean));
+}
+
+// the grid opens near now (today), else at the week's first visit; a redraw stays where the person was
+function open(box, at) {
+  if (!box) return;
+  const mark = box.querySelector(".cal-now") || box.querySelector(".cal-day.is-chosen .cal-block") || box.querySelector(".cal-block");
+  box.scrollTop = at ?? (mark ? mark.getBoundingClientRect().top - box.getBoundingClientRect().top - 96 : 0);
 }
 
 function weekBar(days) {
   const move = (id, text, to, label) => {
     const b = el("button", { type: "button", class: "btn secondary", id, ...(label ? { "aria-label": label } : {}) }, text);
-    b.addEventListener("click", async () => { offset = to(); chosen = null; load.picked = false; await guard(content, load); document.getElementById(id)?.focus(); });
+    b.addEventListener("click", async () => { offset = to(); chosen = null; load.picked = false; content.querySelector(".cal")?.remove(); await guard(content, load); document.getElementById(id)?.focus(); });
     return b;
   };
   const from = days[0], to = days[6];
@@ -56,12 +65,11 @@ function weekBar(days) {
     move("wk-next", "הבא ›", () => offset + 1, "שבוע הבא"), offset ? move("wk-today", "היום", () => 0) : null);
 }
 
-function select(key, days) {
+function select(key) {
   chosen = key; load.picked = true;
   for (const b of content.querySelectorAll(".wk-strip button")) b.setAttribute("aria-pressed", String(b.dataset.day === key));
-  for (const c of content.querySelectorAll(".wk-day")) c.classList.toggle("is-chosen", c.dataset.day === key);
-  const n = content.querySelector(".wk-next");
-  n?.classList.toggle("dup", n.dataset.day === key);
+  for (const c of content.querySelectorAll(".cal-day")) c.classList.toggle("is-chosen", c.dataset.day === key);
+  open(content.querySelector(".cal"));
 }
 
 function strip(days, of) {
@@ -70,52 +78,49 @@ function strip(days, of) {
     const b = el("button", { type: "button", "data-day": d.key, "aria-pressed": String(d.key === chosen), class: d.today ? "today" : "" },
       el("span", { class: "l" }, d.letter), " ", el("span", { class: "d" }, String(d.d)), " ", el("span", { class: "c", "aria-hidden": "true" }, n ? String(n) : "·"),
       el("span", { class: "sr-only" }, ` יום ${DAY_NAMES[d.letter]}, ${n === 1 ? "ביקור אחד" : n ? `${n} ביקורים` : "אין ביקורים"}${d.today ? ", היום" : ""}`));
-    b.addEventListener("click", () => select(d.key, days));
+    b.addEventListener("click", () => select(d.key));
     return b;
   }));
 }
 
-function dayColumn(d, visits, days, of, next) {
-  const title = `${d.today ? "היום, " : ""}יום ${DAY_NAMES[d.letter]} ${d.d}.${d.m}`;
-  const later = days.find((x) => x.key > d.key && of(x.key).length);
-  let empty = null;
-  if (!visits.length) {
-    empty = el("div", { class: "form wk-none" }, el("p", { class: "mut" }, "אין ביקורים ביום הזה."));
-    if (later) {
-      const go = el("button", { type: "button", class: "btn secondary block" }, `לביקור הבא, יום ${DAY_NAMES[later.letter]} ${later.d}.${later.m}`);
-      go.addEventListener("click", () => { select(later.key, days); content.querySelector(`.wk-day[data-day="${later.key}"] button`)?.focus(); });
-      empty.append(go);
-    }
-  }
-  return el("section", { class: `wk-day${d.key === chosen ? " is-chosen" : ""}`, "data-day": d.key, "aria-labelledby": `day-${d.key}` }, el("h2", { id: `day-${d.key}`, class: d.today ? "today" : "" }, title),
-    visits.length ? el("ol", { class: "wk-list", "aria-label": `הביקורים של ${title}` }, ...visits.map((a) => slot(a, next))) : empty);
+const pad = (n) => String(n).padStart(2, "0");
+const nowAt = (first) => hourOf(new Date().toISOString()) - first;
+
+// one hour grid for the week: a column per day (a phone shows the chosen one), every visit a button placed by its start and length, in a list per day
+function calendar(days, of, all) {
+  const [first, last] = hours(all);
+  const column = (d) => {
+    const title = `${d.today ? "היום, " : ""}יום ${DAY_NAMES[d.letter]} ${d.d}.${d.m}`;
+    const blocks = layout(of(d.key));
+    const grid = el("div", { class: "cal-grid" }, el("ol", { class: "cal-list", "aria-label": `הביקורים של ${title}` }, ...blocks.map((b) => block(b, first))),
+      blocks.length ? null : el("p", { class: "cal-empty" }, "אין ביקורים"),
+      d.today && nowAt(first) >= 0 && nowAt(first) <= last - first ? el("div", { class: "cal-now", "aria-hidden": "true" }) : null);
+    grid.querySelector(".cal-now")?.style.setProperty("--at", nowAt(first));
+    return el("section", { class: `cal-day${d.key === chosen ? " is-chosen" : ""}${d.today ? " is-today" : ""}`, "data-day": d.key, "aria-labelledby": `day-${d.key}` },
+      el("h2", { class: "cal-head", id: `day-${d.key}` }, title), grid);
+  };
+  const box = el("div", { class: "cal", role: "group", "aria-label": "יומן השבוע לפי שעות", tabindex: "0" },
+    el("div", { "aria-hidden": "true" }, el("div", { class: "cal-gap" }), el("ul", { class: "cal-hours" }, ...Array.from({ length: last - first }, (_, n) => el("li", {}, bdi(`${pad(first + n)}:00`))))),
+    el("div", { class: "cal-days" }, ...days.map(column)));
+  box.style.setProperty("--hours", last - first);
+  box.dataset.first = first;
+  return box;
 }
 
-const estimateTag = (a) => (ESTIMATE[a.estimate] ? stateTag(...ESTIMATE[a.estimate]) : null);
-const ids = (a) => ({ customer_id: a.customer_id, work_order_id: a.work_order_id, appointment_id: a.id });
+const endOf = (a) => new Date(Date.parse(a.starts_at) + a.duration_minutes * 60000).toISOString();
 const address = (a) => a.location || a.address || "";
 
-function slotBody(a) {
-  return [el("span", { class: "name" }, a.customer_name || "לקוח"), address(a) ? el("span", { class: "sub" }, address(a)) : null,
-    el("span", { class: "sub" }, [kindWord(a.kind), a.work_order_title].filter(Boolean).join(" · ")),
-    a.note ? el("span", { class: "wk-note" }, "הערה: ", a.note) : null,
-    a.fee_total ? el("span", { class: "sub" }, "ביקור בתשלום: ", money(a.fee_total)) : null,
-    el("span", { class: "wk-tags" }, stateTag("ok", "מועד אושר"), estimateTag(a))];
-}
-
-function slot(a, next) {
-  // on the day that is open the next visit is this row itself, so the card above is not shown (css)
-  const b = el("button", { type: "button", class: "wk-open" }, a.id === next?.id ? el("strong", { class: "wk-soon" }, "הבא בתור: ", until(a.starts_at)) : null, ...slotBody(a), el("span", { class: "sr-only" }, ` בשעה ${fmtT(a.starts_at)}, פרטים ופעולות`));
+function block({ a, top, len, col, cols }, first) {
+  const b = el("button", { type: "button", class: "cal-visit" },
+    el("b", {}, bdi(`${fmtT(a.starts_at)}–${fmtT(endOf(a))}`)), el("span", { class: "name" }, a.customer_name || "לקוח"),
+    el("span", {}, [kindWord(a.kind), a.work_order_title].filter(Boolean).join(" · ")), address(a) ? el("span", {}, address(a)) : null,
+    a.note ? el("span", {}, "הערה: ", a.note) : null, a.fee_total ? el("span", {}, "ביקור בתשלום: ", money(a.fee_total)) : null,
+    stateTag("ok", "מועד אושר"), ESTIMATE[a.estimate] ? stateTag(...ESTIMATE[a.estimate]) : null,
+    el("span", { class: "sr-only" }, " פרטים ופעולות"));
   b.addEventListener("click", () => details(a, b));
-  return el("li", { "data-id": a.id, class: "wk-slot" }, el("span", { class: "wk-time" }, bdi(fmtT(a.starts_at)), el("small", {}, "עד ", bdi(fmtT(new Date(Date.parse(a.starts_at) + a.duration_minutes * 60000).toISOString())))), el("div", { class: "card wk-card st-border-ok" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
-}
-
-function nextCard(a) {
-  const b = el("button", { type: "button", class: "wk-open" }, ...slotBody(a), el("span", { class: "sr-only" }, " פרטים ופעולות"));
-  b.addEventListener("click", () => details(a, b));
-  const day = dayKey(a.starts_at), inWeek = weekDays(offset).some((d) => d.key === day);
-  return el("div", { class: `card wk-next${day === chosen ? " dup" : ""}${inWeek ? " in-week" : ""}`, "data-day": day, role: "group", "aria-labelledby": "wk-next-h" }, el("h2", { id: "wk-next-h" }, "הבא בתור: ", until(a.starts_at)),
-    el("p", { class: "wk-when" }, bdi(fmtT(a.starts_at)), dayKey(a.starts_at) === dayKey(new Date().toISOString()) ? "" : ` · ${fmtD(a.starts_at)}`), el("div", { class: "with-mic" }, b, agentMic(ids(a), a.customer_name || "לקוח")));
+  const li = el("li", { class: "cal-block", "data-id": a.id }, b);
+  for (const [k, v] of [["--top", top - first], ["--len", len], ["--col", col], ["--cols", cols]]) li.style.setProperty(k, v); // set from code: the page's CSP refuses a style attribute
+  return li;
 }
 
 function details(a, opener) {
@@ -232,4 +237,7 @@ function calendarRow(s) {
 }
 
 // started last: every const above is initialised before the first screen runs
-if (boot("appointments")) { voiceOn("appointments"); guard(content, load); liveRefresh(load); }
+if (boot("appointments")) {
+  voiceOn("appointments"); guard(content, load); liveRefresh(load);
+  setInterval(() => { const box = content.querySelector(".cal"); box?.querySelector(".cal-now")?.style.setProperty("--at", nowAt(Number(box.dataset.first))); }, 60000); // the line for now moves
+}

@@ -78,7 +78,7 @@ const pad = (x) => String(x).padStart(2, '0');
 export const today = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 // ---- the live demo (demo/): last-updated date, a content version of the app + demo files, and the screenshots present in docs/images ----
-const SHOT_ORDER = { landing: 'דף הדמו', home: 'הבית: ביקורי היום וחדש מהלקוחות', 'agent-card': 'שיחה לדוגמה עם הסוכן: כרטיס לפתיחת עבודה', 'agent-send': 'שליחה ללקוח רק בלחיצה', 'agent-transcript': 'כל השיחה בכתב', 'ai-card': 'כרטיס "הסוכן הבין"', 'customer-card': 'כרטיס הלקוח וקו השלבים', 'portal-estimate': 'הלקוח רואה הצעת מחיר ומאשר', 'final-bill': 'החשבון הסופי אצל הלקוח' };
+const SHOT_ORDER = { landing: 'דף הדמו', home: 'הבית: ביקורי היום ומי מחכה לכם', 'ai-card': 'כרטיס "זה מה שהבנו"', 'customer-card': 'כרטיס הלקוח וקו השלבים', 'portal-estimate': 'הלקוח רואה הצעת מחיר ומאשר', 'final-bill': 'החשבון הסופי אצל הלקוח' };
 export const demoShots = (dir = 'docs/images') => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => /^demo-[a-z0-9-]+\.png$/.test(f)).sort((a, b) => {
   const k = (f) => Object.keys(SHOT_ORDER).indexOf(f.slice(5, -4)), x = k(a), y = k(b);
   return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.localeCompare(b);

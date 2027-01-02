@@ -37,27 +37,3 @@ def flow_of(status: str, appts: list[dict], agreements: list[dict], diag: bool, 
     return {"key": key, "diag": uses, "stage": NAMES[key]}
 
 
-def next_step(status: str, flow: dict, appts: list[dict], agreements: list[dict]) -> str:
-    """The one next step, as a short question to the professional."""
-    live = [a for a in appts if a["status"] not in ("cancelled", "declined")]
-    ag = latest_estimate(agreements)
-    st = ag["status"] if ag else None
-    if status == "closed":
-        return "העבודה סגורה. אין מה לעשות בה."
-    if status == "completed":
-        return "העבודה הסתיימה. לשלוח ללקוח את הסיכום?"
-    if flow["key"] == "work":
-        if status == "in_progress":
-            return "העבודה בביצוע. לסיים אותה, או להוסיף תוספת?"
-        return "להתחיל את העבודה?" if any(a["kind"] == "work" for a in live) else "לקבוע מועד לעבודה?"
-    if st == "pending":
-        return "ההצעה אצל הלקוח. מחכים לתשובה."
-    if st == "rejected":
-        return "הלקוח לא אישר את ההצעה. להכין הצעה מעודכנת?"
-    if flow["key"] == "diagnosis":
-        return "מחכים לביקור האבחון. אחריו: מה מצאתם, והצעת מחיר."
-    if flow["key"] == "estimate":
-        return "האבחון הסתיים. להכין הצעת מחיר?" if st != "draft" else "ההצעה מוכנה. לשלוח ללקוח?"
-    if flow["diag"]:
-        return "לקבוע ביקור אבחון?"
-    return "לשלוח את ההצעה ללקוח?" if st == "draft" else "להכין הצעת מחיר?"

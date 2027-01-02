@@ -1,9 +1,9 @@
-// One customer as a card: who, what job, one status line, and two thumb buttons (the next step, WhatsApp) with the agent's microphone.
+// One customer as a card: who, what job, one status line, and two thumb buttons (the next step, WhatsApp).
 // The status and the next step are the server's (GET /customers/board, services/nextstep.py): the customers screen and home only draw them.
 import { el } from "./dom.js";
 import { press } from "./jobactions.js";
 import { msgAgain } from "./messages.js";
-import { agentMic, money, newWindow, q, stateTag } from "./ui.js";
+import { money, newWindow, q, stateTag } from "./ui.js";
 import { sendWa, waLinkNode, waUrl } from "./visit.js";
 
 function step(i, id) {
@@ -28,13 +28,13 @@ export function overview(b, { counts = false } = {}) {
     ...[["אושר בעבודות פתוחות", b.money.approved], ["ממתין לאישור", b.money.waiting]].filter(([, v]) => Number(v)).map(([l, v]) => fig(l, money(v))));
 }
 
-export function customerCard(i) {
-  const wa = waUrl(i.phone, `שלום ${i.full_name}, `);
+// wa: false where the card is only "one sentence and one button for the step" (the customers screen)
+export function customerCard(i, { wa: withWa = true } = {}) {
+  const wa = withWa && waUrl(i.phone, `שלום ${i.full_name}, `);
   const open = i.ids.work_order_id ? `/pages/job.html?${q({ id: i.ids.work_order_id })}` : `/pages/customer.html?${q({ id: i.id })}`;
   return el("li", { "data-id": i.id }, el("div", { class: `card bcard st-border-${i.tone}` },
     el("a", { class: "bc-open", href: open }, el("span", { class: "name" }, i.full_name), i.title ? el("span", { class: "sub" }, i.title) : null, stateTag(i.tone, i.fact?.line || i.line)), // what was forgotten, when there is something, instead of the plain state
     el("div", { class: "bc-actions" }, step(i, `next-${i.id}`),
-      wa ? el("a", { class: "btn secondary bc-wa", href: wa, target: "_blank", rel: "noopener", "aria-label": `וואטסאפ אל ${i.full_name}` }, "וואטסאפ", newWindow()) : null,
-      agentMic(i.ids, i.full_name)),
+      wa ? el("a", { class: "btn secondary bc-wa", href: wa, target: "_blank", rel: "noopener", "aria-label": `וואטסאפ אל ${i.full_name}` }, "וואטסאפ", newWindow()) : null),
     el("div", { class: "bc-extra" })));
 }

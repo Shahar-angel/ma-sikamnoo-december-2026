@@ -8,7 +8,7 @@ import { det, jobParts, printOpen } from "./jobview.js";
 import { flowOf, latestEstimate } from "./stage.js";
 import { mountStage } from "./stageview.js";
 import { diagOn, loadProfile } from "./wrap.js";
-import { boot, WO_STATUS, UUID, fmtD, guard, liveRefresh, q } from "./ui.js";
+import { boot, WO_STATUS, UUID, fmtD, guard, liveRefresh, q, redraw } from "./ui.js";
 
 const id = new URLSearchParams(location.search).get("id") || "";
 const content = $("#content");
@@ -32,7 +32,7 @@ async function load(silent = false) {
   const { parts, sum, events, appts, sig, bill, agreements, changes, permissions } = await jobParts(w, { open: true, cust, again });
   const now = sig + w.status + w.address + JSON.stringify(w.missing);
   if (silent && now === lastSig) return;
-  lastSig = now;
+  const draw = () => {
   $("#h1").textContent = w.title;
   document.title = `${cust.full_name} – ${w.title} – ${when}`; // the PDF's file name
   const print = el("button", { type: "button", class: "btn secondary block noprint", id: "print" }, "הורדה כ-PDF / הדפסה");
@@ -45,6 +45,9 @@ async function load(silent = false) {
   const more = w.status === "draft" ? null : det("עוד פעולות", [stopLinks(cust)]);
   if (more) more.classList.add("noprint");
   mountStage(content, { w, cust, flow, est: latestEstimate(agreements), appts, events, bill, agreements, changes, permissions, parts, again, top, bottom: [print, more].filter(Boolean), page: "job" });
+  };
+  if (!silent) draw(); else if (!redraw(draw)) return false;
+  lastSig = now;
 }
 
 // Ends every link the customer got for this job, and the copy saved in their app. A new message makes a new link.

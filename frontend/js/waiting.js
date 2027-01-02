@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { announce, el, openSheet } from "./dom.js";
 import { changeSheet, lineRows, press, resendButton } from "./jobactions.js";
 import { msgAddition, msgEstimate, msgPermission } from "./messages.js";
-import { fmtDT, money, row, withMic } from "./ui.js";
+import { fmtDT, money, row } from "./ui.js";
 
 const post = (path, body) => api(path, { method: "POST", body });
 
@@ -24,11 +24,11 @@ function cancelButton({ id, text, question, path, saved }) {
   return b;
 }
 
-function box(c, { id, record, title, body, when, buttons }) {
+function box({ id, title, body, when, buttons }) {
   const [main, ...rest] = buttons.filter(Boolean);
   return el("div", { class: "card waiting-card", role: "group", "aria-labelledby": `${id}-h` }, el("h2", { id: `${id}-h` }, title), ...body.filter(Boolean),
     when ? el("p", { class: "mut" }, when) : null,
-    withMic(main, { customer_id: c.w.customer_id, work_order_id: c.w.id, record_id: record }, c.cust.full_name),
+    main,
     rest.length ? el("div", { class: "row noprint" }, ...rest) : null);
 }
 
@@ -41,8 +41,8 @@ function addition(c, ch) {
   } else send = resendButton({ id: `${id}-again`, text: "שליחה שוב", w: c.w, cust: c.cust, body: msgAddition({ ...ch, approved_total: c.bill.total }) });
   const edit = el("button", { type: "button", class: "btn secondary block noprint", id: `${id}-edit` }, "עדכון");
   edit.addEventListener("click", () => changeSheet({ w: c.w, cust: c.cust, opener: edit, saved: c.again, edit: ch }));
-  return box(c, {
-    id, record: ch.id, title: draft ? "תוספת שנשמרה ועוד לא נשלחה" : "תוספת שנשלחה, מחכה לאישור הלקוח",
+  return box({
+    id, title: draft ? "תוספת שנשמרה ועוד לא נשלחה" : "תוספת שנשלחה, מחכה לאישור הלקוח",
     body: [el("p", {}, ch.description), el("ul", { class: "receipt" }, ...(ch.items?.length ? lineRows({ ...ch, total_amount: ch.additional_amount }) : [row("סך הכול", money(ch.additional_amount), "total")]))],
     when: `${draft ? "נשמרה" : "נשלחה"} ${fmtDT(ch.updated_at || ch.created_at)}`,
     buttons: [send, edit, cancelButton({ id: `${id}-cancel`, text: "ביטול התוספת", question: "לבטל את התוספת?", path: `/changes/${ch.id}/cancel`, saved: c.again })],
@@ -51,8 +51,8 @@ function addition(c, ch) {
 
 function permission(c, p) {
   const id = `wait-${p.id}`;
-  return box(c, {
-    id, record: p.id, title: "בקשת אישור לעבודה נוספת, מחכה ללקוח",
+  return box({
+    id, title: "בקשת אישור לעבודה נוספת, מחכה ללקוח",
     body: [el("p", {}, p.permitted_scope), el("ul", { class: "receipt" }, row("עד", money(p.maximum_amount), "total"))],
     when: `נשלחה ${fmtDT(p.created_at)}`,
     buttons: [resendButton({ id: `${id}-again`, text: "שליחה שוב", w: c.w, cust: c.cust, body: msgPermission(p) }),
@@ -62,8 +62,8 @@ function permission(c, p) {
 
 function estimate(c, a) {
   const id = `wait-${a.id}`;
-  return box(c, {
-    id, record: a.id, title: "הצעה שנשלחה, מחכה לאישור הלקוח",
+  return box({
+    id, title: "הצעה שנשלחה, מחכה לאישור הלקוח",
     body: [el("ul", { class: "receipt" }, ...lineRows(a))], when: `נשלחה ${fmtDT(a.created_at)}`,
     buttons: [resendButton({ id: `${id}-again`, text: "שליחה שוב", w: c.w, cust: c.cust, body: msgEstimate(a) }),
       cancelButton({ id: `${id}-cancel`, text: "ביטול ההצעה", question: "לבטל את ההצעה?", path: `/agreements/${a.id}/withdraw`, saved: c.again })],

@@ -32,11 +32,8 @@ def install_error_handlers(app: FastAPI) -> None:
         return resp(e.status, e.code, e.message, e.headers)
 
     @app.exception_handler(RequestValidationError)
-    async def _validation(request: Request, e: RequestValidationError):
+    async def _validation(_: Request, __: RequestValidationError):
         # pydantic errors echo the submitted input, which may be customer data: never forward them.
-        # The agent's own in-process call gets the NAME of the refused field, never its value.
-        if request.scope.get("agent_internal") and e.errors():
-            return resp(422, "invalid_field", str(e.errors()[0]["loc"][-1]))
         return resp(422, "validation_error", "הנתונים שנשלחו אינם תקינים")
 
     @app.exception_handler(StarletteHTTPException)

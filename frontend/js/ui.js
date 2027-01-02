@@ -1,6 +1,7 @@
 // Shared page helpers: guard, formatting (display only: every amount arrives from the server as a string and is shown as it is), Israel-time days.
 import { goLogin, requireSession, signOut } from "./auth.js";
-import { $, el, focusHeading, stateBox } from "./dom.js";
+import { $, announce, el, focusHeading, stateBox } from "./dom.js";
+import { inFlight } from "./api.js";
 import { initMenu } from "./menu.js";
 import { VISIT_KIND, grp, rate } from "./messages.js";
 import { termsGate } from "./terms.js";
@@ -11,19 +12,9 @@ export function boot(name) {
   $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   focusIfNavigated();
   termsGate((location.pathname.match(/(\w+)\.html$/) || [])[1]); // before first use: the terms and privacy notice (redirects when not yet accepted)
-  agentBoot();
   return true;
 }
 
-// The voice agent on a signed-in screen. Shown above the agent's bar (agentbar.js), links to public pages leave the frame, which only holds signed-in ones.
-export function agentBoot() {
-  if (window.self !== window.top) { // shown above the agent's bar (agentbar.js): links to public pages leave the frame, which only holds signed-in ones
-    document.body.classList.add("framed");
-    for (const a of document.querySelectorAll(".site-footer a")) a.target = "_top";
-  } else if (window.MS_CONFIG.live) import("./agentbar.js").then((m) => m.mountBar()).catch(() => {});
-}
-
-// Loading state, then fn() fills the box. A failure shows the error state with a retry; 401 is already redirecting.
 // arrived by voice navigation (agent.js sets the flag): focus on the heading
 export function focusIfNavigated() { try { if (sessionStorage.getItem("ms.nav")) { sessionStorage.removeItem("ms.nav"); focusHeading(); } } catch { /* ignore */ } }
 
@@ -45,16 +36,6 @@ const SHAPE = { act: "▲", ok: "✓", hold: "◷" };
 export const stateTag = (kind, text) => el("span", { class: `st st-${kind}` }, el("span", { "aria-hidden": "true" }, SHAPE[kind]), text);
 export { grp, rate };
 export const money = (v) => bdi(`₪${grp(v)}`);
-// A quick button and, beside it, the small microphone: "talk to the agent about this one" (agentbar.js listens for agent:open; only the known ids are sent).
-const svg = (tag, attrs) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
-const micIcon = () => { const s = svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }); s.append(svg("rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }), svg("path", { d: "M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" })); return s; };
-export function agentMic(ids, name) {
-  const b = el("button", { type: "button", class: "mic-agent noprint", "aria-label": `לדבר עם הסוכן על ${name}` });
-  b.append(micIcon());
-  b.addEventListener("click", () => document.dispatchEvent(new CustomEvent("agent:open", { detail: Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) })));
-  return b;
-}
-export const withMic = (button, ids, name) => el("div", { class: "with-mic" }, button, agentMic(ids, name));
 export const row = (label, value, cls = "") => el("li", { class: `rrow ${cls}`.trim() }, el("span", {}, label), value instanceof Node ? value : el("span", {}, value));
 
 // how long a visit takes, in words
@@ -91,16 +72,50 @@ export function ilInstant(y, m, d, h, mi) {
   return new Date(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}T${String(h).padStart(2, "0")}:${String(mi).padStart(2, "0")}:00${off}`).toISOString();
 }
 
-// Keeps a page current while it stays open: when the tab comes back to the front, when the page is restored from the back/forward cache, and about every 45 seconds.
-// It does nothing while a sheet is open or a field is being typed in; fn(true) should re-draw only when something changed.
-export function liveRefresh(fn, every = 45000) {
-  let busy = false;
-  const run = async () => {
-    if (busy || document.visibilityState !== "visible" || document.querySelector("dialog[open]") || document.activeElement?.matches?.("input, textarea, select")) return;
+// ---- screens that keep themselves current (docs/CUSTOMER_SYNC.md 4) ----
+const EVERY = 30000, MAX_WAIT = 300000;
+const dirty = (f) => f.type === "checkbox" || f.type === "radio" ? f.checked !== f.defaultChecked
+  : f.tagName === "SELECT" ? [...f.options].some((o) => o.selected !== o.defaultSelected) && ([...f.options].some((o) => o.defaultSelected) || f.selectedIndex > 0)
+    : !["hidden", "button", "submit", "file"].includes(f.type) && f.value !== f.defaultValue;
+
+// Nothing the person is doing would be lost by drawing the screen again: no sheet, editor or unapproved card, nobody typing, nothing unsaved, no request running.
+export function quiet() {
+  if (inFlight() || document.querySelector("dialog[open], [data-editing], .card.ai")) return false;
+  const a = document.activeElement;
+  if (a?.matches?.("textarea, select, input:not([type=button], [type=submit], [type=checkbox], [type=radio])")) return false;
+  return ![...document.querySelectorAll("#content input, #content textarea, #content select")].some(dirty);
+}
+
+// Draws the screen again with what arrived, and leaves the person where they were: scroll, open blocks, focus. False: not now, try again soon.
+export function redraw(draw) {
+  if (!quiet()) return false;
+  const box = $("#content"), y = window.scrollY;
+  const blocks = new Map([...box.querySelectorAll("details > summary")].map((x) => [x.textContent, x.parentElement.open]));
+  const a = box.contains(document.activeElement) ? document.activeElement : null;
+  draw();
+  for (const x of box.querySelectorAll("details > summary")) if (blocks.has(x.textContent)) x.parentElement.open = blocks.get(x.textContent);
+  if (a && !a.isConnected) { // the same control, unless what it would do has changed (data-v)
+    const again = a.id ? document.getElementById(a.id) : [...box.getElementsByTagName(a.tagName)].find((n) => n.textContent === a.textContent && n.getAttribute("href") === a.getAttribute("href"));
+    if (again && again.dataset.v === a.dataset.v) again.focus({ preventScroll: true }); else focusHeading();
+  }
+  window.scrollTo(0, y);
+  announce("העמוד התעדכן");
+  return true;
+}
+
+// fn(true) about every 30 seconds while the screen is visible, and at once on return to it. Nothing while hidden or offline; errors wait longer,
+// silently. fn reads, and draws with redraw() only when something changed; false from it (not a quiet moment) is tried again in a few seconds.
+export function liveRefresh(fn) {
+  const every = window.MS_REFRESH_MS || EVERY; // the browser tests shorten it
+  let busy = false, fails = 0, due = Date.now() + every;
+  const run = async (now) => {
+    if (busy || document.visibilityState !== "visible" || navigator.onLine === false || (!now && Date.now() < due) || !quiet()) return;
     busy = true;
-    try { await fn(true); } catch { /* a missed refresh is fine: the next one tries again */ } finally { busy = false; }
+    let wait = every;
+    try { if ((await fn(true)) === false) wait = Math.min(every, 3000); fails = 0; } catch { wait = Math.min(every * 2 ** ++fails, MAX_WAIT); } finally { busy = false; due = Date.now() + wait; }
   };
-  document.addEventListener("visibilitychange", run);
-  addEventListener("pageshow", (e) => { if (e.persisted) run(); });
-  setInterval(run, every);
+  document.addEventListener("visibilitychange", () => run(true));
+  addEventListener("pageshow", (e) => { if (e.persisted) run(true); });
+  addEventListener("online", () => run(true));
+  setInterval(run, Math.min(every, 1000), false);
 }

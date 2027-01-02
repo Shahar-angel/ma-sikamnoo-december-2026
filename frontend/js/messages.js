@@ -98,6 +98,8 @@ export function wrapText(body, customer, p, tail = "") {
   return `שלום ${customer},${who}${/\n/.test(body) ? "\n" : " "}${body}${phone ? `\nטלפון: ${phone}` : ""}${tail ? `\n\n${tail}` : ""}`;
 }
 export const compose = (m, url) => `${m.label}\n${url}`;
+// the optional invitation to the customer's app: after the approval link in the first message, and on its own from the customer's card
+export const inviteLines = (url) => `רוצים לראות הכול במקום אחד? אפשר להצטרף לאפליקציה (לא חובה):\n${url}`;
 
 // ---- the events ----
 // A message that asks for an approval says everything that waits, not only what was just done: sendWa passes the server's request through here.
@@ -186,7 +188,8 @@ function fit(body, render) {
 
 // the whole text of a message as it is sent (greeting, the job, body, the professional's phone, the label and the link ALONE on the last line): sendWa and the test use this one function
 // job: { title, address } of the work order; said on every message that asks for an approval, as the customer's page says it
-export const fullText = (m, customer, prof, url, job) => {
+export const fullText = (m, customer, prof, url, job, invite = null) => {
   const head = job?.title && m.label === LABEL.approve && !m.hasJob ? `\nעבודה: ${[job.title, job.address].filter(Boolean).join(" · ")}\n` : "";
-  return fit(head + m.body, (b) => wrapText(b, customer, prof, compose(m, url)));
+  const tail = invite ? `${compose(m, url)}\n\n${inviteLines(invite)}` : compose(m, url);
+  return fit(head + m.body, (b) => wrapText(b, customer, prof, tail));
 };

@@ -1,8 +1,7 @@
 // profile.html: the business details (name, business, phone, e-mail, website) and the accessibility contact. GET and PUT /profile. First login = no profile yet (404): empty form, then home.
 // One microphone per group (it fills the fields, which stay editable), the e-mails have their own English-only microphone, the website is typed only.
 import { goLogin, requireSession, signOut } from "./auth.js";
-import { agentBoot, focusIfNavigated } from "./ui.js";
-import { agentOn, framed, talkToAgent } from "./agentbar.js";
+import { focusIfNavigated } from "./ui.js";
 import { initMenu } from "./menu.js";
 import { api } from "./api.js";
 import { termsGate } from "./terms.js";
@@ -16,7 +15,7 @@ const PHONE_RE = /^\+?[0-9][0-9 ()-]{5,29}$/; // same rule as the server
 const form = $("#form"), fields = ["full_name", "business_name", "phone", "owner_email", "website", "a11y_contact_name", "a11y_contact_phone", "a11y_contact_email"].map((id) => $("#" + id)),
   [name, biz, phone, ownerMail, website, aName, aPhone, aMail] = fields;
 
-// A microphone for a GROUP of fields: one recording, the server reads it (the profile rules of the voice agent) and fills every field it heard; the rest stay as they are.
+// A microphone for a GROUP of fields: one recording, the server reads it (the server's profile rules) and fills every field it heard; the rest stay as they are.
 // The owner corrects by typing, or records the group again, and saves with the one button. map: { part said by the server: [input, its name] }
 function groupMic(kind, label, slot, map) {
   if (!canRecord()) return;
@@ -88,50 +87,19 @@ if (requireSession("profile")) {
   termsGate("profile");
   initMenu();
   focusIfNavigated();
-  agentBoot(); // the agent is there from the first entry, before there is a profile
-  agentEntry();
-  $("#signout").addEventListener("click", async () => { keep({}); await signOut(); goLogin(); });
+  $("#signout").addEventListener("click", async () => { await signOut(); goLogin(); });
   $("#why").addEventListener("click", (ev) => openSheet("למה מבקשים את הפרטים", el("p", {}, "השם והטלפון מופיעים ללקוחות שלכם כשהם מקבלים הצעה או חשבון. את שם העסק אפשר להשאיר ריק."), ev.currentTarget));
   load();
 }
 
-// The clear way in to the agent from this screen (the bar's button alone was not seen). Inside the conversation's frame it is already running.
-function agentEntry() {
-  if (framed || !agentOn()) return;
-  const b = el("button", { type: "button", class: "btn primary block", id: "agent-profile" }, "למלא או לעדכן עם הסוכן");
-  b.addEventListener("click", talkToAgent);
-  $("#agent-entry").append(el("div", { class: "card" }, b, el("p", { class: "hint" }, "אומרים בקול את הפרטים, או מה לשנות, והסוכן ממלא. שומרים רק אחרי שבדקתם.")));
-}
-
-// What was typed (or recorded) and not saved survives the screen reloading around it (a conversation with the agent reloads this screen):
-// name -> [typed value, what was saved when it was typed]. A field that was saved meanwhile (by the agent) shows the saved value, and says so.
-const DRAFT = "ms.profileDraft";
-let saved = {};
-const draft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT)) || {}; } catch { return {}; } };
-const keep = (d) => { try { if (agentOn()) sessionStorage.setItem(DRAFT, JSON.stringify(d)); } catch { /* the typing is still on the screen */ } };
-const KEY = { vat_mode: (p) => (p.vat_mode === "exempt" ? "exempt" : "add"), diagnosis_enabled: (p) => (p.diagnosis_enabled === false ? "off" : "on"), notifications: (p) => (p.notifications === true ? "yes" : p.notifications === false ? "no" : "") };
-const savedValue = (k) => (KEY[k] ? KEY[k](saved) : saved[k] ?? "");
-form.addEventListener("input", (ev) => { const k = ev.target.name; keep({ ...draft(), [k]: [ev.target.value, savedValue(k)] }); });
 function fill(p) {
-  saved = p;
-  const d = draft(), replaced = [];
-  for (const k of [...fields.map((i) => i.name).filter((n) => n !== "notifications"), "vat_mode", "diagnosis_enabled", "notifications"]) {
-    let v = savedValue(k);
-    if (d[k]) { if (d[k][1] === v) v = d[k][0]; else { if (d[k][0] !== v) replaced.push(`${d[k][0]}`); delete d[k]; } }
-    const inputs = form.elements[k];
-    if (inputs instanceof RadioNodeList) { for (const r of inputs) r.checked = r.value === v; } else inputs.value = v;
-  }
-  keep(d);
+  name.value = p.full_name ?? ""; biz.value = p.business_name ?? ""; phone.value = p.phone ?? ""; ownerMail.value = p.owner_email ?? ""; website.value = p.website ?? "";
+  aName.value = p.a11y_contact_name ?? ""; aPhone.value = p.a11y_contact_phone ?? ""; aMail.value = p.a11y_contact_email ?? "";
+  $(p.vat_mode === "exempt" ? "#vat_exempt" : "#vat_add").checked = true;
+  $(p.diagnosis_enabled === true ? "#diag_on" : "#diag_off").checked = true;
+  yes.checked = p.notifications === true; no.checked = p.notifications === false;
   showDevice(yes.checked);
   for (const [, dst] of MIRROR) if (dst.value) dst.dataset.own = "1"; // a contact that was saved is the owner's choice
-  if (replaced.length) announce(`הפרטים עודכנו. מה שהוקלד כאן ולא נשמר הוחלף: ${replaced.join(", ")}`);
-}
-
-// the server's list of what the profile still lacks (services/missing.py): at most two, each goes to its field
-function gaps(list) {
-  const at = { full_name: "full_name", business_name: "business_name", owner_phone: "phone", owner_email: "owner_email" };
-  $("#gaps").replaceChildren(...(list.length ? [el("div", { class: "gaps", role: "group", "aria-labelledby": "gaps-h" }, el("h2", { id: "gaps-h" }, "חסר להמשך"),
-    ...list.slice(0, 2).map((i) => { const b = el("button", { type: "button", class: "btn secondary" }, i.label); b.addEventListener("click", () => $("#" + at[i["key"]]).focus()); return b; }))] : []));
 }
 
 async function load() {
@@ -140,9 +108,7 @@ async function load() {
   form.hidden = true;
   box.replaceChildren(stateBox("loading", "טוענים…"));
   try {
-    const p = await api("/profile");
-    fill(p);
-    gaps(p.missing || []);
+    fill(await api("/profile"));
   } catch (e) {
     if (e.status === 401) return;
     if (e.status !== 404) { box.replaceChildren(stateBox(e.retry ? "offline" : "error", e.message, load)); if (hadFocus) focusHeading(); return; }
@@ -153,19 +119,25 @@ async function load() {
     const d = await api("/profile/defaults").catch(() => null);
     if (d?.email && !aMail.value) aMail.value = aMail.dataset.start = d.email;
   }
+  follow(); // a saved profile without a contact: the owner's own details are offered, as on the first entry
   box.replaceChildren();
   form.hidden = false;
   if (first) announce("ברוכים הבאים. מלאו את השם כדי להמשיך.");
   if (hadFocus) focusHeading();
 }
 
+// the same words right by the button (the top line is read out; this one is only seen)
+function saveMsg(text, bad = false) { const m = $("#save-msg"); m.textContent = text; m.classList.toggle("error", bad); }
+form.addEventListener("input", () => saveMsg(""));
+
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   if (busy) return;
   clearAnnounce();
+  saveMsg("");
   const errors = validate({ full_name: name.value, business_name: biz.value, phone: phone.value, owner_email: ownerMail.value, website: website.value, a11y_contact_name: aName.value, a11y_contact_phone: aPhone.value, a11y_contact_email: aMail.value }).map(([k, message]) => ({ input: $("#" + k), message }));
   showErrors(fields, errors);
-  if (errors.length) return;
+  if (errors.length) { saveMsg(errors.length === 1 ? "לא נשמר. יש שדה אחד לתיקון." : `לא נשמר. יש ${errors.length} שדות לתיקון.`, true); return; }
   busy = true; $("#submit").setAttribute("aria-disabled", "true");
   const wanted = yes.checked, asked = wanted ? askDevice() : null; // the browser asks only inside the press
   try {
@@ -174,12 +146,13 @@ form.addEventListener("submit", async (ev) => {
     showDevice(wanted);
     if (wanted && (await asked) === "granted") { await device.ready; await device.enable(asked); }
     if (first) { location.replace("/pages/home.html"); return; }
-    keep({});
     website.value = normUrl(website.value) ?? ""; // shown as it was saved ("example.co.il" -> "https://example.co.il")
     announce("✓ הפרטים נשמרו");
+    saveMsg("✓ הפרטים נשמרו");
   } catch (e) {
     if (e.status === 401) return;
     announce(e.message, { error: true });
-    if (e.refetch) { keep({}); load(); } // 409: show what the server has now
+    saveMsg(e.message, true);
+    if (e.refetch) load(); // 409: show what the server has now
   } finally { busy = false; $("#submit").removeAttribute("aria-disabled"); }
 });

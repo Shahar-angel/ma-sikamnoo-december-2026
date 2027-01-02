@@ -123,7 +123,7 @@
 - `GET /customers/{id}/summary` ← `{customer, current_work{id,title,status,next_appointment,pending[],agreed_total}|null, previous_count}`. בלי סכומים של עבודות קודמות.
 - `GET /work-orders/{id}/bill` ובפורטל `bill`: `{lines, vat, estimate_total, changes[{description,amount,basis,decided_at}], total, visit_fee, summary_text, partial}`. `total` = `agreed_total`; תוספות שנדחו או ממתינות מופיעות בלי סיכום; הביקור בנפרד.
 
-## הסוכן הקולי (P4b סבב 5, הדמיה)
+## הקלטה והבנה (P4b סבב 5)
 
 כל אחד מחזיר הצעה ב-`ai_tasks`; `confirm` מחזיר `prefill` שהוא בדיוק גוף הבקשה של הנתיב הרגיל, ולא כותב דבר מחייב. ההכרעות (התאמת לקוח, כלל 30 הדקות, בתוך החריגה) נעשות בשרת ולא במנוע. טקסט עד 2000.
 
@@ -160,7 +160,7 @@
 
 ## עדכון 12.12.2026
 
-- `PUT /profile` ו-`GET /profile`: שדה `diagnosis_enabled` (בוליאני, ברירת מחדל true; חסר בבקשה = ללא שינוי).
+- `PUT /profile` ו-`GET /profile`: שדה `diagnosis_enabled` (בוליאני, ברירת מחדל false מאז 2.1.2027; חסר בבקשה = ללא שינוי).
 - `POST /ai/transcribe-audio?long=true`: מודל ארוך (`OPENAI_STT_MODEL_LONG`, ברירת מחדל `gpt-4o-transcribe`) להקלטות עד 120 שניות; גודל מקסימלי 4MB; מגבלה 60 ליום למשתמש ו-2000 ליום כללית, ו-4 תמלולים במקביל (503 `stt_busy` כשמלא). טקסט עד 4000 תווים.
 - `ProposeIn`/`VoiceIn`: טקסט עד 3000 תווים.
 - `GET /portal`: לכל פגישת אבחון יש `fee` (net, vat_rate, total) גם לפני אישור הלקוח.
@@ -180,19 +180,9 @@
 - `kind: datetime` ב-`/ai/field-text` (ובפתיחה): התאריך מזוהה גם כ"ב-20 לחודש", "בעשרים בדצמבר", "בשלישי", "יום ג'", "עוד יומיים"; מספר היום בתאריך אינו נקרא יותר כשעה.
 - `GET /portal`: `professional.website`; `work_order.in_progress`; לכל הצעה `revised` (true כשקדמה לה הצעה שהלקוח דחה); בפגישה, `actions` מלא (`confirm`, `decline`) רק בגרסה שעוד לא נענתה. אחרי תשובה (אישור או דחייה) `actions` ריק ו-`POST /portal/appointments/{id}/response` מחזיר 409 `invalid_state`; הצעה חדשה של מועד היא גרסה חדשה.
 
-## הסוכן הקולי (30.12.2026, ניסיוני)
+## עדכון 2.1.2027 (הגרסה בלי סוכן)
 
-כולם עם JWT של בעל מקצוע. כש-`LIVE_VOICE` כבוי: 404.
-
-| נתיב | גוף | תשובה |
-|---|---|---|
-| `POST /ai/voice/session` | `{sdp}` (הצעת WebRTC, שמע בלבד, עד 32KB) | 201 `{id, sdp, max_seconds}`. 409 `live_starting`, 422, 429 (מכסה יומית, `live_month`), 502, 503 |
-| `DELETE /ai/voice/session/{id}` | | 204; רק שיחה שלכם נסגרת |
-| `POST /agent/turn` | `{request_id, transcript[{who,text}], screen, ids, cards[{id,rev}], start}` | `{say, cards[], navigate, after, done, fallback, items[]}`. אותו `request_id` מחזיר אותה תשובה |
-| `POST /agent/approve` | `{id, rev}` (לחיצה על כרטיס) | `{say, done, page, after, items}`. 409 על גרסה ישנה; חזרה על אותה לחיצה לא שומרת פעמיים |
-| `GET /agent/items` | | `{items[{id,rev,title,missing,status}], cards[]}` |
-| `POST /agent/items/{id}/drop` | `{rev}` | `{dropped}` |
-| `POST /agent/card/{id}` | `{rev, fields}` (תיקון ביד) | `{card}`; אותם כללי בדיקה של הטפסים |
-| `POST /agent/approve` – 409 `card_changed` | אם הנתונים זזו מאז שהכרטיס הוצג | שום דבר לא נשלח; הכרטיס מתעדכן (`rev` חדש) ומוצג לאישור מחדש |
-
-`/config.js` כולל `live: {maxSeconds}` רק כשהתכונה פעילה.
+- `GET /customers/board`: לכל פריט גם `titles` (כותרות כל העבודות של הלקוח), לחיפוש במסך הלקוחות.
+- `POST /ai/field-text` `kind: profile`: שם, שם עסק וטלפון בלבד. האימייל נקרא רק ב-`kind: email`, באנגלית.
+- `diagnosis_enabled`: ברירת מחדל `false` (מיגרציה `20270104090000`). בחירה שנשמרה לא משתנה.
+- נתיבי `/agent/*` ו-`/ai/voice/session` הוסרו.

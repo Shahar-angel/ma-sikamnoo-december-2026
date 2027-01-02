@@ -7,12 +7,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from app.api.deps import db, get_work_order
 from app.api.push import SubscribeIn
 from app.core.auth import AuthUser, current_user
-from app.core.errors import AppError
+from app.core.errors import NOT_FOUND, AppError
 from app.models.work_order import WorkOrderStatus
 from app.schemas.appointments import ResponseIn
-from app.schemas.portal import AnswerIn, DecisionIn, EmailIn, FeedbackIn
+from app.schemas.portal import AnswerIn, DecisionIn, EmailIn, FeedbackIn, SyncIn
 from app.services import portal, push
-from app.services.supabase import Supabase
+from app.services.supabase import Supabase, eq
 
 def attach_after(request: Request, bg: BackgroundTasks) -> None:
     request.state.after = bg  # the services queue the professional's push here: it runs after the customer's answer is sent
@@ -26,12 +26,37 @@ async def create_link(work_order_id: UUID, request: Request, bg: BackgroundTasks
     wo = await get_work_order(sb, work_order_id)  # ownership, with the user's JWT, before any service-role call
     if wo["status"] == WorkOrderStatus.draft:
         raise AppError(409, "work_order_draft", "אי אפשר לשלוח קישור לעבודה שטרם נפתחה")
+    # the customer's first message also invites to the app (docs/CUSTOMER_SYNC.md); None on the later ones
+    invite = await portal.first_invite(request.app.state.sb, request.app.state.settings, user.id, work_order_id)
     out = await portal.create_link(request.app.state.sb, request.app.state.settings, user.id, work_order_id)
     # the one place the customer's phone is told of something new: every send press makes a link; saving or "נכון" alone does not
     waiting = await portal.request_for_owner(sb, user.id, work_order_id)
     if waiting["parts"] and not waiting["expired"]:
         bg.add_task(push.notify_customer, request.app.state, user.id, work_order_id, True)
-    return {"url": out["url"], "expires_at": out["expires_at"]}  # the only time the token is shown
+    return {"url": out["url"], "expires_at": out["expires_at"], "invite_url": invite}  # the only time the tokens are shown
+
+
+async def _own_customer(sb: Supabase, customer_id: UUID) -> None:
+    if not await sb.select("customers", {"id": eq(customer_id)}):  # with the user's JWT, before any service-role call
+        raise NOT_FOUND
+
+
+@router.get("/customers/{customer_id}/app")
+async def app_status(customer_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    await _own_customer(sb, customer_id)
+    return await portal.app_status(request.app.state.sb, user.id, customer_id)
+
+
+@router.post("/customers/{customer_id}/app/invite", status_code=201)
+async def app_invite(customer_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    await _own_customer(sb, customer_id)
+    return {"invite_url": await portal.create_invite(request.app.state.sb, request.app.state.settings, user.id, customer_id)}
+
+
+@router.delete("/customers/{customer_id}/app")
+async def app_disconnect(customer_id: UUID, request: Request, user: AuthUser = Depends(current_user), sb: Supabase = Depends(db)):
+    await _own_customer(sb, customer_id)
+    return await portal.app_disconnect(request.app.state.sb, user.id, customer_id)
 
 
 @router.delete("/work-orders/{work_order_id}/portal-link")
@@ -111,6 +136,27 @@ async def app_card(request: Request):
 @router.post("/portal/app/remove")
 async def app_remove(request: Request):
     return await portal.app_remove(request)
+
+
+# joining by an invite, and what a joined phone does (docs/CUSTOMER_SYNC.md)
+@router.get("/portal/join")
+async def join_preview(request: Request):
+    return await portal.join_preview(request)
+
+
+@router.post("/portal/join", status_code=201)
+async def join(request: Request):
+    return await portal.join(request)
+
+
+@router.post("/portal/sync")
+async def sync(body: SyncIn, request: Request):
+    return await portal.sync(request, body.jobs)
+
+
+@router.post("/portal/leave")
+async def leave(request: Request):
+    return await portal.leave(request)
 
 
 @router.get("/portal/push")
