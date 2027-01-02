@@ -3177,3 +3177,8 @@
 - עודכן: ` frontend/tests/customer-sync.e2e.mjs `
 - עודכן: ` wiki/log.md `
 - עודכן: ` wiki/security.md `
+
+## [2027-01-02 02:06] docs/main-plus-deployed
+- עודכן: ` docs/status.html `
+- עודכן: ` wiki/index.md `
+- עודכן: ` wiki/log.md `
